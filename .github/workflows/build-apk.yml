@@ -30,6 +30,33 @@ jobs:
         with:
           packages: platform-tools
 
+      - name: Locate Android project directory
+        id: project
+        run: |
+          if [ -f "./settings.gradle.kts" ] || [ -f "./build.gradle.kts" ]; then
+            PROJECT_DIR="."
+          elif [ -f "./android/settings.gradle.kts" ] || [ -f "./android/build.gradle.kts" ]; then
+            PROJECT_DIR="./android"
+          else
+            echo "ERROR: Could not find settings.gradle.kts or build.gradle.kts in . or ./android"
+            exit 1
+          fi
+          GRADLE_VERSION="9.3.1"
+          if [ -f "$PROJECT_DIR/gradle/wrapper/gradle-wrapper.properties" ]; then
+            PARSED=$(grep -oE 'gradle-[0-9]+(\.[0-9]+)+' "$PROJECT_DIR/gradle/wrapper/gradle-wrapper.properties" | head -n 1 | sed 's/^gradle-//')
+            if [ -n "$PARSED" ]; then
+              GRADLE_VERSION="$PARSED"
+            fi
+          fi
+          echo "dir=$PROJECT_DIR" >> "$GITHUB_OUTPUT"
+          echo "gradle_version=$GRADLE_VERSION" >> "$GITHUB_OUTPUT"
+          echo "Detected Android project at '$PROJECT_DIR' (Gradle $GRADLE_VERSION)"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: ${{ steps.project.outputs.gradle_version }}
+
       - name: Determine next version index
         id: version
         env:
@@ -90,9 +117,15 @@ jobs:
           retention-days: 90
 
       - name: Build signed release APK
+        working-directory: ${{ steps.project.outputs.dir }}
         env:
           NEXT_INDEX: ${{ steps.version.outputs.next_index }}
+          GRADLE_VERSION: ${{ steps.project.outputs.gradle_version }}
         run: |
+          if [ ! -f "./gradlew" ] || [ ! -f "./gradle/wrapper/gradle-wrapper.jar" ]; then
+            echo "Gradle wrapper missing; generating wrapper for Gradle $GRADLE_VERSION..."
+            gradle wrapper --gradle-version "$GRADLE_VERSION"
+          fi
           chmod +x ./gradlew
           ./gradlew assembleRelease \
             -PAPP_VERSION_CODE="$NEXT_INDEX" \
@@ -102,8 +135,9 @@ jobs:
       - name: Prepare release APK files
         env:
           NEXT_INDEX: ${{ steps.version.outputs.next_index }}
+          PROJECT_DIR: ${{ steps.project.outputs.dir }}
         run: |
-          APK_SOURCE=$(find app/build/outputs/apk/release -name "*.apk" | head -n 1)
+          APK_SOURCE=$(find "$PROJECT_DIR/app/build/outputs/apk/release" -name "*.apk" | head -n 1)
           if [ -z "$APK_SOURCE" ]; then
             echo "ERROR: Release APK not found!"
             exit 1
