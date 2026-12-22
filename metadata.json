@@ -1,0 +1,6 @@
+{
+  "name": "OneClick Fiber",
+  "description": "Pure native Kotlin and Jetpack Compose customer app for OneClick Fiber connected to Firebase.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">OneClick Fiber</string>
+    <string name="home_ready_headline">OneClick Fiber • Pure Native Kotlin Ready</string>
+    <string name="home_logo_description">OneClick Fiber brand emblem</string>
+</resources>

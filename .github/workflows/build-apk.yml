@@ -1,0 +1,132 @@
+name: Build OneClick Fiber Android APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    name: Build & Release Signed APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Determine next version index
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          HIGHEST=0
+          for TAG in $(git tag --list 'v[0-9]*' || true) $(gh release list --limit 100 --json tagName --jq '.[].tagName' 2>/dev/null || true); do
+            if [[ "$TAG" =~ ^v([0-9]+)$ ]]; then
+              NUM="${BASH_REMATCH[1]}"
+              if [ "$NUM" -gt "$HIGHEST" ]; then
+                HIGHEST="$NUM"
+              fi
+            fi
+          done
+          NEXT_INDEX=$((HIGHEST + 1))
+          echo "next_index=$NEXT_INDEX" >> "$GITHUB_OUTPUT"
+          echo "Next build version: v$NEXT_INDEX ($NEXT_INDEX)"
+
+      - name: Prepare release signing keystore
+        id: signing
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          KEYSTORE_FILE="${{ github.workspace }}/oneclick-upload-key.jks"
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "Restoring signing keystore from ANDROID_KEYSTORE_BASE64 secret..."
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_FILE"
+            STORE_PW="${ANDROID_STORE_PASSWORD:-oneclickfiber}"
+            KEY_PW="${ANDROID_KEY_PASSWORD:-$STORE_PW}"
+            echo "generated=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ANDROID_KEYSTORE_BASE64 not set; generating a new upload keystore..."
+            STORE_PW="${ANDROID_STORE_PASSWORD:-oneclickfiber}"
+            KEY_PW="${ANDROID_KEY_PASSWORD:-$STORE_PW}"
+            keytool -genkeypair -v \
+              -keystore "$KEYSTORE_FILE" \
+              -alias upload \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -storepass "$STORE_PW" \
+              -keypass "$KEY_PW" \
+              -dname "CN=OneClick Fiber, OU=Mobile, O=OneClick Internet, L=Local, ST=State, C=US"
+            echo "generated=true" >> "$GITHUB_OUTPUT"
+          fi
+          echo "KEYSTORE_PATH=$KEYSTORE_FILE" >> "$GITHUB_ENV"
+          echo "STORE_PASSWORD=$STORE_PW" >> "$GITHUB_ENV"
+          echo "KEY_PASSWORD=$KEY_PW" >> "$GITHUB_ENV"
+
+      - name: Upload generated keystore artifact (if secret not set)
+        if: steps.signing.outputs.generated == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: oneclick-customer-keystore
+          path: ${{ github.workspace }}/oneclick-upload-key.jks
+          retention-days: 90
+
+      - name: Build signed release APK
+        env:
+          NEXT_INDEX: ${{ steps.version.outputs.next_index }}
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleRelease \
+            -PAPP_VERSION_CODE="$NEXT_INDEX" \
+            -PAPP_VERSION_NAME="v$NEXT_INDEX" \
+            --stacktrace
+
+      - name: Prepare release APK files
+        env:
+          NEXT_INDEX: ${{ steps.version.outputs.next_index }}
+        run: |
+          APK_SOURCE=$(find app/build/outputs/apk/release -name "*.apk" | head -n 1)
+          if [ -z "$APK_SOURCE" ]; then
+            echo "ERROR: Release APK not found!"
+            exit 1
+          fi
+          mkdir -p release-apks
+          cp "$APK_SOURCE" "release-apks/OneClickFiber-v${NEXT_INDEX}.apk"
+          cp "$APK_SOURCE" "release-apks/OneClickFiber-latest.apk"
+          ls -lh release-apks
+
+      - name: Upload APK build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: OneClickFiber-v${{ steps.version.outputs.next_index }}
+          path: release-apks/*.apk
+
+      - name: Publish versioned GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.version.outputs.next_index }}
+          name: OneClick Fiber v${{ steps.version.outputs.next_index }}
+          body: |
+            Pure native Kotlin + Jetpack Compose Android release (`com.oneclick.customer`).
+            - Version: `v${{ steps.version.outputs.next_index }}` (code `${{ steps.version.outputs.next_index }}`)
+            - Firebase project: `oneclick-internet`
+          files: |
+            release-apks/OneClickFiber-v${{ steps.version.outputs.next_index }}.apk
+            release-apks/OneClickFiber-latest.apk
+          generate_release_notes: false
