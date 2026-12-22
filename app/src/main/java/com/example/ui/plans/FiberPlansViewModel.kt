@@ -50,7 +50,11 @@ class FiberPlansViewModel(
     }
   }
 
-  fun configureMode(isRenewal: Boolean, prefillIdentifier: String) {
+  fun configureMode(
+    isRenewal: Boolean,
+    prefillIdentifier: String,
+    preselectDays: Int? = null,
+  ) {
     _uiState.update { state ->
       val nextId =
         if (prefillIdentifier.isNotBlank() && state.subscriberIdentifier.isBlank()) {
@@ -58,8 +62,13 @@ class FiberPlansViewModel(
         } else {
           state.subscriberIdentifier
         }
+      val nextDuration =
+        preselectDays?.let { target -> PlanDuration.entries.firstOrNull { it.days == target } }
+          ?: state.selectedDuration
       state.copy(
         isRenewalMode = isRenewal,
+        selectedDuration = nextDuration,
+        plans = FiberPlanCatalog.mergeWithRemote(nextDuration, remotePlans),
         subscriberIdentifier = nextId,
         identifierError = null,
         checkoutError = null,

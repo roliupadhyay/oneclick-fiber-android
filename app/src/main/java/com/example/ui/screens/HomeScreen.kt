@@ -36,11 +36,15 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.Chat
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Campaign
+import androidx.compose.material.icons.rounded.CardGiftcard
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.SupportAgent
+import androidx.compose.material.icons.rounded.TrackChanges
+import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -77,6 +81,8 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.example.BuildConfig
 import com.example.R
+import com.example.auth.OtpChannel
+import com.example.auth.VerifiedCustomerSession
 import com.example.data.AppNotice
 import com.example.data.OneClickLinks
 import com.example.ui.theme.DeepNavyGradientStart
@@ -89,12 +95,17 @@ fun OneClickHomeScreen(
   versionName: String,
   notices: List<AppNotice> = emptyList(),
   unreadNoticeCount: Int = 0,
+  activeSession: VerifiedCustomerSession? = null,
   onBellClick: () -> Unit = {},
   onBookNowClick: (() -> Unit)? = null,
   onCustomerLoginClick: (() -> Unit)? = null,
+  onOpenDashboardClick: () -> Unit = {},
   onFiberPlansClick: () -> Unit = {},
   onRenewPlanClick: () -> Unit = {},
   onViewReceiptClick: () -> Unit = {},
+  onTrackConnectionClick: () -> Unit = {},
+  onSupportClick: () -> Unit = {},
+  onHelpAndReferClick: () -> Unit = {},
   modifier: Modifier = Modifier,
 ) {
   val context = LocalContext.current
@@ -197,8 +208,11 @@ fun OneClickHomeScreen(
             )
 
             CustomerLoginCard(
+              activeSession = activeSession,
               onLoginClick = {
-                if (onCustomerLoginClick != null) {
+                if (activeSession != null) {
+                  onOpenDashboardClick()
+                } else if (onCustomerLoginClick != null) {
                   onCustomerLoginClick()
                 } else {
                   scope.launch {
@@ -209,13 +223,16 @@ fun OneClickHomeScreen(
                     )
                   }
                 }
-              }
+              },
             )
 
             PlansAndQuickActionsCard(
               onFiberPlansClick = onFiberPlansClick,
               onRenewPlanClick = onRenewPlanClick,
               onViewReceiptClick = onViewReceiptClick,
+              onTrackConnectionClick = onTrackConnectionClick,
+              onSupportClick = onSupportClick,
+              onHelpAndReferClick = onHelpAndReferClick,
             )
 
             WhatsAppSupportCard(
@@ -553,16 +570,26 @@ private fun NewConnectionHeroCard(
 
 @Composable
 private fun CustomerLoginCard(
+  activeSession: VerifiedCustomerSession?,
   onLoginClick: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
   val colorScheme = MaterialTheme.colorScheme
+  val isLoggedIn = activeSession != null
+  val signedInId =
+    activeSession?.let {
+      if (it.channel == OtpChannel.EMAIL) it.identifier else "+91 ${it.identifier}"
+    }.orEmpty()
 
   Surface(
     modifier = modifier.fillMaxWidth().testTag("customer_login_card"),
     shape = MaterialTheme.shapes.large,
     color = colorScheme.surface,
-    border = BorderStroke(1.dp, colorScheme.outline),
+    border =
+      BorderStroke(
+        1.dp,
+        if (isLoggedIn) VerificationSuccessEmerald.copy(alpha = 0.65f) else colorScheme.outline,
+      ),
     tonalElevation = 2.dp,
   ) {
     Column(
@@ -575,15 +602,23 @@ private fun CustomerLoginCard(
       ) {
         Surface(
           shape = RoundedCornerShape(14.dp),
-          color = colorScheme.primaryContainer,
-          border = BorderStroke(1.dp, colorScheme.primary.copy(alpha = 0.35f)),
+          color =
+            if (isLoggedIn) VerificationSuccessEmerald.copy(alpha = 0.16f)
+            else colorScheme.primaryContainer,
+          border =
+            BorderStroke(
+              1.dp,
+              if (isLoggedIn) VerificationSuccessEmerald.copy(alpha = 0.5f)
+              else colorScheme.primary.copy(alpha = 0.35f),
+            ),
           modifier = Modifier.size(48.dp),
         ) {
           Box(contentAlignment = Alignment.Center) {
             Icon(
-              imageVector = Icons.Rounded.Person,
+              imageVector =
+                if (isLoggedIn) Icons.Rounded.VerifiedUser else Icons.Rounded.Person,
               contentDescription = null,
-              tint = colorScheme.primary,
+              tint = if (isLoggedIn) VerificationSuccessEmerald else colorScheme.primary,
               modifier = Modifier.size(24.dp),
             )
           }
@@ -591,12 +626,17 @@ private fun CustomerLoginCard(
 
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
           Text(
-            text = stringResource(id = R.string.login_card_title),
+            text =
+              stringResource(
+                id = if (isLoggedIn) R.string.home_welcome_back_title else R.string.login_card_title
+              ),
             style = MaterialTheme.typography.titleLarge,
             color = colorScheme.onSurface,
           )
           Text(
-            text = stringResource(id = R.string.login_card_subtitle),
+            text =
+              if (isLoggedIn) stringResource(id = R.string.home_welcome_back_subtitle, signedInId)
+              else stringResource(id = R.string.login_card_subtitle),
             style = MaterialTheme.typography.bodyMedium,
             color = colorScheme.onSurfaceVariant,
           )
@@ -607,16 +647,27 @@ private fun CustomerLoginCard(
         onClick = onLoginClick,
         modifier = Modifier.fillMaxWidth().height(52.dp).testTag("customer_login_button"),
         shape = MaterialTheme.shapes.medium,
-        border = BorderStroke(1.25.dp, colorScheme.primary.copy(alpha = 0.75f)),
+        border =
+          BorderStroke(
+            1.25.dp,
+            if (isLoggedIn) VerificationSuccessEmerald.copy(alpha = 0.8f)
+            else colorScheme.primary.copy(alpha = 0.75f),
+          ),
         colors =
           ButtonDefaults.outlinedButtonColors(
-            containerColor = colorScheme.primaryContainer.copy(alpha = 0.35f),
-            contentColor = colorScheme.primary,
+            containerColor =
+              if (isLoggedIn) VerificationSuccessEmerald.copy(alpha = 0.14f)
+              else colorScheme.primaryContainer.copy(alpha = 0.35f),
+            contentColor = if (isLoggedIn) VerificationSuccessEmerald else colorScheme.primary,
           ),
         contentPadding = PaddingValues(horizontal = 20.dp),
       ) {
         Text(
-          text = stringResource(id = R.string.login_cta_button),
+          text =
+            stringResource(
+              id =
+                if (isLoggedIn) R.string.home_open_dashboard_button else R.string.login_cta_button
+            ),
           style = MaterialTheme.typography.labelLarge,
         )
         Spacer(modifier = Modifier.size(8.dp))
@@ -635,6 +686,9 @@ private fun PlansAndQuickActionsCard(
   onFiberPlansClick: () -> Unit,
   onRenewPlanClick: () -> Unit,
   onViewReceiptClick: () -> Unit,
+  onTrackConnectionClick: () -> Unit,
+  onSupportClick: () -> Unit,
+  onHelpAndReferClick: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
   val colorScheme = MaterialTheme.colorScheme
@@ -749,6 +803,79 @@ private fun PlansAndQuickActionsCard(
         Spacer(modifier = Modifier.size(8.dp))
         Text(
           text = stringResource(id = R.string.home_receipt_button),
+          style = MaterialTheme.typography.labelLarge,
+        )
+      }
+
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+      ) {
+        OutlinedButton(
+          onClick = onTrackConnectionClick,
+          shape = MaterialTheme.shapes.medium,
+          border = BorderStroke(1.dp, colorScheme.outline),
+          colors = ButtonDefaults.outlinedButtonColors(contentColor = colorScheme.onSurface),
+          contentPadding = PaddingValues(horizontal = 10.dp),
+          modifier = Modifier.weight(1f).height(48.dp).testTag("home_track_connection_button"),
+        ) {
+          Icon(
+            imageVector = Icons.Rounded.TrackChanges,
+            contentDescription = null,
+            modifier = Modifier.size(17.dp),
+          )
+          Spacer(modifier = Modifier.size(6.dp))
+          Text(
+            text = stringResource(id = R.string.home_track_connection_button),
+            style = MaterialTheme.typography.labelMedium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+          )
+        }
+
+        OutlinedButton(
+          onClick = onSupportClick,
+          shape = MaterialTheme.shapes.medium,
+          border = BorderStroke(1.dp, colorScheme.secondary.copy(alpha = 0.6f)),
+          colors = ButtonDefaults.outlinedButtonColors(contentColor = colorScheme.secondary),
+          contentPadding = PaddingValues(horizontal = 10.dp),
+          modifier = Modifier.weight(1f).height(48.dp).testTag("home_support_button"),
+        ) {
+          Icon(
+            imageVector = Icons.Rounded.SupportAgent,
+            contentDescription = null,
+            modifier = Modifier.size(17.dp),
+          )
+          Spacer(modifier = Modifier.size(6.dp))
+          Text(
+            text = stringResource(id = R.string.dashboard_support_button),
+            style = MaterialTheme.typography.labelMedium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+          )
+        }
+      }
+
+      OutlinedButton(
+        onClick = onHelpAndReferClick,
+        shape = MaterialTheme.shapes.medium,
+        border = BorderStroke(1.dp, VerificationSuccessEmerald.copy(alpha = 0.6f)),
+        colors =
+          ButtonDefaults.outlinedButtonColors(
+            containerColor = VerificationSuccessEmerald.copy(alpha = 0.08f),
+            contentColor = VerificationSuccessEmerald,
+          ),
+        contentPadding = PaddingValues(horizontal = 16.dp),
+        modifier = Modifier.fillMaxWidth().height(48.dp).testTag("home_router_help_button"),
+      ) {
+        Icon(
+          imageVector = Icons.Rounded.CardGiftcard,
+          contentDescription = null,
+          modifier = Modifier.size(18.dp),
+        )
+        Spacer(modifier = Modifier.size(8.dp))
+        Text(
+          text = stringResource(id = R.string.home_router_help_button),
           style = MaterialTheme.typography.labelLarge,
         )
       }

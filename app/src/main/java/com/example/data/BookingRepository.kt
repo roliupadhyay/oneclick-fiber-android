@@ -1,12 +1,20 @@
 package com.example.data
 
 import android.net.Uri
+import com.example.auth.OtpChannel
+import com.example.auth.VerifiedCustomerSession
+import com.google.firebase.Timestamp
+import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.SetOptions
 import com.google.firebase.storage.FirebaseStorage
 import com.google.firebase.storage.StorageMetadata
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.tasks.await
 import java.util.Locale
 import kotlin.random.Random
@@ -263,6 +271,160 @@ class BookingRepository(
       handleFirestoreError(e, OperationType.CREATE, bookingRef.path)
       Result.failure(e)
     }
+  }
+
+  fun observeTrackedBookings(
+    query: String? = null,
+    session: VerifiedCustomerSession? = null,
+  ): Flow<List<TrackedBookingStatus>> = callbackFlow {
+    val firestore = db
+    if (firestore == null) {
+      trySend(emptyList())
+      awaitClose {}
+      return@callbackFlow
+    }
+
+    val trimmedQuery = query?.trim().orEmpty()
+    val digitsQuery = trimmedQuery.filter(Char::isDigit).takeLast(10)
+    val isMobileQuery = INDIAN_MOBILE_REGEX.matches(digitsQuery)
+    val registrations = mutableListOf<ListenerRegistration>()
+    val byId = linkedMapOf<String, TrackedBookingStatus>()
+
+    fun emitSorted() {
+      trySend(byId.values.sortedByDescending { it.createdAt?.toDate()?.time ?: 0L })
+    }
+
+    when {
+      isMobileQuery -> {
+        val reg =
+          firestore
+            .collection(COLLECTION_BOOKINGS)
+            .whereEqualTo("mobile", digitsQuery)
+            .limit(20)
+            .addSnapshotListener { snapshot, error ->
+              if (error != null) {
+                handleFirestoreError(error, OperationType.LIST, COLLECTION_BOOKINGS)
+                emitSorted()
+                return@addSnapshotListener
+              }
+              byId.clear()
+              snapshot?.documents?.mapNotNull { it.toTrackedBookingOrNull() }?.forEach {
+                byId[it.bookingId] = it
+              }
+              emitSorted()
+            }
+        registrations.add(reg)
+      }
+
+      trimmedQuery.length >= 6 -> {
+        val reg =
+          firestore
+            .collection(COLLECTION_BOOKINGS)
+            .document(trimmedQuery)
+            .addSnapshotListener { snapshot, error ->
+              if (error != null) {
+                handleFirestoreError(error, OperationType.GET, "$COLLECTION_BOOKINGS/$trimmedQuery")
+                emitSorted()
+                return@addSnapshotListener
+              }
+              byId.clear()
+              snapshot?.takeIf { it.exists() }?.toTrackedBookingOrNull()?.let {
+                byId[it.bookingId] = it
+              }
+              emitSorted()
+            }
+        registrations.add(reg)
+      }
+
+      session != null -> {
+        val field =
+          if (session.channel == OtpChannel.EMAIL) "email" to session.identifier.trim().lowercase()
+          else "mobile" to session.identifier.filter(Char::isDigit).takeLast(10)
+        if (field.second.isNotBlank()) {
+          val reg =
+            firestore
+              .collection(COLLECTION_BOOKINGS)
+              .whereEqualTo(field.first, field.second)
+              .limit(20)
+              .addSnapshotListener { snapshot, error ->
+                if (error != null) {
+                  handleFirestoreError(error, OperationType.LIST, COLLECTION_BOOKINGS)
+                  emitSorted()
+                  return@addSnapshotListener
+                }
+                byId.clear()
+                snapshot?.documents?.mapNotNull { it.toTrackedBookingOrNull() }?.forEach {
+                  byId[it.bookingId] = it
+                }
+                emitSorted()
+              }
+          registrations.add(reg)
+        } else {
+          trySend(emptyList())
+        }
+      }
+
+      else -> trySend(emptyList())
+    }
+
+    awaitClose { registrations.forEach { it.remove() } }
+  }
+
+  private fun DocumentSnapshot.toTrackedBookingOrNull(): TrackedBookingStatus? {
+    val data = data ?: return null
+    val fullName =
+      ((data["fullName"] as? String) ?: (data["name"] as? String))?.trim().orEmpty()
+    val mobile = (data["mobile"] as? String)?.trim().orEmpty()
+    val status = (data["status"] as? String)?.trim().orEmpty().ifBlank { ConnectionBooking.STATUS_PENDING_PAYMENT }
+    val paymentStatus = (data["paymentStatus"] as? String)?.trim().orEmpty().ifBlank { status }
+    val techName =
+      ((data["assignedTechnician"] as? String) ?: (data["technicianName"] as? String))?.trim().orEmpty()
+    val techPhone = (data["technicianPhone"] as? String)?.trim().orEmpty()
+    val docUrl = (data["documentUrl"] as? String)?.trim().orEmpty()
+    val docType = (data["documentType"] as? String)?.trim().orEmpty()
+    val kycStatus =
+      when {
+        docUrl == KycDocumentTypes.SHOW_AT_INSTALLATION -> "Show at Installation"
+        docUrl.startsWith("http") -> "$docType (Uploaded)"
+        docType.isNotBlank() -> docType
+        else -> "Pending"
+      }
+
+    val normalizedStatus = "$status $paymentStatus".lowercase(Locale.US)
+    val stepIndex =
+      when {
+        normalizedStatus.contains("active") ||
+          normalizedStatus.contains("install") ||
+          normalizedStatus.contains("completed") -> 3
+        techName.isNotBlank() ||
+          normalizedStatus.contains("assign") ||
+          normalizedStatus.contains("splic") ||
+          normalizedStatus.contains("dispatch") -> 2
+        normalizedStatus.contains("paid") ||
+          normalizedStatus.contains("success") ||
+          normalizedStatus.contains("verified") ||
+          normalizedStatus.contains("confirm") -> 1
+        else -> 0
+      }
+
+    return TrackedBookingStatus(
+      bookingId = id,
+      txnId = (data["txnId"] as? String)?.trim().orEmpty(),
+      fullName = fullName,
+      mobile = mobile,
+      address = (data["address"] as? String)?.trim().orEmpty(),
+      area = (data["area"] as? String)?.trim().orEmpty(),
+      building = (data["building"] as? String)?.trim().orEmpty(),
+      flatNo = (data["flatNo"] as? String)?.trim().orEmpty(),
+      status = status,
+      paymentStatus = paymentStatus,
+      kycStatus = kycStatus,
+      technicianName = techName,
+      technicianPhone = techPhone,
+      currentStepIndex = stepIndex,
+      googleMapsUrl = (data["googleMapsUrl"] as? String)?.trim(),
+      createdAt = get("createdAt", DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) as? Timestamp,
+    )
   }
 
   private fun generateTxnId(): String {

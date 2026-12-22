@@ -201,4 +201,59 @@
 
     <string name="service_history_heading">My Submitted Requests</string>
     <string name="service_history_empty">No service requests submitted yet.</string>
+
+    <!-- Auto-Login & Live Active Plan Card -->
+    <string name="home_welcome_back_title">Welcome Back</string>
+    <string name="home_welcome_back_subtitle">Signed in as %1$s • Quick access ready</string>
+    <string name="home_open_dashboard_button">Open My Dashboard</string>
+    <string name="dashboard_plan_section_title">Active Plan &amp; Validity</string>
+    <string name="dashboard_plan_loading">Syncing active plan status…</string>
+    <string name="dashboard_plan_empty">No active plan linked yet. Explore Fiber Plans or renew using your User ID.</string>
+    <string name="dashboard_plan_renew_same">Renew Same Plan (%1$s)</string>
+    <string name="dashboard_plan_status_active">ACTIVE</string>
+    <string name="dashboard_plan_status_expiring">EXPIRING SOON</string>
+    <string name="dashboard_plan_status_expired">EXPIRED</string>
+    <string name="dashboard_plan_days_left">%1$d days left</string>
+    <string name="dashboard_plan_expires_today">Expires today</string>
+    <string name="dashboard_plan_expired_ago">Expired %1$d day(s) ago</string>
+    <string name="dashboard_plan_expiry_date">Valid Till: %1$s</string>
+
+    <!-- Support Tickets -->
+    <string name="support_screen_title">Support &amp; Complaints</string>
+    <string name="support_screen_subtitle">Instant ticket sync with OneClick engineers</string>
+    <string name="support_raise_heading">Raise a New Ticket</string>
+    <string name="support_category_label">SELECT ISSUE CATEGORY</string>
+    <string name="support_description_label">Issue Description</string>
+    <string name="support_description_hint">e.g. Red LOS light blinking on router since morning</string>
+    <string name="support_callback_mobile">Callback Mobile (Optional)</string>
+    <string name="support_submit_button">Submit Support Ticket</string>
+    <string name="support_my_tickets_heading">My Support Tickets</string>
+    <string name="support_my_tickets_empty">No support tickets raised yet.</string>
+    <string name="dashboard_support_button">Support &amp; Complaints</string>
+
+    <!-- Connection Installation Tracker -->
+    <string name="tracker_screen_title">Track Connection</string>
+    <string name="tracker_screen_subtitle">Live installation status • Kalyan East (421306)</string>
+    <string name="tracker_search_label">Registered Mobile or Booking ID</string>
+    <string name="tracker_search_hint">e.g. 9876543210 or Booking ID</string>
+    <string name="tracker_search_button">Track Status</string>
+    <string name="tracker_empty_title">No booking found</string>
+    <string name="tracker_empty_subtitle">Enter the 10-digit mobile number or Booking ID used for your ₹300/- connection booking.</string>
+    <string name="tracker_prompt_subtitle">Enter your 10-digit mobile number or Booking ID above to check real-time installation progress.</string>
+    <string name="home_track_connection_button">Track Connection</string>
+    <string name="home_router_help_button">Router Help &amp; Refer</string>
+    <string name="dashboard_tracker_button">Track Booking</string>
+    <string name="dashboard_help_refer_button">Router Help &amp; Refer</string>
+
+    <!-- Refer & Earn + Offline Router Guide -->
+    <string name="help_screen_title">Router Help &amp; Refer</string>
+    <string name="help_screen_subtitle">Offline light guide &amp; Kalyan East referral invite</string>
+    <string name="referral_card_title">Refer a Friend in Kalyan East</string>
+    <string name="referral_card_subtitle">Share ₹300/- FTTH Fiber booking offer with neighbours &amp; friends</string>
+    <string name="referral_code_label">Your Referral Code</string>
+    <string name="referral_whatsapp_button">Invite via WhatsApp</string>
+    <string name="referral_share_button">Share Invite Link</string>
+    <string name="referral_share_message">Switch to OneClick Internet Broadband (50–500 Mbps True FTTH in Kalyan East 421306)! Book your new connection @ ₹300/- only. Use my referral code %1$s or WhatsApp +91 7208749934. https://oneclickinternetbroadbandservices.com</string>
+    <string name="router_guide_heading">Offline Router Troubleshooting Guide</string>
+    <string name="router_guide_raise_ticket">Still Facing Issue? Raise Support Ticket</string>
 </resources>
