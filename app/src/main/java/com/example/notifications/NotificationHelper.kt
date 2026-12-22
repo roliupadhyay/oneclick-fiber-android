@@ -20,6 +20,8 @@ import com.example.R
 object NotificationHelper {
   const val CHANNEL_ID_HIGH_ALERTS = "oneclick_notices_high"
   private const val EXTRA_OPEN_NOTICES = "extra_open_notices"
+  private const val EXTRA_OPEN_UPDATE = "extra_open_update"
+  private const val UPDATE_DOWNLOAD_NOTIFICATION_ID = 74002
 
   fun ensureHighPriorityChannel(context: Context) {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
@@ -114,7 +116,119 @@ object NotificationHelper {
     }
   }
 
+  fun showUpdateAvailableNotification(
+    context: Context,
+    versionLabel: String,
+    versionCode: Int,
+  ) {
+    val appContext = context.applicationContext
+    ensureHighPriorityChannel(appContext)
+    if (!hasNotificationPermission(appContext)) return
+
+    val openIntent =
+      Intent(appContext, MainActivity::class.java).apply {
+        flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        putExtra(EXTRA_OPEN_UPDATE, true)
+      }
+    val pendingIntent =
+      PendingIntent.getActivity(
+        appContext,
+        ("update_available_$versionCode").hashCode(),
+        openIntent,
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+      )
+
+    val title = appContext.getString(R.string.update_notification_title, versionLabel)
+    val body = appContext.getString(R.string.update_notification_body)
+    val soundUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+
+    val notification =
+      NotificationCompat.Builder(appContext, CHANNEL_ID_HIGH_ALERTS)
+        .setSmallIcon(R.drawable.ic_stat_notification)
+        .setColor(ContextCompat.getColor(appContext, R.color.notification_accent))
+        .setContentTitle(title)
+        .setContentText(body)
+        .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+        .setPriority(NotificationCompat.PRIORITY_HIGH)
+        .setCategory(NotificationCompat.CATEGORY_RECOMMENDATION)
+        .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+        .setSound(soundUri)
+        .setAutoCancel(true)
+        .setContentIntent(pendingIntent)
+        .build()
+
+    runCatching {
+      NotificationManagerCompat.from(appContext)
+        .notify(("update_available_$versionCode").hashCode(), notification)
+    }
+  }
+
+  fun showUpdateDownloadProgress(
+    context: Context,
+    progressPercent: Int?,
+    completed: Boolean = false,
+  ) {
+    val appContext = context.applicationContext
+    ensureHighPriorityChannel(appContext)
+    if (!hasNotificationPermission(appContext)) return
+
+    val openIntent =
+      Intent(appContext, MainActivity::class.java).apply {
+        flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        putExtra(EXTRA_OPEN_UPDATE, true)
+      }
+    val pendingIntent =
+      PendingIntent.getActivity(
+        appContext,
+        UPDATE_DOWNLOAD_NOTIFICATION_ID,
+        openIntent,
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+      )
+
+    val builder =
+      NotificationCompat.Builder(appContext, CHANNEL_ID_HIGH_ALERTS)
+        .setSmallIcon(R.drawable.ic_stat_notification)
+        .setColor(ContextCompat.getColor(appContext, R.color.notification_accent))
+        .setOnlyAlertOnce(true)
+        .setContentIntent(pendingIntent)
+
+    if (completed) {
+      builder
+        .setContentTitle("OneClick Fiber Update Ready")
+        .setContentText("Download complete. Tap to install update.")
+        .setProgress(0, 0, false)
+        .setOngoing(false)
+        .setAutoCancel(true)
+    } else {
+      val pct = progressPercent ?: 0
+      val text =
+        if (progressPercent != null) "Downloading update… $pct%" else "Downloading update…"
+      builder
+        .setContentTitle("Downloading OneClick Fiber Update")
+        .setContentText(text)
+        .setProgress(100, pct, progressPercent == null)
+        .setOngoing(true)
+        .setAutoCancel(false)
+    }
+
+    runCatching {
+      NotificationManagerCompat.from(appContext)
+        .notify(UPDATE_DOWNLOAD_NOTIFICATION_ID, builder.build())
+    }
+  }
+
+  fun cancelUpdateDownloadNotification(context: Context) {
+    runCatching {
+      NotificationManagerCompat.from(context.applicationContext)
+        .cancel(UPDATE_DOWNLOAD_NOTIFICATION_ID)
+    }
+  }
+
   fun shouldOpenNotices(intent: Intent?): Boolean {
     return intent?.getBooleanExtra(EXTRA_OPEN_NOTICES, false) == true
+  }
+
+  fun shouldOpenUpdate(intent: Intent?): Boolean {
+    return intent?.getBooleanExtra(EXTRA_OPEN_UPDATE, false) == true
   }
 }

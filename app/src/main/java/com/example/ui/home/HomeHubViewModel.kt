@@ -12,7 +12,11 @@ import com.example.data.NoticeAndUpdateRepository
 import com.example.data.OneClickLinks
 import com.example.firebase.FirebaseProvider
 import com.example.notifications.NotificationHelper
+import com.example.update.ApkUpdateDownloader
+import com.example.update.InstallLaunchResult
+import com.example.update.UpdateDownloadState
 import com.google.firebase.messaging.FirebaseMessaging
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -25,6 +29,7 @@ data class HomeHubUiState(
   val isNoticeSheetOpen: Boolean = false,
   val availableUpdate: AppUpdateConfig? = null,
   val isUpdateDialogVisible: Boolean = false,
+  val updateDownloadState: UpdateDownloadState = UpdateDownloadState.Idle,
 )
 
 class HomeHubViewModel(application: Application) : AndroidViewModel(application) {
@@ -40,6 +45,7 @@ class HomeHubViewModel(application: Application) : AndroidViewModel(application)
 
   private var hasCompletedInitialNoticeSync = false
   private var dismissedUpdateVersionCode: Int = 0
+  private var downloadJob: Job? = null
 
   init {
     NotificationHelper.ensureHighPriorityChannel(application)
@@ -108,11 +114,26 @@ class HomeHubViewModel(application: Application) : AndroidViewModel(application)
       repository.observeUpdateConfig().collect { config ->
         val currentVersionCode = BuildConfig.VERSION_CODE
         val isNewer = config != null && config.versionCode > currentVersionCode
+
+        if (isNewer && config != null) {
+          val lastNotifiedVersion = prefs.getInt(KEY_NOTIFIED_UPDATE_VERSION_CODE, 0)
+          if (lastNotifiedVersion < config.versionCode) {
+            prefs.edit().putInt(KEY_NOTIFIED_UPDATE_VERSION_CODE, config.versionCode).apply()
+            val label = config.versionLabel.ifBlank { "Build ${config.versionCode}" }
+            NotificationHelper.showUpdateAvailableNotification(
+              context = getApplication(),
+              versionLabel = label,
+              versionCode = config.versionCode,
+            )
+          }
+        }
+
         _uiState.update { state ->
           state.copy(
             availableUpdate = if (isNewer) config else null,
             isUpdateDialogVisible =
-              isNewer && config.versionCode != dismissedUpdateVersionCode,
+              isNewer &&
+                (state.isUpdateDialogVisible || config?.versionCode != dismissedUpdateVersionCode),
           )
         }
       }
@@ -128,12 +149,122 @@ class HomeHubViewModel(application: Application) : AndroidViewModel(application)
     _uiState.update { it.copy(isNoticeSheetOpen = false) }
   }
 
+  fun openUpdateDialog() {
+    if (_uiState.value.availableUpdate != null) {
+      _uiState.update { it.copy(isUpdateDialogVisible = true) }
+    }
+  }
+
   fun dismissUpdateDialog() {
+    if (_uiState.value.updateDownloadState is UpdateDownloadState.Downloading) return
     val updateVersion = _uiState.value.availableUpdate?.versionCode ?: 0
     if (updateVersion > 0) {
       dismissedUpdateVersionCode = updateVersion
     }
     _uiState.update { it.copy(isUpdateDialogVisible = false) }
+  }
+
+  fun startUpdateDownload() {
+    val config = _uiState.value.availableUpdate ?: return
+    if (_uiState.value.updateDownloadState is UpdateDownloadState.Downloading) return
+
+    val apkUrl = config.apkUrl.ifBlank { OneClickLinks.DEFAULT_APK_UPDATE_URL }
+    val appContext = getApplication<Application>()
+
+    _uiState.update {
+      it.copy(
+        isUpdateDialogVisible = true,
+        updateDownloadState = UpdateDownloadState.Downloading(progressPercent = null, downloadedMb = 0.0, totalMb = null),
+      )
+    }
+    NotificationHelper.showUpdateDownloadProgress(appContext, progressPercent = null, completed = false)
+
+    downloadJob?.cancel()
+    downloadJob =
+      viewModelScope.launch {
+        val result =
+          ApkUpdateDownloader.downloadApk(
+            context = appContext,
+            apkUrl = apkUrl,
+            versionCode = config.versionCode,
+          ) { progress ->
+            _uiState.update { it.copy(updateDownloadState = progress) }
+            NotificationHelper.showUpdateDownloadProgress(
+              context = appContext,
+              progressPercent = progress.progressPercent,
+              completed = false,
+            )
+          }
+
+        result
+          .onSuccess { apkFile ->
+            NotificationHelper.showUpdateDownloadProgress(
+              context = appContext,
+              progressPercent = 100,
+              completed = true,
+            )
+            val installResult = ApkUpdateDownloader.installApk(appContext, apkFile.absolutePath)
+            _uiState.update {
+              it.copy(
+                updateDownloadState =
+                  when (installResult) {
+                    InstallLaunchResult.SIGNATURE_MISMATCH ->
+                      UpdateDownloadState.Error(
+                        "Current build uses a different signing key. Uninstall this test build once, then install the new release APK."
+                      )
+                    InstallLaunchResult.FAILED ->
+                      UpdateDownloadState.Error("Could not launch installer for downloaded APK.")
+                    else ->
+                      UpdateDownloadState.ReadyToInstall(
+                        apkPath = apkFile.absolutePath,
+                        needsInstallPermission = installResult == InstallLaunchResult.NEEDS_PERMISSION,
+                      )
+                  }
+              )
+            }
+          }
+          .onFailure { error ->
+            NotificationHelper.cancelUpdateDownloadNotification(appContext)
+            _uiState.update {
+              it.copy(
+                updateDownloadState =
+                  UpdateDownloadState.Error(
+                    error.localizedMessage?.takeIf(String::isNotBlank)
+                      ?: "Unable to download update. Please check your internet and try again."
+                  )
+              )
+            }
+          }
+      }
+  }
+
+  fun installReadyUpdate() {
+    val state = _uiState.value.updateDownloadState as? UpdateDownloadState.ReadyToInstall ?: return
+    val appContext = getApplication<Application>()
+    val installResult = ApkUpdateDownloader.installApk(appContext, state.apkPath)
+    _uiState.update {
+      it.copy(
+        updateDownloadState =
+          when (installResult) {
+            InstallLaunchResult.LAUNCHED -> state.copy(needsInstallPermission = false)
+            InstallLaunchResult.NEEDS_PERMISSION -> state.copy(needsInstallPermission = true)
+            InstallLaunchResult.SIGNATURE_MISMATCH ->
+              UpdateDownloadState.Error(
+                "Current build uses a different signing key. Uninstall this test build once, then install the new release APK."
+              )
+            InstallLaunchResult.FAILED ->
+              UpdateDownloadState.Error("Update file expired or missing. Please download again.")
+          }
+      )
+    }
+  }
+
+  fun refreshInstallPermissionState() {
+    val state = _uiState.value.updateDownloadState as? UpdateDownloadState.ReadyToInstall ?: return
+    val allowed = ApkUpdateDownloader.canRequestPackageInstalls(getApplication())
+    if (allowed && state.needsInstallPermission) {
+      _uiState.update { it.copy(updateDownloadState = state.copy(needsInstallPermission = false)) }
+    }
   }
 
   private fun markAllNoticesSeen(notices: List<AppNotice>) {
@@ -158,5 +289,6 @@ class HomeHubViewModel(application: Application) : AndroidViewModel(application)
     private const val PREFS_NAME = "oneclick_home_hub_prefs"
     private const val KEY_SEEN_NOTICE_IDS = "seen_notice_ids"
     private const val KEY_NOTIFIED_NOTICE_IDS = "notified_notice_ids"
+    private const val KEY_NOTIFIED_UPDATE_VERSION_CODE = "notified_update_version_code"
   }
 }

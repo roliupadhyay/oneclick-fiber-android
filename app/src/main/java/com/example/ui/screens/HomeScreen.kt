@@ -36,13 +36,12 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.Chat
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Campaign
-import androidx.compose.material.icons.rounded.CardGiftcard
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Speed
-import androidx.compose.material.icons.rounded.SupportAgent
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.TrackChanges
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.Button
@@ -84,6 +83,7 @@ import com.example.R
 import com.example.auth.OtpChannel
 import com.example.auth.VerifiedCustomerSession
 import com.example.data.AppNotice
+import com.example.data.AppUpdateConfig
 import com.example.data.OneClickLinks
 import com.example.ui.theme.DeepNavyGradientStart
 import com.example.ui.theme.OneClickFiberTheme
@@ -96,6 +96,8 @@ fun OneClickHomeScreen(
   notices: List<AppNotice> = emptyList(),
   unreadNoticeCount: Int = 0,
   activeSession: VerifiedCustomerSession? = null,
+  availableUpdate: AppUpdateConfig? = null,
+  onUpdateBannerClick: () -> Unit = {},
   onBellClick: () -> Unit = {},
   onBookNowClick: (() -> Unit)? = null,
   onCustomerLoginClick: (() -> Unit)? = null,
@@ -104,8 +106,6 @@ fun OneClickHomeScreen(
   onRenewPlanClick: () -> Unit = {},
   onViewReceiptClick: () -> Unit = {},
   onTrackConnectionClick: () -> Unit = {},
-  onSupportClick: () -> Unit = {},
-  onHelpAndReferClick: () -> Unit = {},
   modifier: Modifier = Modifier,
 ) {
   val context = LocalContext.current
@@ -182,6 +182,14 @@ fun OneClickHomeScreen(
               ),
         ) {
           Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            if (availableUpdate != null) {
+              UpdateAvailableBanner(
+                versionLabel =
+                  availableUpdate.versionLabel.ifBlank { "v${availableUpdate.versionCode}" },
+                onClick = onUpdateBannerClick,
+              )
+            }
+
             // Only display a live announcement banner when real notices exist in Firestore
             val latestNotice = notices.firstOrNull()
             if (latestNotice != null) {
@@ -231,8 +239,6 @@ fun OneClickHomeScreen(
               onRenewPlanClick = onRenewPlanClick,
               onViewReceiptClick = onViewReceiptClick,
               onTrackConnectionClick = onTrackConnectionClick,
-              onSupportClick = onSupportClick,
-              onHelpAndReferClick = onHelpAndReferClick,
             )
 
             WhatsAppSupportCard(
@@ -368,6 +374,50 @@ private fun BrandTopHeader(
           modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
         )
       }
+    }
+  }
+}
+
+@Composable
+private fun UpdateAvailableBanner(
+  versionLabel: String,
+  onClick: () -> Unit,
+) {
+  val colorScheme = MaterialTheme.colorScheme
+  Surface(
+    modifier =
+      Modifier.fillMaxWidth()
+        .clip(MaterialTheme.shapes.medium)
+        .clickable(onClick = onClick)
+        .testTag("home_update_banner"),
+    shape = MaterialTheme.shapes.medium,
+    color = colorScheme.secondaryContainer,
+    border = BorderStroke(1.dp, colorScheme.secondary.copy(alpha = 0.65f)),
+  ) {
+    Row(
+      modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+      Icon(
+        imageVector = Icons.Rounded.SystemUpdate,
+        contentDescription = null,
+        tint = colorScheme.secondary,
+        modifier = Modifier.size(22.dp),
+      )
+      Text(
+        text = stringResource(id = R.string.update_banner_title, versionLabel),
+        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+        color = colorScheme.onSurface,
+        modifier = Modifier.weight(1f),
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+      )
+      Text(
+        text = stringResource(id = R.string.update_banner_action),
+        style = MaterialTheme.typography.labelLarge,
+        color = colorScheme.secondary,
+      )
     }
   }
 }
@@ -687,8 +737,6 @@ private fun PlansAndQuickActionsCard(
   onRenewPlanClick: () -> Unit,
   onViewReceiptClick: () -> Unit,
   onTrackConnectionClick: () -> Unit,
-  onSupportClick: () -> Unit,
-  onHelpAndReferClick: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
   val colorScheme = MaterialTheme.colorScheme
@@ -702,7 +750,7 @@ private fun PlansAndQuickActionsCard(
   ) {
     Column(
       modifier = Modifier.fillMaxWidth().padding(20.dp),
-      verticalArrangement = Arrangement.spacedBy(14.dp),
+      verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
       Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -737,6 +785,7 @@ private fun PlansAndQuickActionsCard(
         }
       }
 
+      // Row 1 of clean 2x2 Quick Actions Grid: Renew Plan & Fiber Plans
       Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -787,26 +836,7 @@ private fun PlansAndQuickActionsCard(
         }
       }
 
-      OutlinedButton(
-        onClick = onViewReceiptClick,
-        shape = MaterialTheme.shapes.medium,
-        border = BorderStroke(1.dp, colorScheme.outline),
-        colors = ButtonDefaults.outlinedButtonColors(contentColor = colorScheme.onSurface),
-        contentPadding = PaddingValues(horizontal = 16.dp),
-        modifier = Modifier.fillMaxWidth().height(48.dp).testTag("home_view_receipt_button"),
-      ) {
-        Icon(
-          imageVector = Icons.Rounded.ReceiptLong,
-          contentDescription = null,
-          modifier = Modifier.size(18.dp),
-        )
-        Spacer(modifier = Modifier.size(8.dp))
-        Text(
-          text = stringResource(id = R.string.home_receipt_button),
-          style = MaterialTheme.typography.labelLarge,
-        )
-      }
-
+      // Row 2 of clean 2x2 Quick Actions Grid: Track Booking & View Bill
       Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -834,50 +864,26 @@ private fun PlansAndQuickActionsCard(
         }
 
         OutlinedButton(
-          onClick = onSupportClick,
+          onClick = onViewReceiptClick,
           shape = MaterialTheme.shapes.medium,
-          border = BorderStroke(1.dp, colorScheme.secondary.copy(alpha = 0.6f)),
-          colors = ButtonDefaults.outlinedButtonColors(contentColor = colorScheme.secondary),
+          border = BorderStroke(1.dp, colorScheme.outline),
+          colors = ButtonDefaults.outlinedButtonColors(contentColor = colorScheme.onSurface),
           contentPadding = PaddingValues(horizontal = 10.dp),
-          modifier = Modifier.weight(1f).height(48.dp).testTag("home_support_button"),
+          modifier = Modifier.weight(1f).height(48.dp).testTag("home_view_receipt_button"),
         ) {
           Icon(
-            imageVector = Icons.Rounded.SupportAgent,
+            imageVector = Icons.Rounded.ReceiptLong,
             contentDescription = null,
             modifier = Modifier.size(17.dp),
           )
           Spacer(modifier = Modifier.size(6.dp))
           Text(
-            text = stringResource(id = R.string.dashboard_support_button),
+            text = stringResource(id = R.string.receipt_print_button),
             style = MaterialTheme.typography.labelMedium,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
           )
         }
-      }
-
-      OutlinedButton(
-        onClick = onHelpAndReferClick,
-        shape = MaterialTheme.shapes.medium,
-        border = BorderStroke(1.dp, VerificationSuccessEmerald.copy(alpha = 0.6f)),
-        colors =
-          ButtonDefaults.outlinedButtonColors(
-            containerColor = VerificationSuccessEmerald.copy(alpha = 0.08f),
-            contentColor = VerificationSuccessEmerald,
-          ),
-        contentPadding = PaddingValues(horizontal = 16.dp),
-        modifier = Modifier.fillMaxWidth().height(48.dp).testTag("home_router_help_button"),
-      ) {
-        Icon(
-          imageVector = Icons.Rounded.CardGiftcard,
-          contentDescription = null,
-          modifier = Modifier.size(18.dp),
-        )
-        Spacer(modifier = Modifier.size(8.dp))
-        Text(
-          text = stringResource(id = R.string.home_router_help_button),
-          style = MaterialTheme.typography.labelLarge,
-        )
       }
     }
   }

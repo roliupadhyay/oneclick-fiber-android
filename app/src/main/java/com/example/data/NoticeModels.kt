@@ -29,6 +29,8 @@ data class AppUpdateConfig(
 object OneClickLinks {
   const val DEFAULT_APK_UPDATE_URL =
     "https://github.com/roliupadhyay/oneclick-fiber-android/releases/latest/download/OneClickFiber-latest.apk"
+  const val GITHUB_LATEST_RELEASE_API =
+    "https://api.github.com/repos/roliupadhyay/oneclick-fiber-android/releases/latest"
   const val SUPPORT_WHATSAPP_NUMBER = "917208749934"
   const val SUPPORT_WHATSAPP_DISPLAY = "+91 7208749934"
   const val FCM_TOPIC_ALL_CUSTOMERS = "all_customers"

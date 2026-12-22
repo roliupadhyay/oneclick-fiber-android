@@ -35,15 +35,17 @@ service cloud.firestore {
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
 
-    // Write-only public intake for new ₹300 connection bookings (zero PII reads/listing/mutation from clients)
+    // New ₹300 connection bookings (validated creation; reads allowed for live Installation Tracker)
     match /bookings/{bookingId} {
-      allow get, list, update, delete: if false;
+      allow get, list: if true;
+      allow update, delete: if false;
       allow create: if isValidId(bookingId) && isValidBooking(incoming());
     }
 
-    // Customer records created alongside completed ₹300 bookings for AdminSync & Operator Portal
+    // Customer records created alongside completed ₹300 bookings for AdminSync & Dashboard Plan status
     match /customers/{customerId} {
-      allow get, list, update, delete: if false;
+      allow get, list: if true;
+      allow update, delete: if false;
       allow create: if isValidId(customerId) && isValidBooking(incoming());
     }
 
@@ -93,6 +95,12 @@ service cloud.firestore {
     match /customer_profiles/{profileId} {
       allow get, create, update: if true;
       allow list, delete: if false;
+    }
+
+    // Customer support / complaint tickets synced to AdminSync & Operator Portal
+    match /support_tickets/{ticketId} {
+      allow create, get, list: if true;
+      allow update, delete: if false;
     }
   }
 }

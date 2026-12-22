@@ -4,10 +4,8 @@ import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
-import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -86,6 +84,7 @@ private enum class AppScreen {
 
 class MainActivity : ComponentActivity() {
   private var openNoticesOnLaunch = mutableStateOf(false)
+  private var openUpdateOnLaunch = mutableStateOf(false)
 
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
@@ -93,6 +92,9 @@ class MainActivity : ComponentActivity() {
     NotificationHelper.ensureHighPriorityChannel(this)
     if (NotificationHelper.shouldOpenNotices(intent)) {
       openNoticesOnLaunch.value = true
+    }
+    if (NotificationHelper.shouldOpenUpdate(intent)) {
+      openUpdateOnLaunch.value = true
     }
 
     enableEdgeToEdge(
@@ -149,12 +151,26 @@ class MainActivity : ComponentActivity() {
         val homeHubViewModel: HomeHubViewModel = viewModel()
         val homeHubState by homeHubViewModel.uiState.collectAsStateWithLifecycle()
 
+        LaunchedEffect(lifecycleOwner) {
+          lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            homeHubViewModel.refreshInstallPermissionState()
+          }
+        }
+
         val shouldOpenNotices by openNoticesOnLaunch
         LaunchedEffect(shouldOpenNotices) {
           if (shouldOpenNotices) {
             openNoticesOnLaunch.value = false
             setCurrentScreen(AppScreen.HOME)
             homeHubViewModel.openNoticeSheet()
+          }
+        }
+
+        val shouldOpenUpdate by openUpdateOnLaunch
+        LaunchedEffect(shouldOpenUpdate, homeHubState.availableUpdate) {
+          if (shouldOpenUpdate && homeHubState.availableUpdate != null) {
+            openUpdateOnLaunch.value = false
+            homeHubViewModel.openUpdateDialog()
           }
         }
 
@@ -628,6 +644,8 @@ class MainActivity : ComponentActivity() {
                 notices = homeHubState.notices,
                 unreadNoticeCount = homeHubState.unreadCount,
                 activeSession = activeSession,
+                availableUpdate = homeHubState.availableUpdate,
+                onUpdateBannerClick = homeHubViewModel::openUpdateDialog,
                 onBellClick = homeHubViewModel::openNoticeSheet,
                 onBookNowClick = {
                   bookingViewModel.resetForm()
@@ -643,8 +661,6 @@ class MainActivity : ComponentActivity() {
                 onRenewPlanClick = { openPlans(isRenewal = true, from = AppScreen.HOME) },
                 onViewReceiptClick = { openViewBill(AppScreen.HOME) },
                 onTrackConnectionClick = { openTracker(AppScreen.HOME) },
-                onSupportClick = { openSupport(AppScreen.HOME) },
-                onHelpAndReferClick = { openHelpAndRefer(AppScreen.HOME) },
               )
             }
           }
@@ -662,21 +678,9 @@ class MainActivity : ComponentActivity() {
           AppUpdateDialog(
             installedVersionName = BuildConfig.VERSION_NAME,
             updateConfig = availableUpdate,
-            onUpdateNow = {
-              val downloadUrl =
-                availableUpdate.apkUrl.ifBlank { OneClickLinks.DEFAULT_APK_UPDATE_URL }
-              runCatching {
-                val viewIntent = Intent(Intent.ACTION_VIEW, Uri.parse(downloadUrl))
-                context.startActivity(viewIntent)
-              }.onFailure {
-                Toast.makeText(
-                    context,
-                    context.getString(R.string.update_open_error),
-                    Toast.LENGTH_SHORT,
-                  )
-                  .show()
-              }
-            },
+            downloadState = homeHubState.updateDownloadState,
+            onUpdateNow = homeHubViewModel::startUpdateDownload,
+            onInstallNow = homeHubViewModel::installReadyUpdate,
             onDismiss = homeHubViewModel::dismissUpdateDialog,
           )
         }
@@ -689,6 +693,9 @@ class MainActivity : ComponentActivity() {
     setIntent(intent)
     if (NotificationHelper.shouldOpenNotices(intent)) {
       openNoticesOnLaunch.value = true
+    }
+    if (NotificationHelper.shouldOpenUpdate(intent)) {
+      openUpdateOnLaunch.value = true
     }
   }
 }

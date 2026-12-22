@@ -224,7 +224,21 @@ fun RouterHelpAndReferralScreen(
                       )
                     }
                   }
-                  Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                  Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                  ) {
+                    Surface(
+                      shape = RoundedCornerShape(50),
+                      color = VerificationSuccessEmerald.copy(alpha = 0.16f),
+                    ) {
+                      Text(
+                        text = stringResource(id = R.string.referral_reward_badge),
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = VerificationSuccessEmerald,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
+                      )
+                    }
                     Text(
                       text = stringResource(id = R.string.referral_card_title),
                       style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),

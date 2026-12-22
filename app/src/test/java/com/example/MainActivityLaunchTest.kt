@@ -3,13 +3,19 @@ package com.example
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ApplicationProvider
 import com.example.auth.OtpChannel
 import com.example.auth.SessionStorage
 import com.example.auth.VerifiedCustomerSession
+import com.example.data.AppUpdateConfig
 import com.example.firebase.FirebaseProvider
+import com.example.ui.components.AppUpdateDialog
+import com.example.ui.screens.RouterHelpAndReferralScreen
+import com.example.ui.theme.OneClickFiberTheme
+import com.example.update.UpdateDownloadState
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -64,55 +70,37 @@ class MainActivityLaunchTest {
   }
 
   @Test
-  fun `main activity launches cleanly and renders primary and new feature actions`() {
+  fun `main activity launches cleanly and renders clean 5-block home actions`() {
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("brand_header").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("notices_bell_button").assertIsDisplayed()
     composeTestRule.onNodeWithTag("book_now_button").performScrollTo().assertIsDisplayed()
     composeTestRule.onNodeWithTag("customer_login_button").performScrollTo().assertIsDisplayed()
     composeTestRule.onNodeWithTag("home_renew_plan_button").performScrollTo().assertIsDisplayed()
     composeTestRule.onNodeWithTag("home_fiber_plans_button").performScrollTo().assertIsDisplayed()
-    composeTestRule.onNodeWithTag("home_view_receipt_button").performScrollTo().assertIsDisplayed()
     composeTestRule.onNodeWithTag("home_track_connection_button").performScrollTo().assertIsDisplayed()
-    composeTestRule.onNodeWithTag("home_support_button").performScrollTo().assertIsDisplayed()
-    composeTestRule.onNodeWithTag("home_router_help_button").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithTag("home_view_receipt_button").performScrollTo().assertIsDisplayed()
     composeTestRule.onNodeWithTag("whatsapp_support_button").performScrollTo().assertIsDisplayed()
   }
 
   @Test
-  fun `tapping view bill or support when logged out opens customer login cleanly`() {
+  fun `tapping view bill when logged out opens customer login cleanly`() {
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("home_view_receipt_button").performScrollTo().performClick()
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("otp_channel_selector").assertIsDisplayed()
     composeTestRule.onNodeWithTag("login_form_card").assertIsDisplayed()
-
-    composeTestRule.onNodeWithTag("login_back_button").performClick()
-    composeTestRule.waitForIdle()
-
-    composeTestRule.onNodeWithTag("home_support_button").performScrollTo().performClick()
-    composeTestRule.waitForIdle()
-    composeTestRule.onNodeWithTag("otp_channel_selector").assertIsDisplayed()
   }
 
   @Test
-  fun `tapping track connection and router help screens navigate cleanly`() {
+  fun `tapping track booking navigates to native installation tracker`() {
     composeTestRule.waitForIdle()
-
     composeTestRule.onNodeWithTag("home_track_connection_button").performScrollTo().performClick()
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("tracker_search_input").assertIsDisplayed()
     composeTestRule.onNodeWithTag("tracker_search_button").assertIsDisplayed()
     composeTestRule.onNodeWithTag("tracker_back_button").performClick()
     composeTestRule.waitForIdle()
-
-    composeTestRule.onNodeWithTag("home_router_help_button").performScrollTo().performClick()
-    composeTestRule.waitForIdle()
-    composeTestRule.onNodeWithTag("referral_card").assertIsDisplayed()
-    composeTestRule.onNodeWithTag("referral_code_text").assertIsDisplayed()
-    composeTestRule.onNodeWithTag("router_guide_item_0").performScrollTo().assertIsDisplayed()
-    composeTestRule.onNodeWithTag("help_back_button").performClick()
-    composeTestRule.waitForIdle()
-
     composeTestRule.onNodeWithTag("brand_header").assertIsDisplayed()
   }
 
@@ -128,5 +116,97 @@ class MainActivityLaunchTest {
     composeTestRule.onNodeWithTag("home_fiber_plans_button").performScrollTo().performClick()
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("plans_back_button").assertIsDisplayed()
+  }
+}
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36])
+class ReferralAndUpdateDialogTest {
+
+  @get:Rule
+  val composeTestRule = androidx.compose.ui.test.junit4.createComposeRule()
+
+  @Test
+  fun `referral screen highlights 1 month free internet offer`() {
+    composeTestRule.setContent {
+      OneClickFiberTheme {
+        RouterHelpAndReferralScreen(
+          referralCode = "OCF-TEST1",
+          onBackClick = {},
+          onReferralShared = {},
+          onRaiseSupportTicketClick = {},
+        )
+      }
+    }
+    composeTestRule.onNodeWithText("1 MONTH FREE").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("referral_code_text").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("router_guide_item_0").performScrollTo().assertIsDisplayed()
+  }
+
+  @Test
+  fun `app update dialog renders live downloading state and install button`() {
+    val config =
+      AppUpdateConfig(
+        versionCode = 99,
+        versionLabel = "v2.5",
+        apkUrl = "https://oneclickinternetbroadbandservices.com/OneClickFiber.apk",
+        releaseNotes = "Faster bill loading and 1 Month Free referral.",
+      )
+
+    composeTestRule.setContent {
+      OneClickFiberTheme {
+        AppUpdateDialog(
+          installedVersionName = "2.4",
+          updateConfig = config,
+          downloadState =
+            UpdateDownloadState.Downloading(
+              progressPercent = 45,
+              downloadedMb = 12.4,
+              totalMb = 27.5,
+            ),
+          onUpdateNow = {},
+          onInstallNow = {},
+          onDismiss = {},
+        )
+      }
+    }
+    composeTestRule.onNodeWithTag("update_downloading_card").assertIsDisplayed()
+  }
+
+  @Test
+  fun `github release parser extracts version code and apk asset cleanly without crashing on invalid json`() {
+    val validJson =
+      """
+      {
+        "tag_name": "v6",
+        "draft": false,
+        "prerelease": false,
+        "body": "Latest native update",
+        "assets": [
+          {
+            "name": "OneClickFiber-v6.apk",
+            "browser_download_url": "https://github.com/roliupadhyay/oneclick-fiber-android/releases/download/v6/OneClickFiber-v6.apk"
+          },
+          {
+            "name": "OneClickFiber-latest.apk",
+            "browser_download_url": "https://github.com/roliupadhyay/oneclick-fiber-android/releases/download/v6/OneClickFiber-latest.apk"
+          }
+        ]
+      }
+      """.trimIndent()
+
+    val parsed = com.example.data.NoticeAndUpdateRepository.parseGitHubReleaseJson(validJson)
+    assertNotNull(parsed)
+    assertEquals(6, parsed?.versionCode)
+    assertEquals("v6", parsed?.versionLabel)
+    assertEquals(
+      "https://github.com/roliupadhyay/oneclick-fiber-android/releases/download/v6/OneClickFiber-latest.apk",
+      parsed?.apkUrl,
+    )
+
+    assertNull(com.example.data.NoticeAndUpdateRepository.parseGitHubReleaseJson("<html>error</html>"))
+    assertNull(
+      com.example.data.NoticeAndUpdateRepository.parseGitHubReleaseJson("""{"tag_name":"v7","draft":true}""")
+    )
   }
 }

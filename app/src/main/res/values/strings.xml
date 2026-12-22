@@ -125,10 +125,20 @@
 
     <string name="update_dialog_title">New Update Available</string>
     <string name="update_dialog_versions">Installed: %1$s  →  Latest: %2$s</string>
-    <string name="update_dialog_body">A newer native version of OneClick Fiber is ready to download and install.</string>
-    <string name="update_dialog_download_button">Update Now</string>
+    <string name="update_dialog_body">A newer native version of OneClick Fiber is ready to download and install directly over your current app.</string>
+    <string name="update_dialog_download_button">Download &amp; Update</string>
     <string name="update_dialog_later_button">Later</string>
-    <string name="update_open_error">No browser or downloader found to open the update link.</string>
+    <string name="update_downloading_percent">Downloading update… %1$d%% (%2$.1f / %3$.1f MB)</string>
+    <string name="update_downloading_indeterminate">Downloading update… %1$.1f MB</string>
+    <string name="update_ready_to_install">Download complete! Tap Install below to upgrade your app seamlessly.</string>
+    <string name="update_install_button">Install Update Now</string>
+    <string name="update_retry_button">Retry Download</string>
+    <string name="update_permission_prompt">Allow \"Install unknown apps\" for OneClick Fiber in Settings, then return and tap Install Update Now.</string>
+    <string name="update_banner_title">App Update Available (%1$s)</string>
+    <string name="update_banner_action">Update</string>
+    <string name="update_notification_title">OneClick Fiber Update Available (%1$s)</string>
+    <string name="update_notification_body">Tap to download and upgrade to the latest OneClick Fiber app.</string>
+    <string name="update_open_error">Could not start update installer. Please allow app installs in Settings.</string>
 
     <string name="whatsapp_support_title">WhatsApp Support</string>
     <string name="whatsapp_support_subtitle">+91 7208749934 • Quick fiber help &amp; billing</string>
@@ -240,20 +250,20 @@
     <string name="tracker_empty_title">No booking found</string>
     <string name="tracker_empty_subtitle">Enter the 10-digit mobile number or Booking ID used for your ₹300/- connection booking.</string>
     <string name="tracker_prompt_subtitle">Enter your 10-digit mobile number or Booking ID above to check real-time installation progress.</string>
-    <string name="home_track_connection_button">Track Connection</string>
-    <string name="home_router_help_button">Router Help &amp; Refer</string>
+    <string name="home_track_connection_button">Track Booking</string>
     <string name="dashboard_tracker_button">Track Booking</string>
-    <string name="dashboard_help_refer_button">Router Help &amp; Refer</string>
+    <string name="dashboard_help_refer_button">Refer (1 Month Free) &amp; Router Help</string>
 
     <!-- Refer & Earn + Offline Router Guide -->
-    <string name="help_screen_title">Router Help &amp; Refer</string>
-    <string name="help_screen_subtitle">Offline light guide &amp; Kalyan East referral invite</string>
-    <string name="referral_card_title">Refer a Friend in Kalyan East</string>
-    <string name="referral_card_subtitle">Share ₹300/- FTTH Fiber booking offer with neighbours &amp; friends</string>
+    <string name="help_screen_title">Refer &amp; Router Help</string>
+    <string name="help_screen_subtitle">Get 1 Month Free Internet + Offline LED guide</string>
+    <string name="referral_reward_badge">1 MONTH FREE</string>
+    <string name="referral_card_title">Refer &amp; Get 1 Month FREE Internet!</string>
+    <string name="referral_card_subtitle">Invite a Kalyan East neighbour for a ₹300/- Fiber connection. Once activated, YOU get 1 Month FREE Internet!</string>
     <string name="referral_code_label">Your Referral Code</string>
     <string name="referral_whatsapp_button">Invite via WhatsApp</string>
     <string name="referral_share_button">Share Invite Link</string>
-    <string name="referral_share_message">Switch to OneClick Internet Broadband (50–500 Mbps True FTTH in Kalyan East 421306)! Book your new connection @ ₹300/- only. Use my referral code %1$s or WhatsApp +91 7208749934. https://oneclickinternetbroadbandservices.com</string>
+    <string name="referral_share_message">Switch to OneClick Internet Broadband (50–500 Mbps True FTTH in Kalyan East 421306)! Book your new connection @ ₹300/- &amp; use my referral code %1$s (I earn 1 Month FREE Internet once activated!). WhatsApp +91 7208749934 • https://oneclickinternetbroadbandservices.com</string>
     <string name="router_guide_heading">Offline Router Troubleshooting Guide</string>
     <string name="router_guide_raise_ticket">Still Facing Issue? Raise Support Ticket</string>
 </resources>

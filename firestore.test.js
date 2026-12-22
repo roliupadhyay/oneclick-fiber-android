@@ -74,7 +74,7 @@ test("Public customer: valid booking create succeeds (with and without optional 
   await assertSucceeds(db.collection("bookings").doc("booking_002").set(minimal));
 });
 
-test("Public customer: cannot read, list, update, or delete bookings (PII protection)", async () => {
+test("Public customer: can track bookings by query, cannot update or delete bookings", async () => {
   await testEnv.withSecurityRulesDisabled(async (ctx) => {
     await ctx.firestore().collection("bookings").doc("booking_seed").set(validBookingPayload());
   });
@@ -82,15 +82,16 @@ test("Public customer: cannot read, list, update, or delete bookings (PII protec
   const unauthDb = testEnv.unauthenticatedContext().firestore();
   const authDb = testEnv.authenticatedContext("user_123").firestore();
 
-  await assertFails(unauthDb.collection("bookings").doc("booking_seed").get());
-  await assertFails(unauthDb.collection("bookings").get());
+  await assertSucceeds(unauthDb.collection("bookings").doc("booking_seed").get());
+  await assertSucceeds(unauthDb.collection("bookings").get());
   await assertFails(
     unauthDb.collection("bookings").doc("booking_seed").update({ status: "Paid" })
   );
   await assertFails(unauthDb.collection("bookings").doc("booking_seed").delete());
-
-  await assertFails(authDb.collection("bookings").doc("booking_seed").get());
-  await assertFails(authDb.collection("bookings").get());
+  await assertFails(
+    authDb.collection("bookings").doc("booking_seed").update({ status: "Paid" })
+  );
+  await assertFails(authDb.collection("bookings").doc("booking_seed").delete());
 });
 
 test("Security bounds: rejects tampered amount, wrong status, invalid phone, ghost keys, id field, and future timestamp", async () => {
