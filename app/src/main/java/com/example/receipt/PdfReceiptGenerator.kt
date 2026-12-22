@@ -29,8 +29,9 @@ import java.text.SimpleDateFormat
 import java.util.Locale
 
 /**
- * Pure native A4 PDF receipt generator matching the exact clean white-background (#FFFFFF),
- * dark-text (#0F172A), #0284C7 accented official invoice layout of oneclickinternetbroadbandservices.com.
+ * Pure native A4 PDF receipt generator 100% aligned with the official
+ * oneclickinternetbroadbandservices.com white-background (#FFFFFF), dark slate (#0F172A),
+ * #0284C7 top brand header bar, and #10B981 green PAID badge invoice layout.
  */
 object PdfReceiptGenerator {
   private const val PAGE_WIDTH = 595 // A4 width in points (72 dpi)
@@ -39,16 +40,15 @@ object PdfReceiptGenerator {
   private val COLOR_BG_WHITE = Color.parseColor("#FFFFFF")
   private val COLOR_INK_DARK = Color.parseColor("#0F172A")
   private val COLOR_INK_BODY = Color.parseColor("#334155")
-  private val COLOR_INK_MUTED = Color.parseColor("#64748B")
-  private val COLOR_ACCENT_BLUE = Color.parseColor("#0284C7")
-  private val COLOR_ACCENT_SOFT = Color.parseColor("#F0F9FF")
-  private val COLOR_CARD_BG = Color.parseColor("#F8FAFC")
+  private val COLOR_INK_MUTED = Color.parseColor("#475569")
+  private val COLOR_BRAND_BLUE = Color.parseColor("#0284C7")
+  private val COLOR_HEADER_SUBTEXT = Color.parseColor("#E0F2FE")
+  private val COLOR_PAID_GREEN = Color.parseColor("#10B981")
+  private val COLOR_PENDING_AMBER = Color.parseColor("#D97706")
+  private val COLOR_GRID_BG = Color.parseColor("#F8FAFC")
+  private val COLOR_TOTAL_BG = Color.parseColor("#F0F9FF")
   private val COLOR_BORDER = Color.parseColor("#CBD5E1")
-  private val COLOR_BORDER_LIGHT = Color.parseColor("#E2E8F0")
-  private val COLOR_PAID_BG = Color.parseColor("#DCFCE7")
-  private val COLOR_PAID_TEXT = Color.parseColor("#166534")
-  private val COLOR_PENDING_BG = Color.parseColor("#FEF3C7")
-  private val COLOR_PENDING_TEXT = Color.parseColor("#92400E")
+  private val COLOR_BORDER_DARK = Color.parseColor("#94A3B8")
 
   suspend fun generateReceiptPdf(
     context: Context,
@@ -80,514 +80,469 @@ object PdfReceiptGenerator {
     }
 
   private fun drawReceiptPage(canvas: Canvas, payment: PaymentRecord) {
-    // 1. Crisp pure white page background (#FFFFFF)
+    // Pure #FFFFFF background
     canvas.drawColor(COLOR_BG_WHITE)
 
-    val margin = 38f
+    val margin = 36f
+    val rightX = PAGE_WIDTH - margin
     val contentWidth = PAGE_WIDTH - margin * 2f
 
-    // Top #0284C7 brand accent bar
-    val accentPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = COLOR_ACCENT_BLUE }
-    canvas.drawRect(0f, 0f, PAGE_WIDTH.toFloat(), 7f, accentPaint)
+    val brandBluePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = COLOR_BRAND_BLUE }
+    val borderStrokePaint =
+      Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = COLOR_BORDER
+        style = Paint.Style.STROKE
+        strokeWidth = 1f
+      }
+    val tableBorderPaint =
+      Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = COLOR_BORDER_DARK
+        style = Paint.Style.STROKE
+        strokeWidth = 1f
+      }
 
-    // 2. White-background Official Brand Header
-    var cursorY = 44f
-    val brandTitlePaint =
+    val isPending = payment.isPendingStatus
+    val statusBadgeText = if (isPending) payment.displayStatusLabel else "PAID"
+    val statusBadgeColor = if (isPending) COLOR_PENDING_AMBER else COLOR_PAID_GREEN
+
+    // 1. Top #0284C7 Brand Header Bar
+    val headerTop = 32f
+    val headerHeight = 98f
+    val headerRect = RectF(margin, headerTop, rightX, headerTop + headerHeight)
+    canvas.drawRoundRect(headerRect, 8f, 8f, brandBluePaint)
+
+    val headerTitlePaint =
       Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = COLOR_INK_DARK
-        textSize = 16f
+        color = COLOR_BG_WHITE
+        textSize = 15.5f
         typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
       }
-    val brandLocationPaint =
+    val headerSubPaint =
       Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = COLOR_ACCENT_BLUE
-        textSize = 10.5f
-        typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-      }
-    val brandMetaPaint =
-      Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = COLOR_INK_MUTED
-        textSize = 9.2f
+        color = COLOR_HEADER_SUBTEXT
+        textSize = 9.5f
         typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
       }
+    val headerContactPaint =
+      Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = COLOR_BG_WHITE
+        textSize = 9.3f
+        typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+      }
 
-    canvas.drawText("ONECLICK INTERNET", margin, cursorY, brandTitlePaint)
-    canvas.drawText("BROADBAND SERVICES", margin, cursorY + 18f, brandTitlePaint)
-    canvas.drawText("ONECLICK INTERNET BROADBAND SERVICES • Kalyan East - 421306", margin, cursorY + 35f, brandLocationPaint)
     canvas.drawText(
-      "oneclickinternetbroadbandservices.com  |  Support: +91 7208749934",
-      margin,
-      cursorY + 50f,
-      brandMetaPaint,
+      "ONECLICK INTERNET BROADBAND SERVICES",
+      margin + 18f,
+      headerTop + 28f,
+      headerTitlePaint,
+    )
+    canvas.drawText(
+      "High-Speed FTTH Fiber & IPTV  •  Kalyan East, Maharashtra - 421306",
+      margin + 18f,
+      headerTop + 47f,
+      headerSubPaint,
+    )
+    canvas.drawText(
+      "Helpline: +91 7208749934  •  www.oneclickinternetbroadbandservices.com",
+      margin + 18f,
+      headerTop + 65f,
+      headerContactPaint,
+    )
+    canvas.drawText(
+      "OFFICIAL PAYMENT RECEIPT",
+      margin + 18f,
+      headerTop + 83f,
+      headerSubPaint,
     )
 
-    // Right side: OFFICIAL RECEIPT label + Status badge + Receipt No.
-    val rightX = PAGE_WIDTH - margin
-    val invoiceTitlePaint =
+    // #10B981 Green PAID Badge inside top header right
+    val badgeTextPaint =
       Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = COLOR_ACCENT_BLUE
-        textSize = 17f
-        typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-        textAlign = Paint.Align.RIGHT
-      }
-    canvas.drawText("OFFICIAL RECEIPT", rightX, cursorY + 2f, invoiceTitlePaint)
-
-    val statusText = payment.displayStatusLabel
-    val isPending = payment.isPendingStatus
-    val statusTextPaint =
-      Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = if (isPending) COLOR_PENDING_TEXT else COLOR_PAID_TEXT
-        textSize = 9.5f
+        color = COLOR_BG_WHITE
+        textSize = 11f
         typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
       }
-    val pillW = statusTextPaint.measureText(statusText) + 22f
-    val pillRect = RectF(rightX - pillW, cursorY + 12f, rightX, cursorY + 31f)
-    val pillBgPaint =
-      Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = if (isPending) COLOR_PENDING_BG else COLOR_PAID_BG
-      }
-    canvas.drawRoundRect(pillRect, 9.5f, 9.5f, pillBgPaint)
-    canvas.drawText(statusText, pillRect.left + 11f, pillRect.bottom - 5.8f, statusTextPaint)
+    val badgeW = maxOf(68f, badgeTextPaint.measureText(statusBadgeText) + 26f)
+    val badgeRect = RectF(rightX - 18f - badgeW, headerTop + 20f, rightX - 18f, headerTop + 44f)
+    canvas.drawRoundRect(
+      badgeRect,
+      12f,
+      12f,
+      Paint(Paint.ANTI_ALIAS_FLAG).apply { color = statusBadgeColor },
+    )
+    val badgeTextX = badgeRect.centerX() - badgeTextPaint.measureText(statusBadgeText) / 2f
+    canvas.drawText(statusBadgeText, badgeTextX, badgeRect.bottom - 7.5f, badgeTextPaint)
 
-    val receiptRefPaint =
+    val headerReceiptPaint =
       Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = COLOR_INK_BODY
-        textSize = 9.5f
+        color = COLOR_BG_WHITE
+        textSize = 9.2f
         typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
         textAlign = Paint.Align.RIGHT
       }
-    canvas.drawText("Receipt No: ${payment.displayReceiptId.ifBlank { "—" }}", rightX, cursorY + 48f, receiptRefPaint)
+    canvas.drawText(
+      "No: ${payment.displayReceiptId.ifBlank { "—" }}",
+      rightX - 18f,
+      headerTop + 66f,
+      headerReceiptPaint,
+    )
 
-    // #0284C7 accent divider rule under header
-    cursorY += 66f
-    val accentLinePaint =
-      Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = COLOR_ACCENT_BLUE
-        strokeWidth = 2f
-      }
-    canvas.drawLine(margin, cursorY, rightX, cursorY, accentLinePaint)
-    cursorY += 20f
+    var cursorY = headerTop + headerHeight + 20f
 
-    // 3. Two-Column Customer & Receipt Details Card
+    // 2. 2-Column Meta & Billed-To Bordered Grid
     val dateFormatter = SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.getDefault())
     val formattedDate =
       payment.paidAt?.toDate()?.let { dateFormatter.format(it) } ?: "Not recorded"
 
-    val colGap = 18f
-    val leftColW = contentWidth * 0.52f - colGap / 2f
-    val rightColX = margin + leftColW + colGap
-    val rightColW = contentWidth - leftColW - colGap
+    val rawAddress = payment.address.trim()
+    val addressWithPin =
+      when {
+        rawAddress.isBlank() -> "Kalyan East, Maharashtra - 421306"
+        rawAddress.contains("421306") -> rawAddress
+        else -> "$rawAddress, Kalyan East - 421306"
+      }
 
-    val labelUpperPaint =
+    val colSplitX = margin + contentWidth * 0.50f
+    val leftBoxPad = 12f
+    val leftLabelW = 74f
+    val leftValMaxW = (colSplitX - margin) - leftBoxPad * 2f - leftLabelW
+
+    val boxHeadingPaint =
       Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = COLOR_ACCENT_BLUE
-        textSize = 8.8f
+        color = COLOR_BRAND_BLUE
+        textSize = 9.2f
         typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
       }
-    val metaLabelPaint =
+    val gridLabelPaint =
       Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = COLOR_INK_MUTED
-        textSize = 9.5f
+        textSize = 9.4f
         typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
       }
-    val metaValuePaint =
+    val gridValuePaint =
       Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = COLOR_INK_DARK
-        textSize = 10.5f
+        textSize = 9.6f
         typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
       }
-    val metaBodyPaint =
-      Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = COLOR_INK_BODY
-        textSize = 9.8f
-        typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
-      }
 
-    // Wrap address lines safely so long Kalyan East addresses never clip
-    val displayAddress =
-      payment.address.ifBlank { "Kalyan East - 421306, Maharashtra" }
-    val addressLines = wrapText(displayAddress, metaBodyPaint, leftColW - 28f).take(3)
+    val addressLines = wrapText(addressWithPin, gridValuePaint, leftValMaxW).take(3)
+    val leftContentHeight = 38f + 3 * 18f + addressLines.size * 14f + 12f
+    val rightContentHeight = 38f + 5 * 19f + 10f
+    val gridHeight = maxOf(148f, leftContentHeight, rightContentHeight)
 
-    val cardTop = cursorY
-    val estimatedLeftLines = 3 + (if (payment.email.isNotBlank()) 1 else 0) + addressLines.size
-    val cardHeight = maxOf(128f, 34f + estimatedLeftLines * 15f)
-    val cardRect = RectF(margin, cardTop, rightX, cardTop + cardHeight)
-
+    val gridRect = RectF(margin, cursorY, rightX, cursorY + gridHeight)
     canvas.drawRoundRect(
-      cardRect,
+      gridRect,
       6f,
       6f,
-      Paint(Paint.ANTI_ALIAS_FLAG).apply { color = COLOR_CARD_BG },
+      Paint(Paint.ANTI_ALIAS_FLAG).apply { color = COLOR_GRID_BG },
     )
-    canvas.drawRoundRect(
-      cardRect,
-      6f,
-      6f,
-      Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = COLOR_BORDER_LIGHT
-        style = Paint.Style.STROKE
-        strokeWidth = 1f
-      },
-    )
-    // Left #0284C7 accent strip inside card
-    canvas.drawRoundRect(
-      RectF(margin, cardTop, margin + 4f, cardTop + cardHeight),
-      2f,
-      2f,
-      accentPaint,
-    )
+    canvas.drawRoundRect(gridRect, 6f, 6f, borderStrokePaint)
 
-    // Left column: BILLED TO
-    var leftY = cardTop + 20f
-    canvas.drawText("BILLED TO", margin + 16f, leftY, labelUpperPaint)
-    leftY += 17f
-    canvas.drawText(
-      clipToWidth(payment.customerName.ifBlank { "OneClick Subscriber" }, metaValuePaint, leftColW - 24f),
-      margin + 16f,
-      leftY,
-      metaValuePaint,
-    )
-    leftY += 15f
-    canvas.drawText(
-      "User ID: ${payment.userId.ifBlank { "—" }}",
-      margin + 16f,
-      leftY,
-      metaBodyPaint,
-    )
-    leftY += 14f
-    canvas.drawText(
-      "Mobile: ${if (payment.mobile.isNotBlank()) "+91 ${payment.mobile}" else "—"}",
-      margin + 16f,
-      leftY,
-      metaBodyPaint,
-    )
-    if (payment.email.isNotBlank()) {
-      leftY += 14f
-      canvas.drawText(
-        clipToWidth("Email: ${payment.email}", metaBodyPaint, leftColW - 24f),
-        margin + 16f,
-        leftY,
-        metaBodyPaint,
-      )
-    }
-    leftY += 15f
-    canvas.drawText("Address:", margin + 16f, leftY, metaLabelPaint)
-    addressLines.forEachIndexed { idx, line ->
-      leftY += 13f
-      canvas.drawText(
-        line,
-        margin + 16f,
-        leftY,
-        metaBodyPaint,
-      )
-      if (idx == 2 && addressLines.size == 3 && !displayAddress.endsWith(line)) {
-        // Already capped at 3 lines
-      }
-    }
-
-    // Subtle vertical divider between columns
+    // Header band inside 2-column grid
     canvas.drawLine(
-      rightColX - colGap / 2f,
-      cardTop + 14f,
-      rightColX - colGap / 2f,
-      cardTop + cardHeight - 14f,
+      margin,
+      cursorY + 28f,
+      rightX,
+      cursorY + 28f,
       Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = COLOR_BORDER_LIGHT
+        color = COLOR_BORDER
+        strokeWidth = 1f
+      },
+    )
+    // Center vertical divider inside 2-column grid
+    canvas.drawLine(
+      colSplitX,
+      cursorY,
+      colSplitX,
+      cursorY + gridHeight,
+      Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = COLOR_BORDER
         strokeWidth = 1f
       },
     )
 
-    // Right column: RECEIPT DETAILS
-    var rY = cardTop + 20f
-    canvas.drawText("RECEIPT DETAILS", rightColX + 6f, rY, labelUpperPaint)
-    rY += 18f
+    canvas.drawText("BILLED TO (CUSTOMER DETAILS)", margin + leftBoxPad, cursorY + 18f, boxHeadingPaint)
+    canvas.drawText("RECEIPT & PAYMENT META", colSplitX + leftBoxPad, cursorY + 18f, boxHeadingPaint)
 
-    val detailPairs =
-      buildList {
-        add("Receipt No." to payment.displayReceiptId.ifBlank { "—" })
-        add("Transaction ID" to payment.txnId.ifBlank { payment.displayReceiptId.ifBlank { "—" } })
-        add("Billing Date" to formattedDate)
-        add("Payment Mode" to payment.displayPaymentMode)
-        add("Bill Type" to payment.displayBillCategoryLabel)
-        if (payment.issuedBy.isNotBlank()) {
-          add("Issued By" to payment.issuedBy)
-        }
-      }
-
-    detailPairs.forEach { (lbl, valText) ->
-      canvas.drawText(lbl, rightColX + 6f, rY, metaLabelPaint)
-      val clippedVal = clipToWidth(valText, metaValuePaint, rightColW * 0.62f)
-      canvas.drawText(
-        clippedVal,
-        rightX - 14f - metaValuePaint.measureText(clippedVal),
-        rY,
-        metaValuePaint,
+    // Left Box Rows
+    var leftY = cursorY + 46f
+    val leftRows =
+      listOf(
+        "Customer Name" to payment.customerName.ifBlank { "OneClick Subscriber" },
+        "User ID" to payment.userId.ifBlank { "—" },
+        "Mobile" to if (payment.mobile.isNotBlank()) "+91 ${payment.mobile}" else "—",
       )
-      rY += 16.5f
+    leftRows.forEach { (label, value) ->
+      canvas.drawText(label, margin + leftBoxPad, leftY, gridLabelPaint)
+      canvas.drawText(
+        clipToWidth(value, gridValuePaint, leftValMaxW),
+        margin + leftBoxPad + leftLabelW + 6f,
+        leftY,
+        gridValuePaint,
+      )
+      leftY += 18f
+    }
+    canvas.drawText("Address (421306)", margin + leftBoxPad, leftY, gridLabelPaint)
+    addressLines.forEach { line ->
+      canvas.drawText(line, margin + leftBoxPad + leftLabelW + 6f, leftY, gridValuePaint)
+      leftY += 14f
     }
 
-    cursorY = cardTop + cardHeight + 24f
+    // Right Box Rows
+    var rightY = cursorY + 46f
+    val rightBoxValX = rightX - leftBoxPad
+    val rightBoxMaxValW = (rightX - colSplitX) * 0.56f
+    val rightValueAlignPaint = Paint(gridValuePaint).apply { textAlign = Paint.Align.RIGHT }
 
-    // 4. Itemized Plan / Service Line-Item Table (#0284C7 Header)
-    val tableHeaderHeight = 30f
-    val colDescX = margin + 14f
-    val colValidityCenterX = margin + contentWidth * 0.64f
-    val colAmountRightX = rightX - 14f
+    val rightRows =
+      listOf(
+        "Receipt / Invoice No." to payment.displayReceiptId.ifBlank { "—" },
+        "Date & Time" to formattedDate,
+        "Payment Mode" to payment.displayPaymentMode,
+        "Txn / Ref ID" to payment.txnId.ifBlank { payment.displayReceiptId.ifBlank { "—" } },
+      )
+    rightRows.forEach { (label, value) ->
+      canvas.drawText(label, colSplitX + leftBoxPad, rightY, gridLabelPaint)
+      canvas.drawText(
+        clipToWidth(value, rightValueAlignPaint, rightBoxMaxValW),
+        rightBoxValX,
+        rightY,
+        rightValueAlignPaint,
+      )
+      rightY += 19f
+    }
 
-    val headerRect = RectF(margin, cursorY, rightX, cursorY + tableHeaderHeight)
-    canvas.drawRect(headerRect, accentPaint)
+    // Status: PAID row with green pill
+    canvas.drawText("Status", colSplitX + leftBoxPad, rightY, gridLabelPaint)
+    val miniBadgeW = badgeTextPaint.measureText(statusBadgeText) + 18f
+    val miniBadgeRect =
+      RectF(rightBoxValX - miniBadgeW, rightY - 12.5f, rightBoxValX, rightY + 4.5f)
+    canvas.drawRoundRect(
+      miniBadgeRect,
+      8f,
+      8f,
+      Paint(Paint.ANTI_ALIAS_FLAG).apply { color = statusBadgeColor },
+    )
+    val miniTextPaint =
+      Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = COLOR_BG_WHITE
+        textSize = 8.6f
+        typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+        textAlign = Paint.Align.CENTER
+      }
+    canvas.drawText(statusBadgeText, miniBadgeRect.centerX(), rightY - 1f, miniTextPaint)
+
+    cursorY += gridHeight + 24f
+
+    // 3. Bordered 5-Column Itemized Table:
+    // Sr. No. | Plan / Service Description | Validity | GST (No Extra GST) | Amount (₹)
+    val col0 = margin // Sr. No. (~7%)
+    val col1 = margin + contentWidth * 0.08f // Plan / Service Description (~40%)
+    val col2 = margin + contentWidth * 0.48f // Validity (~16%)
+    val col3 = margin + contentWidth * 0.64f // GST (No Extra GST) (~19%)
+    val col4 = margin + contentWidth * 0.83f // Amount (₹) (~17%)
+    val col5 = rightX
+
+    val tableHeaderH = 34f
+    val tableHeaderRect = RectF(margin, cursorY, rightX, cursorY + tableHeaderH)
+    canvas.drawRect(tableHeaderRect, brandBluePaint)
 
     val thPaint =
       Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.WHITE
-        textSize = 9.5f
+        color = COLOR_BG_WHITE
+        textSize = 8.6f
         typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
       }
     val thCenterPaint = Paint(thPaint).apply { textAlign = Paint.Align.CENTER }
     val thRightPaint = Paint(thPaint).apply { textAlign = Paint.Align.RIGHT }
 
-    canvas.drawText("PLAN / ITEM DESCRIPTION", colDescX, cursorY + 19f, thPaint)
-    canvas.drawText("VALIDITY", colValidityCenterX, cursorY + 19f, thCenterPaint)
-    canvas.drawText("AMOUNT", colAmountRightX, cursorY + 19f, thRightPaint)
+    canvas.drawText("Sr.", (col0 + col1) / 2f, cursorY + 14.5f, thCenterPaint)
+    canvas.drawText("No.", (col0 + col1) / 2f, cursorY + 25.5f, thCenterPaint)
+    canvas.drawText("Plan / Service Description", col1 + 8f, cursorY + 21f, thPaint)
+    canvas.drawText("Validity", (col2 + col3) / 2f, cursorY + 21f, thCenterPaint)
+    canvas.drawText("GST", (col3 + col4) / 2f, cursorY + 14.5f, thCenterPaint)
+    canvas.drawText("(No Extra GST)", (col3 + col4) / 2f, cursorY + 25.5f, thCenterPaint)
+    canvas.drawText("Amount (₹)", col5 - 8f, cursorY + 21f, thRightPaint)
 
-    cursorY += tableHeaderHeight
+    cursorY += tableHeaderH
 
-    val descMaxW = contentWidth * 0.50f
-    val itemTitlePaint =
+    val tdDarkPaint =
       Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = COLOR_INK_DARK
-        textSize = 11.2f
+        textSize = 9.8f
         typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
       }
-    val itemSubPaint =
-      Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = COLOR_INK_MUTED
-        textSize = 9.2f
-        typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
-      }
-    val itemValueCenterPaint =
+    val tdBodyPaint =
       Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = COLOR_INK_BODY
-        textSize = 10.2f
-        typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-        textAlign = Paint.Align.CENTER
+        textSize = 9.4f
+        typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
       }
-    val itemAmountRightPaint =
+    val tdMutedPaint =
       Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = COLOR_INK_DARK
-        textSize = 11.2f
-        typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-        textAlign = Paint.Align.RIGHT
+        color = COLOR_INK_MUTED
+        textSize = 8.6f
+        typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
       }
+    val tdCenterPaint = Paint(tdBodyPaint).apply { textAlign = Paint.Align.CENTER }
+    val tdAmountPaint = Paint(tdDarkPaint).apply { textAlign = Paint.Align.RIGHT }
 
-    val descLines = wrapText(payment.displayItemDescription, itemTitlePaint, descMaxW)
-    val subNote =
+    val descMaxWidth = (col2 - col1) - 16f
+    val descLines = wrapText(payment.displayItemDescription, tdDarkPaint, descMaxWidth)
+    val subLine =
       buildString {
-        append("Final Price • No Extra GST")
+        append(payment.displayBillCategoryLabel)
         if (payment.speedMbps > 0 && !payment.displayItemDescription.contains("Mbps", ignoreCase = true)) {
-          append("  |  ${payment.speedMbps} Mbps FTTH")
-        }
-        if (payment.isExtraBill) {
-          append("  |  Operator-Issued Extra Bill")
+          append(" • ${payment.speedMbps} Mbps FTTH")
         }
       }
     val remarkLines =
       if (payment.remarks.isNotBlank()) {
-        wrapText("Note: ${payment.remarks}", itemSubPaint, descMaxW).take(2)
+        wrapText("Note: ${payment.remarks}", tdMutedPaint, descMaxWidth).take(2)
       } else {
         emptyList()
       }
 
-    val rowHeight = maxOf(68f, 28f + descLines.size * 15f + remarkLines.size * 13f + 16f)
-    val rowRect = RectF(margin, cursorY, rightX, cursorY + rowHeight)
-    val borderStroke =
-      Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = COLOR_BORDER
-        style = Paint.Style.STROKE
-        strokeWidth = 1f
-      }
-    canvas.drawRect(rowRect, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = COLOR_BG_WHITE })
-    canvas.drawRect(rowRect, borderStroke)
+    val itemRowH = maxOf(64f, 22f + descLines.size * 14f + 14f + remarkLines.size * 12f + 14f)
+    val itemRowRect = RectF(margin, cursorY, rightX, cursorY + itemRowH)
+    canvas.drawRect(itemRowRect, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = COLOR_BG_WHITE })
 
-    var itemY = cursorY + 24f
+    val rowMidY = cursorY + itemRowH / 2f + 3f
+    canvas.drawText("1", (col0 + col1) / 2f, rowMidY, tdCenterPaint)
+
+    var descY = cursorY + 21f
     descLines.forEach { line ->
-      canvas.drawText(line, colDescX, itemY, itemTitlePaint)
-      itemY += 15f
+      canvas.drawText(line, col1 + 8f, descY, tdDarkPaint)
+      descY += 14f
     }
-    canvas.drawText(subNote, colDescX, itemY + 2f, itemSubPaint)
-    itemY += 15f
+    canvas.drawText(clipToWidth(subLine, tdMutedPaint, descMaxWidth), col1 + 8f, descY + 1f, tdMutedPaint)
+    descY += 13f
     remarkLines.forEach { line ->
-      canvas.drawText(line, colDescX, itemY + 1f, itemSubPaint)
-      itemY += 13f
+      canvas.drawText(line, col1 + 8f, descY + 1f, tdMutedPaint)
+      descY += 12f
     }
 
-    val midY = cursorY + rowHeight / 2f + 4f
     canvas.drawText(
-      clipToWidth(payment.displayValidity, itemValueCenterPaint, contentWidth * 0.22f),
-      colValidityCenterX,
-      midY,
-      itemValueCenterPaint,
+      clipToWidth(payment.displayValidity, tdCenterPaint, (col3 - col2) - 10f),
+      (col2 + col3) / 2f,
+      rowMidY,
+      tdCenterPaint,
     )
-    canvas.drawText(payment.displayAmountFormatted, colAmountRightX, midY, itemAmountRightPaint)
+    canvas.drawText("No Extra GST", (col3 + col4) / 2f, rowMidY - 5f, tdCenterPaint)
+    canvas.drawText("₹0.00", (col3 + col4) / 2f, rowMidY + 8f, Paint(tdCenterPaint).apply {
+      color = COLOR_INK_MUTED
+      textSize = 8.4f
+    })
+    canvas.drawText(payment.displayAmountFormatted, col5 - 8f, rowMidY, tdAmountPaint)
 
-    cursorY += rowHeight + 22f
+    cursorY += itemRowH
 
-    // 5. Right-aligned Totals Box (#F0F9FF soft tint + #0284C7 border)
-    val summaryW = contentWidth * 0.50f
-    val summaryLeft = rightX - summaryW
-    val summaryH = 104f
-    val summaryRect = RectF(summaryLeft, cursorY, rightX, cursorY + summaryH)
-
-    canvas.drawRoundRect(
-      summaryRect,
-      6f,
-      6f,
-      Paint(Paint.ANTI_ALIAS_FLAG).apply { color = COLOR_ACCENT_SOFT },
-    )
-    canvas.drawRoundRect(
-      summaryRect,
-      6f,
-      6f,
-      Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = COLOR_ACCENT_BLUE
-        style = Paint.Style.STROKE
-        strokeWidth = 1.25f
-      },
-    )
-
-    val sumLabelPaint =
-      Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = COLOR_INK_BODY
-        textSize = 10f
-        typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
-      }
-    val sumValPaint =
-      Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = COLOR_INK_DARK
-        textSize = 10f
-        typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-        textAlign = Paint.Align.RIGHT
-      }
-
-    canvas.drawText("Subtotal", summaryLeft + 14f, cursorY + 23f, sumLabelPaint)
-    canvas.drawText(payment.displayAmountFormatted, rightX - 14f, cursorY + 23f, sumValPaint)
-
-    canvas.drawText("Tax / GST", summaryLeft + 14f, cursorY + 41f, sumLabelPaint)
-    canvas.drawText(
-      "No Extra GST",
-      rightX - 14f,
-      cursorY + 41f,
-      Paint(sumValPaint).apply { color = COLOR_ACCENT_BLUE },
-    )
-
-    canvas.drawLine(
-      summaryLeft + 14f,
-      cursorY + 52f,
-      rightX - 14f,
-      cursorY + 52f,
-      Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = COLOR_BORDER
-        strokeWidth = 1f
-      },
-    )
+    // Bold Total Paid row inside bordered table
+    val totalRowH = 40f
+    val totalRowRect = RectF(margin, cursorY, rightX, cursorY + totalRowH)
+    canvas.drawRect(totalRowRect, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = COLOR_TOTAL_BG })
 
     val totalLabelPaint =
       Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = COLOR_INK_DARK
         textSize = 11.5f
         typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+        textAlign = Paint.Align.RIGHT
       }
-    val totalAmountPaint =
+    val totalValuePaint =
       Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = COLOR_ACCENT_BLUE
-        textSize = 18.5f
+        color = COLOR_BRAND_BLUE
+        textSize = 13.5f
         typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
         textAlign = Paint.Align.RIGHT
       }
-    canvas.drawText(
-      if (isPending) "TOTAL PAYABLE" else "TOTAL PAID",
-      summaryLeft + 14f,
-      cursorY + 76f,
-      totalLabelPaint,
-    )
-    canvas.drawText(payment.displayAmountFormatted, rightX - 14f, cursorY + 78f, totalAmountPaint)
-    canvas.drawText(
-      "Final Price • No Extra GST",
-      summaryLeft + 14f,
-      cursorY + 93f,
-      Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = COLOR_INK_MUTED
-        textSize = 8.8f
-      },
-    )
 
-    // Left note next to totals box confirming payment mode & authenticity
-    val noteMaxW = summaryLeft - margin - 18f
-    canvas.drawText("PAYMENT SUMMARY", margin, cursorY + 18f, labelUpperPaint)
-    canvas.drawText(
-      "Mode: ${payment.displayPaymentMode}",
-      margin,
-      cursorY + 36f,
-      metaValuePaint,
-    )
-    wrapText(
-      "Thank you for choosing OneClick Internet Broadband Services. Keep this receipt for your records.",
-      metaBodyPaint,
-      noteMaxW,
-    ).forEachIndexed { idx, line ->
-      canvas.drawText(line, margin, cursorY + 54f + idx * 14f, metaBodyPaint)
+    val totalPrefix = if (isPending) "Total Payable" else "Total Paid"
+    canvas.drawText("$totalPrefix  (All-Inclusive • No Extra GST)", col4 - 10f, cursorY + 24.5f, totalLabelPaint)
+    canvas.drawText(payment.displayAmountFormatted, col5 - 8f, cursorY + 25f, totalValuePaint)
+
+    // Draw outer table border + column vertical lines + horizontal dividers
+    val tableTopY = tableHeaderRect.top
+    val tableBottomY = totalRowRect.bottom
+    canvas.drawRect(margin, tableTopY, rightX, tableBottomY, tableBorderPaint)
+    listOf(col1, col2, col3).forEach { x ->
+      canvas.drawLine(x, tableTopY, x, itemRowRect.bottom, tableBorderPaint)
     }
+    canvas.drawLine(col4, tableTopY, col4, tableBottomY, tableBorderPaint)
+    canvas.drawLine(margin, itemRowRect.top, rightX, itemRowRect.top, tableBorderPaint)
+    canvas.drawLine(margin, totalRowRect.top, rightX, totalRowRect.top, tableBorderPaint)
 
-    // 6. Official Computer-Generated Footer
-    val footerY = PAGE_HEIGHT - 86f
+    cursorY = tableBottomY + 26f
+
+    // Payment confirmation summary strip
+    val noteRect = RectF(margin, cursorY, rightX, cursorY + 46f)
+    canvas.drawRoundRect(noteRect, 6f, 6f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = COLOR_GRID_BG })
+    canvas.drawRoundRect(noteRect, 6f, 6f, borderStrokePaint)
+    canvas.drawText(
+      "Payment Verification:  $statusBadgeText  •  Mode: ${payment.displayPaymentMode}  •  Amount: ${payment.displayAmountFormatted}",
+      margin + 14f,
+      cursorY + 20f,
+      gridValuePaint,
+    )
+    canvas.drawText(
+      "Pricing Policy: Final Price • No Extra GST. For billing queries, call Helpline +91 7208749934.",
+      margin + 14f,
+      cursorY + 35f,
+      tdMutedPaint,
+    )
+
+    // 4. Official Footer
+    val footerLineY = PAGE_HEIGHT - 108f
     canvas.drawLine(
       margin,
-      footerY,
+      footerLineY,
       rightX,
-      footerY,
+      footerLineY,
       Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = COLOR_BORDER
         strokeWidth = 1f
       },
     )
-    val footerTitlePaint =
+
+    val signatoryPaint =
       Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = COLOR_INK_DARK
-        textSize = 10.2f
+        textSize = 10.5f
         typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-        textAlign = Paint.Align.CENTER
+        textAlign = Paint.Align.RIGHT
       }
-    val footerSubPaint =
+    canvas.drawText(
+      "Authorised Signatory — OneClick Internet Broadband Services",
+      rightX,
+      footerLineY + 28f,
+      signatoryPaint,
+    )
+
+    val disclaimerPaint =
       Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = COLOR_INK_MUTED
-        textSize = 9.0f
+        textSize = 9.5f
         typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
         textAlign = Paint.Align.CENTER
       }
     canvas.drawText(
-      "Computer-Generated Official Receipt",
+      "This is a computer-generated official receipt. No signature required.",
       PAGE_WIDTH / 2f,
-      footerY + 20f,
-      footerTitlePaint,
+      footerLineY + 56f,
+      disclaimerPaint,
     )
     canvas.drawText(
-      "This receipt is system-generated and requires no physical signature. Support: +91 7208749934",
+      "ONECLICK INTERNET BROADBAND SERVICES • Kalyan East, Maharashtra - 421306 • www.oneclickinternetbroadbandservices.com",
       PAGE_WIDTH / 2f,
-      footerY + 36f,
-      footerSubPaint,
-    )
-    canvas.drawText(
-      "ONECLICK INTERNET BROADBAND SERVICES • Kalyan East - 421306 • oneclickinternetbroadbandservices.com",
-      PAGE_WIDTH / 2f,
-      footerY + 51f,
-      Paint(footerSubPaint).apply {
-        color = COLOR_ACCENT_BLUE
+      footerLineY + 72f,
+      Paint(disclaimerPaint).apply {
+        color = COLOR_BRAND_BLUE
+        textSize = 8.8f
         typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
       },
     )
-
-    // Bottom thin #0284C7 rule matching top bar
-    canvas.drawRect(0f, PAGE_HEIGHT - 5f, PAGE_WIDTH.toFloat(), PAGE_HEIGHT.toFloat(), accentPaint)
   }
 
   private fun wrapText(text: String, paint: Paint, maxWidth: Float): List<String> {
