@@ -20,6 +20,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.AddCircleOutline
+import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.ReceiptLong
+import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -50,6 +53,9 @@ fun CustomerDashboardScreen(
   session: VerifiedCustomerSession,
   firestoreDatabaseId: String,
   onBookNewConnectionClick: () -> Unit,
+  onFiberPlansClick: () -> Unit = {},
+  onRenewPlanClick: () -> Unit = {},
+  onViewReceiptClick: () -> Unit = {},
   onLogoutClick: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
@@ -161,14 +167,76 @@ fun CustomerDashboardScreen(
         }
 
         Button(
-          onClick = onBookNewConnectionClick,
-          modifier = Modifier.fillMaxWidth().height(54.dp).testTag("dashboard_book_button"),
+          onClick = onRenewPlanClick,
+          modifier = Modifier.fillMaxWidth().height(54.dp).testTag("dashboard_renew_button"),
           shape = MaterialTheme.shapes.medium,
           colors =
             ButtonDefaults.buttonColors(
               containerColor = colorScheme.secondary,
               contentColor = colorScheme.onSecondary,
             ),
+        ) {
+          Icon(
+            imageVector = Icons.Rounded.Bolt,
+            contentDescription = null,
+            modifier = Modifier.size(18.dp),
+          )
+          Spacer(modifier = Modifier.size(8.dp))
+          Text(
+            text = stringResource(id = R.string.home_renew_button),
+            style = MaterialTheme.typography.labelLarge,
+          )
+        }
+
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+          OutlinedButton(
+            onClick = onFiberPlansClick,
+            modifier = Modifier.weight(1f).height(50.dp).testTag("dashboard_plans_button"),
+            shape = MaterialTheme.shapes.medium,
+            border = BorderStroke(1.25.dp, colorScheme.primary.copy(alpha = 0.7f)),
+            colors = ButtonDefaults.outlinedButtonColors(contentColor = colorScheme.primary),
+          ) {
+            Icon(
+              imageVector = Icons.Rounded.Speed,
+              contentDescription = null,
+              modifier = Modifier.size(18.dp),
+            )
+            Spacer(modifier = Modifier.size(6.dp))
+            Text(
+              text = stringResource(id = R.string.home_plans_button),
+              style = MaterialTheme.typography.labelMedium,
+            )
+          }
+
+          OutlinedButton(
+            onClick = onViewReceiptClick,
+            modifier = Modifier.weight(1f).height(50.dp).testTag("dashboard_receipt_button"),
+            shape = MaterialTheme.shapes.medium,
+            border = BorderStroke(1.dp, colorScheme.outline),
+            colors = ButtonDefaults.outlinedButtonColors(contentColor = colorScheme.onSurface),
+          ) {
+            Icon(
+              imageVector = Icons.Rounded.ReceiptLong,
+              contentDescription = null,
+              modifier = Modifier.size(18.dp),
+            )
+            Spacer(modifier = Modifier.size(6.dp))
+            Text(
+              text = stringResource(id = R.string.receipt_print_button),
+              style = MaterialTheme.typography.labelMedium,
+            )
+          }
+        }
+
+        OutlinedButton(
+          onClick = onBookNewConnectionClick,
+          modifier = Modifier.fillMaxWidth().height(50.dp).testTag("dashboard_book_button"),
+          shape = MaterialTheme.shapes.medium,
+          border = BorderStroke(1.dp, colorScheme.secondary.copy(alpha = 0.6f)),
+          colors = ButtonDefaults.outlinedButtonColors(contentColor = colorScheme.secondary),
         ) {
           Icon(
             imageVector = Icons.Rounded.AddCircleOutline,

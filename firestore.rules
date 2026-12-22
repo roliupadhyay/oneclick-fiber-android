@@ -63,5 +63,17 @@ service cloud.firestore {
       allow get: if configId == 'customer_android_update';
       allow list, create, update, delete: if false;
     }
+
+    // Read-only live broadband tariff plans (synced from AdminSync / website)
+    match /plans/{planId} {
+      allow get, list: if true;
+      allow create, update, delete: if false;
+    }
+
+    // Verified payment receipts (read-only by exact query in live Firebase project; zero client writes)
+    match /payments/{paymentId} {
+      allow get, list: if true;
+      allow create, update, delete: if false;
+    }
   }
 }

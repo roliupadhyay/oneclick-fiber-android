@@ -119,4 +119,38 @@
     <string name="whatsapp_support_button">Chat on WhatsApp (+91 7208749934)</string>
     <string name="whatsapp_support_prefill">Hello OneClick Internet Support, I need assistance with my Fiber connection (App %1$s).</string>
     <string name="whatsapp_open_error">WhatsApp or browser could not be opened on this device.</string>
+
+    <!-- Fiber Plans, Renew Plan & PDF Receipt -->
+    <string name="home_plans_title">Fiber Broadband Plans</string>
+    <string name="home_plans_subtitle">50–500 Mbps • Final Price, No Extra GST</string>
+    <string name="home_plans_button">View Fiber Plans</string>
+    <string name="home_renew_button">Renew Plan</string>
+    <string name="home_receipt_button">View / Print Receipt</string>
+
+    <string name="plans_screen_title">Fiber Broadband Plans</string>
+    <string name="renew_screen_title">Renew Fiber Plan</string>
+    <string name="plans_tax_banner">Final Price • No Extra GST • Unlimited Data</string>
+    <string name="plans_duration_heading">SELECT PLAN VALIDITY</string>
+    <string name="renew_identifier_title">Enter Account to Renew</string>
+    <string name="plans_identifier_optional_title">Optional: Link User ID or Mobile</string>
+    <string name="field_userid_or_mobile">User ID or Registered Mobile</string>
+    <string name="field_userid_or_mobile_hint">e.g. ocf_user123 or 9876543210</string>
+    <string name="plan_popular_badge">POPULAR</string>
+    <string name="plan_no_extra_gst">No Extra GST</string>
+    <string name="plan_rate_on_request">Ask for Rate</string>
+    <string name="plan_select_pay_button">Select &amp; Pay via PayU</string>
+    <string name="plan_ask_whatsapp_rate">Confirm Rate on WhatsApp</string>
+
+    <string name="receipt_cta_button">View / Print Receipt</string>
+    <string name="receipt_screen_title">View / Print Receipt</string>
+    <string name="receipt_screen_subtitle">Verified payments from live Firestore</string>
+    <string name="receipt_search_label">User ID, Mobile, or Transaction ID</string>
+    <string name="receipt_search_hint">Enter User ID, 10-digit mobile, or Txn ID</string>
+    <string name="receipt_search_button">Find Receipt</string>
+    <string name="receipt_empty_title">No Payment Receipts Found</string>
+    <string name="receipt_empty_subtitle">Search with your User ID, registered mobile number, or PayU Transaction ID to view and print your verified white-background PDF receipt.</string>
+    <string name="receipt_print_button">Print</string>
+    <string name="receipt_share_button">Share / Save PDF</string>
+    <string name="receipt_open_pdf_button">Open PDF</string>
+    <string name="receipt_history_heading">Verified Payment History</string>
 </resources>

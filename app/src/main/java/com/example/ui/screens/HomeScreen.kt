@@ -39,6 +39,8 @@ import androidx.compose.material.icons.rounded.Campaign
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.ReceiptLong
+import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -90,6 +92,9 @@ fun OneClickHomeScreen(
   onBellClick: () -> Unit = {},
   onBookNowClick: (() -> Unit)? = null,
   onCustomerLoginClick: (() -> Unit)? = null,
+  onFiberPlansClick: () -> Unit = {},
+  onRenewPlanClick: () -> Unit = {},
+  onViewReceiptClick: () -> Unit = {},
   modifier: Modifier = Modifier,
 ) {
   val context = LocalContext.current
@@ -205,6 +210,12 @@ fun OneClickHomeScreen(
                   }
                 }
               }
+            )
+
+            PlansAndQuickActionsCard(
+              onFiberPlansClick = onFiberPlansClick,
+              onRenewPlanClick = onRenewPlanClick,
+              onViewReceiptClick = onViewReceiptClick,
             )
 
             WhatsAppSupportCard(
@@ -613,6 +624,132 @@ private fun CustomerLoginCard(
           imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
           contentDescription = null,
           modifier = Modifier.size(18.dp),
+        )
+      }
+    }
+  }
+}
+
+@Composable
+private fun PlansAndQuickActionsCard(
+  onFiberPlansClick: () -> Unit,
+  onRenewPlanClick: () -> Unit,
+  onViewReceiptClick: () -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  val colorScheme = MaterialTheme.colorScheme
+
+  Surface(
+    modifier = modifier.fillMaxWidth().testTag("home_plans_actions_card"),
+    shape = MaterialTheme.shapes.large,
+    color = colorScheme.surface,
+    border = BorderStroke(1.dp, colorScheme.primary.copy(alpha = 0.35f)),
+    tonalElevation = 2.dp,
+  ) {
+    Column(
+      modifier = Modifier.fillMaxWidth().padding(20.dp),
+      verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+      ) {
+        Surface(
+          shape = RoundedCornerShape(14.dp),
+          color = colorScheme.primaryContainer,
+          border = BorderStroke(1.dp, colorScheme.primary.copy(alpha = 0.35f)),
+          modifier = Modifier.size(48.dp),
+        ) {
+          Box(contentAlignment = Alignment.Center) {
+            Icon(
+              imageVector = Icons.Rounded.Speed,
+              contentDescription = null,
+              tint = colorScheme.primary,
+              modifier = Modifier.size(24.dp),
+            )
+          }
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+          Text(
+            text = stringResource(id = R.string.home_plans_title),
+            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+            color = colorScheme.onSurface,
+          )
+          Text(
+            text = stringResource(id = R.string.home_plans_subtitle),
+            style = MaterialTheme.typography.bodySmall,
+            color = colorScheme.onSurfaceVariant,
+          )
+        }
+      }
+
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+      ) {
+        Button(
+          onClick = onRenewPlanClick,
+          shape = MaterialTheme.shapes.medium,
+          colors =
+            ButtonDefaults.buttonColors(
+              containerColor = colorScheme.secondary,
+              contentColor = colorScheme.onSecondary,
+            ),
+          contentPadding = PaddingValues(horizontal = 12.dp),
+          modifier = Modifier.weight(1f).height(50.dp).testTag("home_renew_plan_button"),
+        ) {
+          Icon(
+            imageVector = Icons.Rounded.Bolt,
+            contentDescription = null,
+            modifier = Modifier.size(18.dp),
+          )
+          Spacer(modifier = Modifier.size(6.dp))
+          Text(
+            text = stringResource(id = R.string.home_renew_button),
+            style = MaterialTheme.typography.labelLarge,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+          )
+        }
+
+        OutlinedButton(
+          onClick = onFiberPlansClick,
+          shape = MaterialTheme.shapes.medium,
+          border = BorderStroke(1.25.dp, colorScheme.primary.copy(alpha = 0.75f)),
+          colors =
+            ButtonDefaults.outlinedButtonColors(
+              containerColor = colorScheme.primaryContainer.copy(alpha = 0.25f),
+              contentColor = colorScheme.primary,
+            ),
+          contentPadding = PaddingValues(horizontal = 12.dp),
+          modifier = Modifier.weight(1f).height(50.dp).testTag("home_fiber_plans_button"),
+        ) {
+          Text(
+            text = stringResource(id = R.string.home_plans_button),
+            style = MaterialTheme.typography.labelLarge,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+          )
+        }
+      }
+
+      OutlinedButton(
+        onClick = onViewReceiptClick,
+        shape = MaterialTheme.shapes.medium,
+        border = BorderStroke(1.dp, colorScheme.outline),
+        colors = ButtonDefaults.outlinedButtonColors(contentColor = colorScheme.onSurface),
+        contentPadding = PaddingValues(horizontal = 16.dp),
+        modifier = Modifier.fillMaxWidth().height(48.dp).testTag("home_view_receipt_button"),
+      ) {
+        Icon(
+          imageVector = Icons.Rounded.ReceiptLong,
+          contentDescription = null,
+          modifier = Modifier.size(18.dp),
+        )
+        Spacer(modifier = Modifier.size(8.dp))
+        Text(
+          text = stringResource(id = R.string.home_receipt_button),
+          style = MaterialTheme.typography.labelLarge,
         )
       }
     }

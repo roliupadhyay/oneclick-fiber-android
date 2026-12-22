@@ -30,25 +30,85 @@ object PayUCheckoutClient {
   private const val FAILURE_URL = "https://oneclickinternetbroadbandservices.com/api/payu/failure"
   private const val PRODUCT_INFO = "OneClick Fiber New Connection"
 
-  suspend fun createCheckoutSession(booking: BookingConfirmation): Result<PayUInitResult> =
+  suspend fun createCheckoutSession(booking: BookingConfirmation): Result<PayUInitResult> {
+    return createGenericCheckoutSession(
+      txnId = booking.txnId,
+      amount = booking.amount,
+      productInfo = PRODUCT_INFO,
+      fullName = booking.fullName,
+      mobile = booking.mobile,
+      email = booking.email,
+      udf1 = booking.bookingId,
+      udf2 = booking.area,
+      udf3 = booking.building,
+      udf4 = booking.flatNo,
+      udf5 = booking.pin,
+    )
+  }
+
+  suspend fun createPlanCheckoutSession(
+    txnId: String,
+    amount: Int,
+    productInfo: String,
+    customerIdentifier: String,
+    mobile: String?,
+    email: String?,
+    planId: String,
+    speedMbps: Int,
+    validityDays: Int,
+    isRenewal: Boolean,
+  ): Result<PayUInitResult> {
+    val safeMobile = mobile?.filter(Char::isDigit)?.takeLast(10).orEmpty()
+    val safeName = customerIdentifier.trim().ifBlank { "OneClick Customer" }
+    return createGenericCheckoutSession(
+      txnId = txnId,
+      amount = amount,
+      productInfo = productInfo,
+      fullName = safeName,
+      mobile = safeMobile.ifBlank { "9999999999" },
+      email = email,
+      udf1 = if (isRenewal) "RENEWAL" else "NEW_PLAN",
+      udf2 = customerIdentifier.trim(),
+      udf3 = planId,
+      udf4 = "$speedMbps",
+      udf5 = "$validityDays",
+    )
+  }
+
+  private suspend fun createGenericCheckoutSession(
+    txnId: String,
+    amount: Int,
+    productInfo: String,
+    fullName: String,
+    mobile: String,
+    email: String?,
+    udf1: String,
+    udf2: String,
+    udf3: String,
+    udf4: String,
+    udf5: String,
+  ): Result<PayUInitResult> =
     withContext(Dispatchers.IO) {
       var connection: HttpURLConnection? = null
       try {
+        val resolvedEmail =
+          email?.trim()?.takeIf { it.isNotBlank() }
+            ?: "${mobile}@oneclickinternetbroadbandservices.com"
         val requestJson =
           JSONObject().apply {
-            put("txnid", booking.txnId)
-            put("amount", "${booking.amount}.00")
-            put("productinfo", PRODUCT_INFO)
-            put("firstname", booking.fullName)
-            put("email", booking.email ?: "${booking.mobile}@oneclickinternetbroadbandservices.com")
-            put("phone", booking.mobile)
+            put("txnid", txnId)
+            put("amount", "$amount.00")
+            put("productinfo", productInfo)
+            put("firstname", fullName)
+            put("email", resolvedEmail)
+            put("phone", mobile)
             put("surl", SUCCESS_URL)
             put("furl", FAILURE_URL)
-            put("udf1", booking.bookingId)
-            put("udf2", booking.area)
-            put("udf3", booking.building)
-            put("udf4", booking.flatNo)
-            put("udf5", booking.pin)
+            put("udf1", udf1)
+            put("udf2", udf2)
+            put("udf3", udf3)
+            put("udf4", udf4)
+            put("udf5", udf5)
           }
 
         connection =
@@ -99,7 +159,17 @@ object PayUCheckoutClient {
           directUrl
             ?: buildPayUCheckoutUrl(
               actionUrl = actionUrl,
-              booking = booking,
+              txnId = txnId,
+              amount = amount,
+              productInfo = productInfo,
+              fullName = fullName,
+              mobile = mobile,
+              email = resolvedEmail,
+              udf1 = udf1,
+              udf2 = udf2,
+              udf3 = udf3,
+              udf4 = udf4,
+              udf5 = udf5,
               key = key,
               hash = hash,
             )
@@ -122,27 +192,36 @@ object PayUCheckoutClient {
 
   private fun buildPayUCheckoutUrl(
     actionUrl: String,
-    booking: BookingConfirmation,
+    txnId: String,
+    amount: Int,
+    productInfo: String,
+    fullName: String,
+    mobile: String,
+    email: String,
+    udf1: String,
+    udf2: String,
+    udf3: String,
+    udf4: String,
+    udf5: String,
     key: String?,
     hash: String?,
   ): String {
-    val email = booking.email ?: "${booking.mobile}@oneclickinternetbroadbandservices.com"
     val params =
       linkedMapOf(
         "key" to key,
-        "txnid" to booking.txnId,
-        "amount" to "${booking.amount}.00",
-        "productinfo" to PRODUCT_INFO,
-        "firstname" to booking.fullName,
+        "txnid" to txnId,
+        "amount" to "$amount.00",
+        "productinfo" to productInfo,
+        "firstname" to fullName,
         "email" to email,
-        "phone" to booking.mobile,
+        "phone" to mobile,
         "surl" to SUCCESS_URL,
         "furl" to FAILURE_URL,
-        "udf1" to booking.bookingId,
-        "udf2" to booking.area,
-        "udf3" to booking.building,
-        "udf4" to booking.flatNo,
-        "udf5" to booking.pin,
+        "udf1" to udf1,
+        "udf2" to udf2,
+        "udf3" to udf3,
+        "udf4" to udf4,
+        "udf5" to udf5,
         "hash" to hash,
       )
     val query =

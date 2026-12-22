@@ -29,6 +29,7 @@ import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Payment
+import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -58,6 +59,7 @@ fun BookingConfirmationScreen(
   confirmation: BookingConfirmation,
   isRetryingPayment: Boolean,
   onRetryPayUClick: () -> Unit,
+  onViewReceiptClick: () -> Unit = {},
   onDoneHomeClick: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
@@ -285,6 +287,25 @@ fun BookingConfirmationScreen(
           }
           Text(
             text = stringResource(id = R.string.confirm_open_payu_button),
+            style = MaterialTheme.typography.labelLarge,
+          )
+        }
+
+        OutlinedButton(
+          onClick = onViewReceiptClick,
+          modifier = Modifier.fillMaxWidth().height(50.dp).testTag("confirm_view_receipt_button"),
+          shape = MaterialTheme.shapes.medium,
+          border = BorderStroke(1.dp, colorScheme.outline),
+          colors = ButtonDefaults.outlinedButtonColors(contentColor = colorScheme.onSurface),
+        ) {
+          Icon(
+            imageVector = Icons.Rounded.ReceiptLong,
+            contentDescription = null,
+            modifier = Modifier.size(18.dp),
+          )
+          Spacer(modifier = Modifier.size(8.dp))
+          Text(
+            text = stringResource(id = R.string.receipt_cta_button),
             style = MaterialTheme.typography.labelLarge,
           )
         }

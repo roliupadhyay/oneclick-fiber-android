@@ -25,3 +25,12 @@ val TextTertiary = Color(0xFF64748B)
 
 val VerificationErrorRed = Color(0xFFEF4444)
 val VerificationSuccessEmerald = Color(0xFF10B981)
+
+val ReceiptPaperWhite = Color(0xFFFFFFFF)
+val ReceiptPaperSubtle = Color(0xFFF8FAFC)
+val ReceiptPaperBorder = Color(0xFFCBD5E1)
+val ReceiptInkDark = Color(0xFF0F172A)
+val ReceiptInkMuted = Color(0xFF475569)
+val ReceiptHeaderNavy = Color(0xFF0B192C)
+val ReceiptPaidBg = Color(0xFFDCFCE7)
+val ReceiptPaidInk = Color(0xFF166534)
