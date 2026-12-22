@@ -1,0 +1,38 @@
+package com.example.data
+
+import androidx.annotation.Keep
+import com.google.firebase.Timestamp
+import com.google.firebase.firestore.DocumentId
+import com.google.firebase.firestore.IgnoreExtraProperties
+
+@Keep
+@IgnoreExtraProperties
+data class AppNotice(
+  @DocumentId val id: String = "",
+  val title: String = "",
+  val body: String = "",
+  val category: String = "",
+  val priority: String = "normal",
+  val createdAt: Timestamp? = null,
+)
+
+@Keep
+@IgnoreExtraProperties
+data class AppUpdateConfig(
+  val versionCode: Int = 0,
+  val versionLabel: String = "",
+  val apkUrl: String = "",
+  val releaseNotes: String = "",
+  val updatedAt: Timestamp? = null,
+)
+
+object OneClickLinks {
+  const val DEFAULT_APK_UPDATE_URL =
+    "https://github.com/roliupadhyay/oneclick-fiber-android/releases/latest/download/OneClickFiber-latest.apk"
+  const val SUPPORT_WHATSAPP_NUMBER = "917208749934"
+  const val SUPPORT_WHATSAPP_DISPLAY = "+91 7208749934"
+  const val FCM_TOPIC_ALL_CUSTOMERS = "all_customers"
+  const val UPDATE_CONFIG_COLLECTION = "app_config"
+  const val UPDATE_CONFIG_DOCUMENT = "customer_android_update"
+  const val NOTICES_COLLECTION = "notices"
+}

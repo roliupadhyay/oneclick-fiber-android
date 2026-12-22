@@ -1,0 +1,67 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function isValidBooking(data) {
+      return data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 100 &&
+             data.mobile is string && data.mobile.matches('^[6-9][0-9]{9}$') &&
+             data.whatsapp is string && data.whatsapp.matches('^[6-9][0-9]{9}$') &&
+             (!('email' in data) || (data.email is string && data.email.size() >= 5 && data.email.size() <= 120 && data.email.matches('^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$'))) &&
+             data.area is string && data.area.size() >= 2 && data.area.size() <= 100 &&
+             data.building is string && data.building.size() >= 2 && data.building.size() <= 120 &&
+             data.flatNo is string && data.flatNo.size() >= 1 && data.flatNo.size() <= 60 &&
+             data.pin == '421306' &&
+             data.amount is int && data.amount == 300 &&
+             data.status == 'Pending Payment' &&
+             data.txnId is string && data.txnId.size() >= 6 && data.txnId.size() <= 64 && data.txnId.matches('^[a-zA-Z0-9_\\-]+$') &&
+             (!('googleMapsUrl' in data) || (data.googleMapsUrl is string && data.googleMapsUrl.size() <= 200 && data.googleMapsUrl.matches('^https://www\\.google\\.com/maps\\?q=.*$'))) &&
+             (!('latitude' in data) || (data.latitude is number && data.latitude >= -90 && data.latitude <= 90)) &&
+             (!('longitude' in data) || (data.longitude is number && data.longitude >= -180 && data.longitude <= 180)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    // Write-only public intake for new ₹300 connection bookings (zero PII reads/listing/mutation from clients)
+    match /bookings/{bookingId} {
+      allow get, list, update, delete: if false;
+
+      allow create: if isValidId(bookingId) &&
+                       incoming().keys().hasAll([
+                         'fullName', 'mobile', 'whatsapp', 'area', 'building',
+                         'flatNo', 'pin', 'amount', 'status', 'txnId',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'fullName', 'mobile', 'whatsapp', 'email', 'area',
+                         'building', 'flatNo', 'pin', 'amount', 'status',
+                         'txnId', 'googleMapsUrl', 'latitude', 'longitude',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidBooking(incoming());
+    }
+
+    // Read-only public service announcements & outage alerts (zero client writes)
+    match /notices/{noticeId} {
+      allow get, list: if true;
+      allow create, update, delete: if false;
+    }
+
+    // Read-only release config for in-app serial version update checker (zero client writes)
+    match /app_config/{configId} {
+      allow get: if configId == 'customer_android_update';
+      allow list, create, update, delete: if false;
+    }
+  }
+}

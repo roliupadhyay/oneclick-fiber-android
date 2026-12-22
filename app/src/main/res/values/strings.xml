@@ -1,5 +1,122 @@
 <resources>
     <string name="app_name">OneClick Fiber</string>
-    <string name="home_ready_headline">OneClick Fiber • Pure Native Kotlin Ready</string>
-    <string name="home_logo_description">OneClick Fiber brand emblem</string>
+    <string name="brand_full_name">ONECLICK INTERNET BROADBAND SERVICES</string>
+    <string name="brand_location_subtitle">Kalyan East • PIN 421306</string>
+    <string name="brand_logo_description">OneClick Fiber brand emblem</string>
+    <string name="hero_bg_description">Optical fiber light trail background</string>
+    <string name="booking_offer_badge">₹300/-</string>
+    <string name="booking_offer_eyebrow">LIMITED FTTH OFFER</string>
+    <string name="booking_card_title">New Connection Book Now ₹300/-</string>
+    <string name="booking_card_subtitle">High-Speed FTTH Fiber Installation • Kalyan East</string>
+    <string name="booking_cta_button">Book Now @ ₹300/-</string>
+    <string name="login_card_title">Customer Login</string>
+    <string name="login_card_subtitle">Manage your Fiber plan, view bills &amp; renew online</string>
+    <string name="login_cta_button">Customer Login</string>
+    <string name="location_icon_description">Service area location</string>
+    <string name="booking_next_step_notice">New Connection Booking (₹300/-) screen will be added in the next step.</string>
+    <string name="login_next_step_notice">Customer Login (MSG91 OTP / User ID) screen will be added in the next step.</string>
+
+    <!-- Step 2: New Connection Booking Screen -->
+    <string name="booking_screen_title">New Fiber Connection @ ₹300/-</string>
+    <string name="back_button_description">Navigate back</string>
+    <string name="booking_banner_title">Kalyan East • PIN 421306</string>
+    <string name="booking_banner_subtitle">FTTH Fiber Installation Booking</string>
+    <string name="section_customer_details">Customer Details</string>
+    <string name="section_customer_details_sub">Used for installation updates &amp; PayU receipt</string>
+    <string name="field_full_name">Full Name</string>
+    <string name="field_full_name_hint">Enter your full name</string>
+    <string name="field_mobile_number">Mobile Number</string>
+    <string name="field_mobile_hint">10-digit mobile number</string>
+    <string name="toggle_same_as_mobile">WhatsApp same as Mobile</string>
+    <string name="field_whatsapp_number">WhatsApp Number</string>
+    <string name="field_email_optional">Email Address (Optional)</string>
+    <string name="field_email_hint">name@example.com</string>
+    <string name="field_email_helper">Optional — used for your PayU payment receipt</string>
+
+    <string name="section_installation_location">Installation Address</string>
+    <string name="section_installation_location_sub">PIN 421306 • Kalyan East service area</string>
+    <string name="gps_button_label">Auto-Detect Location (Google Maps GPS)</string>
+    <string name="gps_detecting">Detecting GPS location…</string>
+    <string name="gps_pin_captured">Google Maps pin saved</string>
+    <string name="open_in_maps_description">Open pinned location in Google Maps</string>
+    <string name="field_area">Area / Locality (PIN 421306)</string>
+    <string name="field_area_hint">Select Kalyan East area</string>
+    <string name="field_building">Building / Society Name</string>
+    <string name="field_building_hint">Search or type custom building</string>
+    <string name="field_building_helper">Select from list or type any custom society name</string>
+    <string name="building_use_custom">Add &amp; use \"%1$s\"</string>
+    <string name="field_flat_no">Flat / Room / Shop No.</string>
+    <string name="field_flat_no_hint">e.g. A-204, 2nd Floor</string>
+
+    <string name="booking_proceed_pay_button">Proceed to Pay ₹300.00</string>
+    <string name="booking_submitting">Saving booking &amp; opening PayU…</string>
+    <string name="payu_checkout_note">Opens PayU checkout in Chrome Custom Tabs so UPI apps (GPay, PhonePe, Paytm) work natively.</string>
+
+    <!-- Booking Confirmation Screen -->
+    <string name="confirmation_title">Booking Saved</string>
+    <string name="confirmation_subtitle_launched">PayU checkout opened in your browser. Complete ₹300.00 payment to confirm installation.</string>
+    <string name="confirmation_subtitle_pending">Your booking is safely saved. Complete ₹300.00 payment via PayU below.</string>
+    <string name="confirm_booking_id">Booking ID</string>
+    <string name="confirm_txn_id">Txn ID</string>
+    <string name="confirm_status">Status</string>
+    <string name="confirm_amount">Amount</string>
+    <string name="confirm_customer">Customer</string>
+    <string name="confirm_address">Address</string>
+    <string name="confirm_open_maps_pin">Open Google Maps Pin</string>
+    <string name="confirm_open_payu_button">Open PayU Checkout (₹300.00)</string>
+    <string name="confirm_back_home_button">Back to Home</string>
+
+    <!-- Customer Login (WhatsApp / SMS MSG91 / Email OTP) -->
+    <string name="login_screen_title">Customer Login</string>
+    <string name="otp_channel_heading">CHOOSE OTP DELIVERY CHANNEL</string>
+    <string name="otp_phone_subtitle">Enter your 10-digit registered mobile number to receive a 6-digit OTP.</string>
+    <string name="otp_email_subtitle">Enter your registered email address to receive a 6-digit verification code.</string>
+    <string name="otp_enter_code_subtitle">Enter the 6-digit OTP sent to %1$s</string>
+    <string name="field_login_mobile">Registered Mobile Number</string>
+    <string name="field_login_email">Registered Email Address</string>
+    <string name="field_otp_code">6-Digit OTP</string>
+    <string name="field_otp_hint">Enter 6-digit code</string>
+    <string name="otp_send_button">Send %1$s</string>
+    <string name="otp_sending">Sending OTP…</string>
+    <string name="otp_verify_login_button">Verify &amp; Login</string>
+    <string name="otp_verifying">Verifying OTP…</string>
+    <string name="otp_change_number">Change Number</string>
+    <string name="otp_change_email">Change Email</string>
+    <string name="otp_resend_countdown">Resend in %1$ds</string>
+    <string name="otp_resend_now">Resend OTP</string>
+    <string name="otp_provider_note">Secured by MSG91 OTP Widget (WhatsApp • SMS • Email)</string>
+
+    <!-- Customer Dashboard -->
+    <string name="dashboard_title">OneClick Fiber Account</string>
+    <string name="dashboard_subtitle">Verified customer session connected to live Firestore.</string>
+    <string name="dashboard_verified_via">Verified Via</string>
+    <string name="dashboard_mobile">Mobile</string>
+    <string name="dashboard_email">Email</string>
+    <string name="dashboard_database_label">Firestore DB</string>
+    <string name="dashboard_logout_button">Logout</string>
+
+    <!-- Step 4: Push Notifications, Notice Center, Update Checker & WhatsApp Support -->
+    <string name="notification_channel_name">OneClick Fiber Alerts</string>
+    <string name="notification_channel_description">Service announcements, maintenance notices, and outage alerts for OneClick Fiber customers.</string>
+    <string name="notices_bell_description">Open Notice Center</string>
+    <string name="notices_sheet_title">Notice Center</string>
+    <string name="notices_sheet_subtitle">Live announcements &amp; service alerts</string>
+    <string name="notices_empty_title">No Announcements Yet</string>
+    <string name="notices_empty_subtitle">New service alerts, maintenance updates, and offers from OneClick Fiber will appear here in real time.</string>
+    <string name="notices_live_eyebrow">LIVE ANNOUNCEMENT</string>
+    <string name="notices_view_all">View All</string>
+    <string name="notices_close_button">Close</string>
+
+    <string name="update_dialog_title">New Update Available</string>
+    <string name="update_dialog_versions">Installed: %1$s  →  Latest: %2$s</string>
+    <string name="update_dialog_body">A newer native version of OneClick Fiber is ready to download and install.</string>
+    <string name="update_dialog_download_button">Update Now</string>
+    <string name="update_dialog_later_button">Later</string>
+    <string name="update_open_error">No browser or downloader found to open the update link.</string>
+
+    <string name="whatsapp_support_title">WhatsApp Support</string>
+    <string name="whatsapp_support_subtitle">+91 7208749934 • Quick fiber help &amp; billing</string>
+    <string name="whatsapp_support_button">Chat on WhatsApp (+91 7208749934)</string>
+    <string name="whatsapp_support_prefill">Hello OneClick Internet Support, I need assistance with my Fiber connection (App %1$s).</string>
+    <string name="whatsapp_open_error">WhatsApp or browser could not be opened on this device.</string>
 </resources>

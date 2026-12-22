@@ -1,146 +1,277 @@
 package com.example
 
+import android.Manifest
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Color
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Verified
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.tooling.preview.Preview
-import androidx.compose.ui.unit.dp
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import com.example.auth.VerifiedCustomerSession
+import com.example.data.BookingRepository
+import com.example.data.OneClickLinks
+import com.example.firebase.FirebaseProvider
+import com.example.notifications.NotificationHelper
+import com.example.ui.auth.CustomerLoginViewModel
+import com.example.ui.booking.BookingViewModel
+import com.example.ui.components.AppUpdateDialog
+import com.example.ui.components.NoticeCenterSheet
+import com.example.ui.home.HomeHubViewModel
+import com.example.ui.screens.BookingConfirmationScreen
+import com.example.ui.screens.BookingScreen
+import com.example.ui.screens.CustomerDashboardScreen
+import com.example.ui.screens.CustomerLoginScreen
+import com.example.ui.screens.OneClickHomeScreen
 import com.example.ui.theme.OneClickFiberTheme
 
+private enum class AppScreen {
+  HOME,
+  BOOKING,
+  LOGIN,
+  DASHBOARD,
+}
+
 class MainActivity : ComponentActivity() {
+  private var openNoticesOnLaunch = mutableStateOf(false)
+
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
-    enableEdgeToEdge()
+    NotificationHelper.ensureHighPriorityChannel(this)
+    if (NotificationHelper.shouldOpenNotices(intent)) {
+      openNoticesOnLaunch.value = true
+    }
+
+    enableEdgeToEdge(
+      statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
+      navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
+    )
     setContent {
       OneClickFiberTheme {
-        OneClickReadyHomeScreen(versionName = BuildConfig.VERSION_NAME)
-      }
-    }
-  }
-}
+        var currentScreen by rememberSaveable { mutableStateOf(AppScreen.HOME) }
+        var activeSession by remember { mutableStateOf<VerifiedCustomerSession?>(null) }
+        var didPromptNotificationPermission by rememberSaveable { mutableStateOf(false) }
+        val context = LocalContext.current
 
-@Composable
-fun OneClickReadyHomeScreen(
-  versionName: String,
-  modifier: Modifier = Modifier,
-) {
-  val primaryGlow = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
-  val backgroundColor = MaterialTheme.colorScheme.background
+        val notificationPermissionLauncher =
+          rememberLauncherForActivityResult(
+            contract = ActivityResultContracts.RequestPermission()
+          ) { /* Gracefully continue regardless of grant or deny */ }
 
-  Scaffold(
-    modifier = modifier.fillMaxSize(),
-    containerColor = backgroundColor,
-    contentWindowInsets = WindowInsets.safeDrawing,
-  ) { innerPadding ->
-    Box(
-      modifier =
-        Modifier.fillMaxSize()
-          .background(
-            Brush.verticalGradient(
-              colors = listOf(primaryGlow, Color.Transparent, backgroundColor)
-            )
-          )
-          .padding(innerPadding),
-      contentAlignment = Alignment.Center,
-    ) {
-      Column(
-        modifier =
-          Modifier.widthIn(max = 480.dp)
-            .fillMaxWidth()
-            .padding(horizontal = 32.dp, vertical = 24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(20.dp),
-      ) {
-        Surface(
-          shape = RoundedCornerShape(24.dp),
-          tonalElevation = 6.dp,
-          shadowElevation = 10.dp,
-          border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
-          modifier = Modifier.size(92.dp).testTag("brand_logo"),
-        ) {
-          Image(
-            painter = painterResource(id = R.drawable.oneclick_fiber_icon_1797955260397),
-            contentDescription = stringResource(id = R.string.home_logo_description),
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(24.dp)),
-          )
-        }
-
-        Text(
-          text = stringResource(id = R.string.home_ready_headline),
-          style = MaterialTheme.typography.headlineSmall,
-          color = MaterialTheme.colorScheme.onBackground,
-          textAlign = TextAlign.Center,
-          modifier = Modifier.testTag("ready_headline"),
-        )
-
-        Surface(
-          color = MaterialTheme.colorScheme.primaryContainer,
-          contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-          shape = RoundedCornerShape(50),
-          modifier = Modifier.testTag("version_badge"),
-        ) {
-          Row(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        LaunchedEffect(Unit) {
+          if (
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+              !didPromptNotificationPermission &&
+              ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS,
+              ) != PackageManager.PERMISSION_GRANTED
           ) {
-            Icon(
-              imageVector = Icons.Rounded.Verified,
-              contentDescription = null,
-              modifier = Modifier.size(16.dp),
-            )
-            Text(
-              text = versionName,
-              style =
-                MaterialTheme.typography.labelLarge.copy(fontFamily = FontFamily.Monospace),
-            )
+            didPromptNotificationPermission = true
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
           }
         }
+
+        val homeHubViewModel: HomeHubViewModel = viewModel()
+        val homeHubState by homeHubViewModel.uiState.collectAsStateWithLifecycle()
+
+        val shouldOpenNotices by openNoticesOnLaunch
+        LaunchedEffect(shouldOpenNotices) {
+          if (shouldOpenNotices) {
+            openNoticesOnLaunch.value = false
+            currentScreen = AppScreen.HOME
+            homeHubViewModel.openNoticeSheet()
+          }
+        }
+
+        val bookingViewModel: BookingViewModel =
+          viewModel(
+            factory =
+              viewModelFactory {
+                initializer {
+                  BookingViewModel(BookingRepository(FirebaseProvider.firestore()))
+                }
+              }
+          )
+        val bookingUiState by bookingViewModel.uiState.collectAsStateWithLifecycle()
+
+        val loginViewModel: CustomerLoginViewModel = viewModel()
+        val loginUiState by loginViewModel.uiState.collectAsStateWithLifecycle()
+
+        val targetKey =
+          when {
+            currentScreen == AppScreen.DASHBOARD && activeSession != null -> "DASHBOARD"
+            currentScreen == AppScreen.LOGIN -> "LOGIN"
+            currentScreen == AppScreen.BOOKING && bookingUiState.confirmation != null -> "CONFIRM"
+            currentScreen == AppScreen.BOOKING -> "BOOKING"
+            else -> "HOME"
+          }
+
+        AnimatedContent(
+          targetState = targetKey,
+          transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(180)) },
+          label = "app_screen_transition",
+        ) { target ->
+          when (target) {
+            "DASHBOARD" -> {
+              val session = activeSession
+              if (session != null) {
+                CustomerDashboardScreen(
+                  session = session,
+                  firestoreDatabaseId = FirebaseProvider.DEFAULT_DATABASE_ID,
+                  onBookNewConnectionClick = {
+                    bookingViewModel.resetForm()
+                    currentScreen = AppScreen.BOOKING
+                  },
+                  onLogoutClick = {
+                    activeSession = null
+                    loginViewModel.resetAll()
+                    currentScreen = AppScreen.HOME
+                  },
+                )
+              }
+            }
+
+            "LOGIN" -> {
+              CustomerLoginScreen(
+                uiState = loginUiState,
+                onBackClick = { currentScreen = AppScreen.HOME },
+                onChannelSelect = loginViewModel::selectChannel,
+                onIdentifierChange = loginViewModel::onIdentifierChange,
+                onIdentifierFocusChange = loginViewModel::onIdentifierFocusChange,
+                onSendOtp = loginViewModel::sendOtp,
+                onResendOtp = loginViewModel::resendOtp,
+                onOtpChange = loginViewModel::onOtpChange,
+                onOtpFocusChange = loginViewModel::onOtpFocusChange,
+                onVerifyOtp = {
+                  loginViewModel.verifyOtp { session ->
+                    activeSession = session
+                    currentScreen = AppScreen.DASHBOARD
+                  }
+                },
+                onEditIdentifier = loginViewModel::editIdentifier,
+              )
+            }
+
+            "CONFIRM" -> {
+              val confirmation = bookingUiState.confirmation
+              if (confirmation != null) {
+                BookingConfirmationScreen(
+                  confirmation = confirmation,
+                  isRetryingPayment = bookingUiState.isRetryingPayment,
+                  onRetryPayUClick = { bookingViewModel.retryPayUCheckout(context) },
+                  onDoneHomeClick = {
+                    bookingViewModel.resetForm()
+                    currentScreen = AppScreen.HOME
+                  },
+                )
+              }
+            }
+
+            "BOOKING" -> {
+              BookingScreen(
+                uiState = bookingUiState,
+                onBackClick = { currentScreen = AppScreen.HOME },
+                onFullNameChange = bookingViewModel::onFullNameChange,
+                onMobileChange = bookingViewModel::onMobileChange,
+                onMobileFocusChange = bookingViewModel::onMobileFocusChange,
+                onWhatsappChange = bookingViewModel::onWhatsappChange,
+                onWhatsappFocusChange = bookingViewModel::onWhatsappFocusChange,
+                onSameAsMobileToggle = bookingViewModel::onSameAsMobileToggle,
+                onEmailChange = bookingViewModel::onEmailChange,
+                onEmailFocusChange = bookingViewModel::onEmailFocusChange,
+                onAreaSelected = bookingViewModel::onAreaSelected,
+                onBuildingQueryChange = bookingViewModel::onBuildingQueryChange,
+                onBuildingSelected = bookingViewModel::onBuildingSelected,
+                onFlatNoChange = bookingViewModel::onFlatNoChange,
+                onDetectLocation = { bookingViewModel.detectLocation(context) },
+                onGpsPermissionDenied = bookingViewModel::onGpsPermissionDenied,
+                onSubmitBooking = { bookingViewModel.submitBookingAndPay(context) },
+              )
+            }
+
+            else -> {
+              OneClickHomeScreen(
+                versionName = BuildConfig.VERSION_NAME,
+                notices = homeHubState.notices,
+                unreadNoticeCount = homeHubState.unreadCount,
+                onBellClick = homeHubViewModel::openNoticeSheet,
+                onBookNowClick = {
+                  bookingViewModel.resetForm()
+                  currentScreen = AppScreen.BOOKING
+                },
+                onCustomerLoginClick = {
+                  loginViewModel.resetAll()
+                  currentScreen = AppScreen.LOGIN
+                },
+              )
+            }
+          }
+        }
+
+        if (homeHubState.isNoticeSheetOpen) {
+          NoticeCenterSheet(
+            notices = homeHubState.notices,
+            onDismiss = homeHubViewModel::closeNoticeSheet,
+          )
+        }
+
+        val availableUpdate = homeHubState.availableUpdate
+        if (homeHubState.isUpdateDialogVisible && availableUpdate != null) {
+          AppUpdateDialog(
+            installedVersionName = BuildConfig.VERSION_NAME,
+            updateConfig = availableUpdate,
+            onUpdateNow = {
+              val downloadUrl =
+                availableUpdate.apkUrl.ifBlank { OneClickLinks.DEFAULT_APK_UPDATE_URL }
+              val viewIntent = Intent(Intent.ACTION_VIEW, Uri.parse(downloadUrl))
+              try {
+                context.startActivity(viewIntent)
+              } catch (_: ActivityNotFoundException) {
+                Toast.makeText(
+                    context,
+                    context.getString(R.string.update_open_error),
+                    Toast.LENGTH_SHORT,
+                  )
+                  .show()
+              }
+            },
+            onDismiss = homeHubViewModel::dismissUpdateDialog,
+          )
+        }
       }
     }
   }
-}
 
-@Preview(showBackground = true)
-@Composable
-private fun OneClickReadyHomePreview() {
-  OneClickFiberTheme {
-    OneClickReadyHomeScreen(versionName = BuildConfig.VERSION_NAME)
+  override fun onNewIntent(intent: Intent) {
+    super.onNewIntent(intent)
+    setIntent(intent)
+    if (NotificationHelper.shouldOpenNotices(intent)) {
+      openNoticesOnLaunch.value = true
+    }
   }
 }

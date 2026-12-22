@@ -1,12 +1,12 @@
 package com.example.firebase
 
 import android.content.Context
-import com.example.R
 import com.google.firebase.Firebase
 import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.firestore
 
 /**
  * Real runtime metadata about the compiled OneClick Fiber Android shell.
@@ -23,13 +23,13 @@ data class NativeEnvironmentInfo(
 
 /**
  * Central Firebase accessor for OneClick Fiber.
- * Always connects Firestore to the provisioned database ID in [R.string.firestore_database_id].
+ * Strictly connects Firestore to the `(default)` database in project `oneclick-internet`
+ * so bookings, payments, notices, and updates sync directly with the live website and AdminSync app.
  */
 object FirebaseProvider {
-  fun firestore(context: Context): FirebaseFirestore {
-    val databaseId = context.applicationContext.getString(R.string.firestore_database_id)
-    return FirebaseFirestore.getInstance(databaseId)
-  }
+  const val DEFAULT_DATABASE_ID = "(default)"
+
+  fun firestore(): FirebaseFirestore = Firebase.firestore
 
   fun auth(): FirebaseAuth = Firebase.auth
 
@@ -39,16 +39,14 @@ object FirebaseProvider {
     versionName: String,
     versionCode: Int,
   ): NativeEnvironmentInfo {
-    val appContext = context.applicationContext
-    val firebaseApp = FirebaseApp.getApps(appContext).firstOrNull()
-    val databaseId = appContext.getString(R.string.firestore_database_id)
+    val firebaseApp = FirebaseApp.getApps(context.applicationContext).firstOrNull()
     return NativeEnvironmentInfo(
       packageName = packageName,
       versionName = versionName,
       versionCode = versionCode,
       firebaseInitialized = firebaseApp != null,
       firebaseProjectId = firebaseApp?.options?.projectId,
-      firestoreDatabaseId = databaseId,
+      firestoreDatabaseId = DEFAULT_DATABASE_ID,
     )
   }
 }

@@ -1,0 +1,150 @@
+{
+  "project_info": {
+    "project_number": "946474977733",
+    "project_id": "oneclick-internet",
+    "storage_bucket": "oneclick-internet.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:946474977733:android:f15a320210a1be2d09e3ac",
+        "android_client_info": {
+          "package_name": "com.aistudio.oneclicksync.xyzab"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "946474977733-07gc132giefttre2g89en80mqn6c24bd.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.aistudio.oneclicksync.xyzab",
+            "certificate_hash": "78d61a0eb2f6148bc2d74753d3708f674902f6df"
+          }
+        },
+        {
+          "client_id": "946474977733-pjkakvkrnkpelbr5494u84f8vm31vs87.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBLP5SuFyQnwM1q1WTQUP5mXtouZsjRgvU"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "946474977733-pjkakvkrnkpelbr5494u84f8vm31vs87.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:946474977733:android:0f6cf3d4aecf026309e3ac",
+        "android_client_info": {
+          "package_name": "com.oneclick.adminsync"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "946474977733-soffp83q2kn0reviifl3eh74ujjt6i7f.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.oneclick.adminsync",
+            "certificate_hash": "78d61a0eb2f6148bc2d74753d3708f674902f6df"
+          }
+        },
+        {
+          "client_id": "946474977733-pjkakvkrnkpelbr5494u84f8vm31vs87.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBLP5SuFyQnwM1q1WTQUP5mXtouZsjRgvU"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "946474977733-pjkakvkrnkpelbr5494u84f8vm31vs87.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:946474977733:android:5b8222e3a667105909e3ac",
+        "android_client_info": {
+          "package_name": "com.oneclick.broadband"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "946474977733-pjkakvkrnkpelbr5494u84f8vm31vs87.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBLP5SuFyQnwM1q1WTQUP5mXtouZsjRgvU"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "946474977733-pjkakvkrnkpelbr5494u84f8vm31vs87.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:946474977733:android:1e667814523d5fc709e3ac",
+        "android_client_info": {
+          "package_name": "com.oneclick.customer"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "946474977733-uadfrtiv1gn4qe8qa9jtfjl7qe0k6uj4.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.oneclick.customer",
+            "certificate_hash": "c812179d8b16fdaccb2c39ade220c43a4c1a697a"
+          }
+        },
+        {
+          "client_id": "946474977733-pjkakvkrnkpelbr5494u84f8vm31vs87.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBLP5SuFyQnwM1q1WTQUP5mXtouZsjRgvU"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "946474977733-pjkakvkrnkpelbr5494u84f8vm31vs87.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

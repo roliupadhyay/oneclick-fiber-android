@@ -1,0 +1,172 @@
+{
+  "entities": {
+    "ConnectionBooking": {
+      "title": "ConnectionBooking",
+      "description": "New FTTH fiber connection booking submitted by a customer for Kalyan East (PIN 421306).",
+      "type": "object",
+      "properties": {
+        "fullName": {
+          "type": "string",
+          "description": "Customer full name (2-100 characters)."
+        },
+        "mobile": {
+          "type": "string",
+          "description": "10-digit Indian mobile number."
+        },
+        "whatsapp": {
+          "type": "string",
+          "description": "10-digit Indian WhatsApp number."
+        },
+        "email": {
+          "type": "string",
+          "description": "Optional customer email address for PayU receipt."
+        },
+        "area": {
+          "type": "string",
+          "description": "Kalyan East locality / area within PIN 421306."
+        },
+        "building": {
+          "type": "string",
+          "description": "Building or society name (selected or custom)."
+        },
+        "flatNo": {
+          "type": "string",
+          "description": "Flat, room, or shop number."
+        },
+        "pin": {
+          "type": "string",
+          "enum": ["421306"],
+          "description": "Serviceable postal code for Kalyan East."
+        },
+        "amount": {
+          "type": "integer",
+          "enum": [300],
+          "description": "New connection booking amount in INR."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["Pending Payment"],
+          "description": "Initial booking status set by client on creation."
+        },
+        "txnId": {
+          "type": "string",
+          "description": "Unique PayU transaction reference ID."
+        },
+        "googleMapsUrl": {
+          "type": "string",
+          "description": "Optional Google Maps pin link captured via native GPS."
+        },
+        "latitude": {
+          "type": "number",
+          "description": "Optional GPS latitude coordinate."
+        },
+        "longitude": {
+          "type": "number",
+          "description": "Optional GPS longitude coordinate."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "fullName",
+        "mobile",
+        "whatsapp",
+        "area",
+        "building",
+        "flatNo",
+        "pin",
+        "amount",
+        "status",
+        "txnId",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AppNotice": {
+      "title": "AppNotice",
+      "description": "Public service announcement or outage alert published by OneClick Fiber operators (read-only for customers).",
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "description": "Short headline for the announcement or alert."
+        },
+        "body": {
+          "type": "string",
+          "description": "Full announcement message displayed in the Notice Center and push notification."
+        },
+        "category": {
+          "type": "string",
+          "description": "Optional category label (e.g. alert, maintenance, offer, info)."
+        },
+        "priority": {
+          "type": "string",
+          "description": "Optional priority level (e.g. high, normal)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the notice was published."
+        }
+      },
+      "required": ["title", "body"]
+    },
+    "AppUpdateConfig": {
+      "title": "AppUpdateConfig",
+      "description": "Latest serial Android release metadata for in-app update checks (read-only for customers).",
+      "type": "object",
+      "properties": {
+        "versionCode": {
+          "type": "integer",
+          "description": "Latest published Android versionCode integer."
+        },
+        "versionLabel": {
+          "type": "string",
+          "description": "Human-readable version label matching BuildConfig.VERSION_NAME."
+        },
+        "apkUrl": {
+          "type": "string",
+          "description": "Direct APK download URL on GitHub Releases."
+        },
+        "releaseNotes": {
+          "type": "string",
+          "description": "Optional summary of changes in the new release."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the update config was updated."
+        }
+      },
+      "required": ["versionCode"]
+    }
+  },
+  "firestore": {
+    "/bookings/{bookingId}": {
+      "schema": {
+        "$ref": "#/entities/ConnectionBooking"
+      },
+      "description": "Write-only public intake for new ₹300 FTTH fiber connection bookings; reads and status mutations are restricted."
+    },
+    "/notices/{noticeId}": {
+      "schema": {
+        "$ref": "#/entities/AppNotice"
+      },
+      "description": "Read-only public service announcements and real-time alert feed."
+    },
+    "/app_config/customer_android_update": {
+      "schema": {
+        "$ref": "#/entities/AppUpdateConfig"
+      },
+      "description": "Read-only release metadata used to compare BuildConfig.VERSION_CODE against the latest APK release."
+    }
+  }
+}
