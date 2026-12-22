@@ -82,38 +82,103 @@ jobs:
           ANDROID_STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          KEYSTORE_FILE="${{ github.workspace }}/oneclick-upload-key.jks"
+          KEYSTORE_FILE="${{ github.workspace }}/oneclick-customer.jks"
+          B64_FILE="${{ github.workspace }}/ANDROID_KEYSTORE_BASE64.txt"
+          RESIGN_WITH_REAL_KEYSTORE="false"
+          GRADLE_KEYSTORE_FILE="$KEYSTORE_FILE"
+          STORE_PW="${ANDROID_STORE_PASSWORD:-oneclick2026}"
+          KEY_PW="${ANDROID_KEY_PASSWORD:-$STORE_PW}"
+          KEY_ALIAS="upload"
+
           if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
             echo "Restoring signing keystore from ANDROID_KEYSTORE_BASE64 secret..."
-            echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_FILE"
-            STORE_PW="${ANDROID_STORE_PASSWORD:-oneclickfiber}"
+            printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '\r\n ' | base64 --decode > "$KEYSTORE_FILE"
+
+            RESOLVED_PW=""
+            for CANDIDATE in "$STORE_PW" "oneclick2026" "oneclickfiber"; do
+              if [ -n "$CANDIDATE" ] && keytool -list -keystore "$KEYSTORE_FILE" -storepass "$CANDIDATE" >/dev/null 2>&1; then
+                RESOLVED_PW="$CANDIDATE"
+                break
+              fi
+            done
+
+            if [ -z "$RESOLVED_PW" ]; then
+              echo "ERROR: Keystore password was incorrect for secrets.ANDROID_KEYSTORE_BASE64."
+              echo "Verify ANDROID_STORE_PASSWORD matches the keystore, or clear ANDROID_KEYSTORE_BASE64 to generate a fresh PKCS12 keystore."
+              exit 1
+            fi
+
+            STORE_PW="$RESOLVED_PW"
             KEY_PW="${ANDROID_KEY_PASSWORD:-$STORE_PW}"
+            DETECTED_ALIAS=$(keytool -list -v -keystore "$KEYSTORE_FILE" -storepass "$STORE_PW" 2>/dev/null | awk -F': ' '/^Alias name:/{print $2; exit}')
+            if [ -n "$DETECTED_ALIAS" ]; then
+              KEY_ALIAS="$DETECTED_ALIAS"
+            fi
+            echo "Validated restored keystore (alias: $KEY_ALIAS)."
+
+            if [ "$KEY_ALIAS" != "upload" ]; then
+              # app/build.gradle.kts uses alias 'upload'; build with a temp keystore then re-sign with the real keystore via apksigner
+              TEMP_KS="${{ github.workspace }}/temp-gradle-upload.jks"
+              rm -f "$TEMP_KS"
+              keytool -genkeypair -noprompt \
+                -storetype PKCS12 \
+                -keystore "$TEMP_KS" \
+                -alias upload \
+                -keyalg RSA \
+                -keysize 2048 \
+                -validity 10000 \
+                -storepass oneclick2026 \
+                -keypass oneclick2026 \
+                -dname "CN=OneClick Fiber, OU=Mobile, O=OneClick Internet, L=Kalyan, ST=Maharashtra, C=IN"
+              GRADLE_KEYSTORE_FILE="$TEMP_KS"
+              RESIGN_WITH_REAL_KEYSTORE="true"
+              echo "KEYSTORE_PATH=$TEMP_KS" >> "$GITHUB_ENV"
+              echo "STORE_PASSWORD=oneclick2026" >> "$GITHUB_ENV"
+              echo "KEY_PASSWORD=oneclick2026" >> "$GITHUB_ENV"
+            else
+              echo "KEYSTORE_PATH=$KEYSTORE_FILE" >> "$GITHUB_ENV"
+              echo "STORE_PASSWORD=$STORE_PW" >> "$GITHUB_ENV"
+              echo "KEY_PASSWORD=$KEY_PW" >> "$GITHUB_ENV"
+            fi
             echo "generated=false" >> "$GITHUB_OUTPUT"
           else
-            echo "ANDROID_KEYSTORE_BASE64 not set; generating a new upload keystore..."
-            STORE_PW="${ANDROID_STORE_PASSWORD:-oneclickfiber}"
-            KEY_PW="${ANDROID_KEY_PASSWORD:-$STORE_PW}"
-            keytool -genkeypair -v \
+            echo "ANDROID_KEYSTORE_BASE64 not set; generating a fresh PKCS12 keystore (oneclick-customer.jks)..."
+            rm -f "$KEYSTORE_FILE" "$B64_FILE"
+            STORE_PW="oneclick2026"
+            KEY_PW="oneclick2026"
+            KEY_ALIAS="upload"
+            keytool -genkeypair -noprompt \
+              -storetype PKCS12 \
               -keystore "$KEYSTORE_FILE" \
-              -alias upload \
+              -alias "$KEY_ALIAS" \
               -keyalg RSA \
               -keysize 2048 \
               -validity 10000 \
               -storepass "$STORE_PW" \
               -keypass "$KEY_PW" \
-              -dname "CN=OneClick Fiber, OU=Mobile, O=OneClick Internet, L=Local, ST=State, C=US"
+              -dname "CN=OneClick Fiber, OU=Mobile, O=OneClick Internet, L=Kalyan, ST=Maharashtra, C=IN"
+            keytool -list -keystore "$KEYSTORE_FILE" -storepass "$STORE_PW" >/dev/null
+            base64 -w 0 "$KEYSTORE_FILE" > "$B64_FILE"
+            echo "KEYSTORE_PATH=$KEYSTORE_FILE" >> "$GITHUB_ENV"
+            echo "STORE_PASSWORD=$STORE_PW" >> "$GITHUB_ENV"
+            echo "KEY_PASSWORD=$KEY_PW" >> "$GITHUB_ENV"
             echo "generated=true" >> "$GITHUB_OUTPUT"
           fi
-          echo "KEYSTORE_PATH=$KEYSTORE_FILE" >> "$GITHUB_ENV"
-          echo "STORE_PASSWORD=$STORE_PW" >> "$GITHUB_ENV"
-          echo "KEY_PASSWORD=$KEY_PW" >> "$GITHUB_ENV"
+
+          echo "REAL_KEYSTORE_FILE=$KEYSTORE_FILE" >> "$GITHUB_ENV"
+          echo "REAL_STORE_PASSWORD=$STORE_PW" >> "$GITHUB_ENV"
+          echo "REAL_KEY_PASSWORD=$KEY_PW" >> "$GITHUB_ENV"
+          echo "REAL_KEY_ALIAS=$KEY_ALIAS" >> "$GITHUB_ENV"
+          echo "RESIGN_WITH_REAL_KEYSTORE=$RESIGN_WITH_REAL_KEYSTORE" >> "$GITHUB_ENV"
 
       - name: Upload generated keystore artifact (if secret not set)
         if: steps.signing.outputs.generated == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: oneclick-customer-keystore
-          path: ${{ github.workspace }}/oneclick-upload-key.jks
+          path: |
+            ${{ github.workspace }}/oneclick-customer.jks
+            ${{ github.workspace }}/ANDROID_KEYSTORE_BASE64.txt
           retention-days: 90
 
       - name: Build signed release APK
@@ -132,7 +197,7 @@ jobs:
             -PAPP_VERSION_NAME="v$NEXT_INDEX" \
             --stacktrace
 
-      - name: Prepare release APK files
+      - name: Prepare & verify release APK files
         env:
           NEXT_INDEX: ${{ steps.version.outputs.next_index }}
           PROJECT_DIR: ${{ steps.project.outputs.dir }}
@@ -143,8 +208,27 @@ jobs:
             exit 1
           fi
           mkdir -p release-apks
-          cp "$APK_SOURCE" "release-apks/OneClickFiber-v${NEXT_INDEX}.apk"
-          cp "$APK_SOURCE" "release-apks/OneClickFiber-latest.apk"
+          VERSIONED_APK="release-apks/OneClickFiber-v${NEXT_INDEX}.apk"
+          LATEST_APK="release-apks/OneClickFiber-latest.apk"
+          cp "$APK_SOURCE" "$VERSIONED_APK"
+
+          if [ "$RESIGN_WITH_REAL_KEYSTORE" = "true" ]; then
+            APKSIGNER=$(find "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools" -name apksigner 2>/dev/null | sort -V | tail -n 1)
+            if [ -z "$APKSIGNER" ]; then
+              echo "ERROR: apksigner not found in Android SDK build-tools."
+              exit 1
+            fi
+            echo "Re-signing APK with restored keystore (alias: $REAL_KEY_ALIAS)..."
+            "$APKSIGNER" sign \
+              --ks "$REAL_KEYSTORE_FILE" \
+              --ks-pass "pass:$REAL_STORE_PASSWORD" \
+              --ks-key-alias "$REAL_KEY_ALIAS" \
+              --key-pass "pass:$REAL_KEY_PASSWORD" \
+              "$VERSIONED_APK"
+            "$APKSIGNER" verify --verbose "$VERSIONED_APK" | head -n 10
+          fi
+
+          cp "$VERSIONED_APK" "$LATEST_APK"
           ls -lh release-apks
 
       - name: Upload APK build artifact
@@ -157,11 +241,11 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ steps.version.outputs.next_index }}
-          name: OneClick Fiber v${{ steps.version.outputs.next_index }}
+          name: v${{ steps.version.outputs.next_index }}
           body: |
             Pure native Kotlin + Jetpack Compose Android release (`com.oneclick.customer`).
             - Version: `v${{ steps.version.outputs.next_index }}` (code `${{ steps.version.outputs.next_index }}`)
-            - Firebase project: `oneclick-internet`
+            - Firebase project: `oneclick-internet` (`(default)` Firestore DB)
           files: |
             release-apks/OneClickFiber-v${{ steps.version.outputs.next_index }}.apk
             release-apks/OneClickFiber-latest.apk
