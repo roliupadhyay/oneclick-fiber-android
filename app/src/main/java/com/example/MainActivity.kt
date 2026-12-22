@@ -137,7 +137,11 @@ class MainActivity : ComponentActivity() {
               viewModelFactory {
                 initializer {
                   BookingViewModel(
-                    repository = BookingRepository(FirebaseProvider.firestore()),
+                    repository =
+                      BookingRepository(
+                        db = FirebaseProvider.firestore(),
+                        storage = FirebaseProvider.storage(),
+                      ),
                     activityRepository = activityRepository,
                   )
                 }
@@ -401,6 +405,11 @@ class MainActivity : ComponentActivity() {
                 onBuildingQueryChange = bookingViewModel::onBuildingQueryChange,
                 onBuildingSelected = bookingViewModel::onBuildingSelected,
                 onFlatNoChange = bookingViewModel::onFlatNoChange,
+                onDocumentTypeSelected = bookingViewModel::onDocumentTypeSelected,
+                onShowAtInstallationToggle = bookingViewModel::onShowAtInstallationToggle,
+                onKycDocumentPicked = { uri -> bookingViewModel.onKycDocumentPicked(context, uri) },
+                onClearKycFile = bookingViewModel::onClearKycFile,
+                onSyncPartialLead = { bookingViewModel.syncPartialLead(context) },
                 onDetectLocation = { bookingViewModel.detectLocation(context) },
                 onGpsPermissionDenied = bookingViewModel::onGpsPermissionDenied,
                 onSubmitBooking = { bookingViewModel.submitBookingAndPay(context) },

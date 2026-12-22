@@ -1,11 +1,14 @@
 package com.example.location
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.pm.PackageManager
 import android.location.Address
 import android.location.Geocoder
 import android.location.Location
 import android.os.Build
+import androidx.core.content.ContextCompat
 import com.example.data.KalyanEastData
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
@@ -77,6 +80,53 @@ object LocationHelper {
     } catch (e: Exception) {
       cancellationToken.cancel()
       Result.failure(e)
+    }
+  }
+
+  /**
+   * Silently checks the last known device location ONLY if location permission is already granted.
+   * Used during debounced partial lead capture so typing never triggers a permission popup.
+   */
+  @SuppressLint("MissingPermission")
+  suspend fun tryGetLastKnownLocation(context: Context): DetectedLocation? {
+    val appContext = context.applicationContext
+    val fineGranted =
+      ContextCompat.checkSelfPermission(appContext, Manifest.permission.ACCESS_FINE_LOCATION) ==
+        PackageManager.PERMISSION_GRANTED
+    val coarseGranted =
+      ContextCompat.checkSelfPermission(appContext, Manifest.permission.ACCESS_COARSE_LOCATION) ==
+        PackageManager.PERMISSION_GRANTED
+    if (!fineGranted && !coarseGranted) return null
+
+    return try {
+      val fusedClient = LocationServices.getFusedLocationProviderClient(appContext)
+      val location = fusedClient.lastLocation.await() ?: return null
+      val lat = location.latitude
+      val lng = location.longitude
+      val mapsUrl = "https://www.google.com/maps?q=$lat,$lng"
+      val address = reverseGeocode(appContext, lat, lng)
+      val combinedText =
+        listOfNotNull(
+            address?.getAddressLine(0),
+            address?.subLocality,
+            address?.locality,
+            address?.thoroughfare,
+            address?.featureName,
+          )
+          .joinToString(" ")
+
+      DetectedLocation(
+        latitude = lat,
+        longitude = lng,
+        googleMapsUrl = mapsUrl,
+        matchedArea = KalyanEastData.matchAreaFromAddress(combinedText),
+        detectedBuilding = extractBuildingName(address),
+        addressSummary = address?.getAddressLine(0),
+      )
+    } catch (e: kotlinx.coroutines.CancellationException) {
+      throw e
+    } catch (_: Exception) {
+      null
     }
   }
 

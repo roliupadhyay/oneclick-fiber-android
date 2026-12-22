@@ -373,7 +373,9 @@ private fun BillCard(
     remember(payment.paidAt) {
       payment.paidAt?.toDate()?.let { dateFormatter.format(it) } ?: "—"
     }
-  val statusText = payment.status.ifBlank { "VERIFIED" }.uppercase(Locale.getDefault())
+  val statusText = payment.displayStatusLabel
+  val isPending = payment.isPendingStatus
+  val statusColor = if (isPending) colorScheme.secondary else VerificationSuccessEmerald
 
   Surface(
     shape = MaterialTheme.shapes.large,
@@ -392,28 +394,47 @@ private fun BillCard(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
       ) {
-        Surface(
-          shape = RoundedCornerShape(50),
-          color =
-            if (isLatest) colorScheme.secondary.copy(alpha = 0.16f)
-            else colorScheme.primaryContainer,
+        Row(
+          horizontalArrangement = Arrangement.spacedBy(6.dp),
+          verticalAlignment = Alignment.CenterVertically,
         ) {
-          Text(
-            text = if (isLatest) "CURRENT BILL" else "PAST BILL",
-            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-            color = if (isLatest) colorScheme.secondary else colorScheme.primary,
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-          )
+          Surface(
+            shape = RoundedCornerShape(50),
+            color =
+              if (isLatest) colorScheme.secondary.copy(alpha = 0.16f)
+              else colorScheme.primaryContainer,
+          ) {
+            Text(
+              text = if (isLatest) "CURRENT BILL" else "PAST BILL",
+              style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+              color = if (isLatest) colorScheme.secondary else colorScheme.primary,
+              modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+            )
+          }
+
+          if (payment.isExtraBill) {
+            Surface(
+              shape = RoundedCornerShape(50),
+              color = colorScheme.primary.copy(alpha = 0.18f),
+            ) {
+              Text(
+                text = "EXTRA BILL",
+                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                color = colorScheme.primary,
+                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+              )
+            }
+          }
         }
 
         Surface(
           shape = RoundedCornerShape(50),
-          color = VerificationSuccessEmerald.copy(alpha = 0.16f),
+          color = statusColor.copy(alpha = 0.16f),
         ) {
           Text(
             text = statusText,
             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-            color = VerificationSuccessEmerald,
+            color = statusColor,
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
           )
         }
@@ -432,9 +453,26 @@ private fun BillCard(
         )
         HorizontalDivider(color = colorScheme.outline.copy(alpha = 0.6f))
         BillDetailRow(
-          label = stringResource(id = R.string.bills_plan_label),
-          value = payment.displayPlanAndValidity,
+          label = if (payment.isExtraBill) "Item / Charge" else stringResource(id = R.string.bills_plan_label),
+          value = payment.displayItemDescription,
         )
+        HorizontalDivider(color = colorScheme.outline.copy(alpha = 0.6f))
+        BillDetailRow(
+          label = "Validity",
+          value = payment.displayValidity,
+        )
+        HorizontalDivider(color = colorScheme.outline.copy(alpha = 0.6f))
+        BillDetailRow(
+          label = "Payment Mode",
+          value = payment.displayPaymentMode,
+        )
+        if (payment.address.isNotBlank()) {
+          HorizontalDivider(color = colorScheme.outline.copy(alpha = 0.6f))
+          BillDetailRow(
+            label = "Address",
+            value = payment.address,
+          )
+        }
         HorizontalDivider(color = colorScheme.outline.copy(alpha = 0.6f))
         BillDetailRow(
           label = stringResource(id = R.string.bills_amount_paid_label),

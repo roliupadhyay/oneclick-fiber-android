@@ -166,7 +166,12 @@ class PlansAndPaymentsRepository(private val firestore: FirebaseFirestore) {
         ?.trim()
         .orEmpty()
     val receiptNo =
-      ((data["receiptNo"] as? String) ?: (data["invoiceNo"] as? String) ?: txnId)
+      (
+        (data["receiptNo"] as? String)
+          ?: (data["invoiceNo"] as? String)
+          ?: (data["billNo"] as? String)
+          ?: txnId
+      )
         ?.trim()
         .orEmpty()
     val customerName =
@@ -183,22 +188,78 @@ class PlansAndPaymentsRepository(private val firestore: FirebaseFirestore) {
         ?.removePrefix("+91")
         ?.trim()
         .orEmpty()
+    val email = (data["email"] as? String)?.trim().orEmpty()
+    val address =
+      (
+        (data["address"] as? String)
+          ?: (data["fullAddress"] as? String)
+          ?: (data["customerAddress"] as? String)
+      )
+        ?.trim()
+        .orEmpty()
+        .ifBlank {
+          listOfNotNull(
+              (data["flatNo"] as? String)?.trim()?.takeIf(String::isNotBlank),
+              (data["building"] as? String)?.trim()?.takeIf(String::isNotBlank),
+              (data["area"] as? String)?.trim()?.takeIf(String::isNotBlank),
+            )
+            .joinToString(", ")
+        }
     val planName =
       ((data["planName"] as? String) ?: (data["plan"] as? String) ?: (data["productinfo"] as? String))
+        ?.trim()
+        .orEmpty()
+    val itemDescription =
+      (
+        (data["itemDescription"] as? String)
+          ?: (data["description"] as? String)
+          ?: (data["item"] as? String)
+          ?: (data["particulars"] as? String)
+          ?: (data["title"] as? String)
+          ?: planName
+      )
         ?.trim()
         .orEmpty()
     val speedMbps = (data["speedMbps"] as? Number)?.toInt() ?: (data["speed"] as? Number)?.toInt() ?: 0
     val validityDays =
       (data["validityDays"] as? Number)?.toInt() ?: (data["durationDays"] as? Number)?.toInt() ?: 0
+    val validityLabel =
+      ((data["validity"] as? String) ?: (data["validityLabel"] as? String))?.trim().orEmpty()
     val amount =
       (data["amount"] as? Number)?.toDouble()
         ?: (data["amount"] as? String)?.toDoubleOrNull()
+        ?: (data["totalAmount"] as? Number)?.toDouble()
         ?: 0.0
     val paymentMode =
       ((data["paymentMode"] as? String) ?: (data["mode"] as? String) ?: (data["gateway"] as? String))
         ?.trim()
         .orEmpty()
-    val status = (data["status"] as? String)?.trim().orEmpty()
+    val status =
+      ((data["status"] as? String) ?: (data["paymentStatus"] as? String))?.trim().orEmpty()
+    val billType =
+      ((data["billType"] as? String) ?: (data["type"] as? String) ?: (data["category"] as? String))
+        ?.trim()
+        .orEmpty()
+    val normalizedType = billType.lowercase()
+    val isExtraBill =
+      (data["isExtraBill"] as? Boolean == true) ||
+        (data["extraBill"] as? Boolean == true) ||
+        normalizedType.contains("extra") ||
+        normalizedType.contains("operator") ||
+        normalizedType.contains("addon") ||
+        normalizedType.contains("add-on") ||
+        normalizedType.contains("router") ||
+        normalizedType.contains("cable") ||
+        normalizedType.contains("shift") ||
+        normalizedType.contains("service") ||
+        normalizedType.contains("misc") ||
+        normalizedType.contains("custom")
+    val remarks =
+      ((data["remarks"] as? String) ?: (data["note"] as? String) ?: (data["notes"] as? String))
+        ?.trim()
+        .orEmpty()
+    val issuedBy =
+      ((data["issuedBy"] as? String) ?: (data["operatorName"] as? String))?.trim().orEmpty()
     val paidAt =
       (get("timestamp", DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) as? Timestamp)
         ?: (get("paidAt", DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) as? Timestamp)
@@ -214,12 +275,20 @@ class PlansAndPaymentsRepository(private val firestore: FirebaseFirestore) {
       customerName = customerName,
       userId = userId,
       mobile = mobile,
+      email = email,
+      address = address,
       planName = planName,
+      itemDescription = itemDescription,
       speedMbps = speedMbps,
       validityDays = validityDays,
+      validityLabel = validityLabel,
       amount = amount,
       paymentMode = paymentMode,
       status = status,
+      billType = billType,
+      isExtraBill = isExtraBill,
+      remarks = remarks,
+      issuedBy = issuedBy,
       paidAt = paidAt,
     )
   }

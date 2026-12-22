@@ -7,6 +7,8 @@ import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.firestore
+import com.google.firebase.storage.FirebaseStorage
+import com.google.firebase.storage.storage
 
 /**
  * Real runtime metadata about the compiled OneClick Fiber Android shell.
@@ -30,6 +32,8 @@ object FirebaseProvider {
   const val DEFAULT_DATABASE_ID = "(default)"
 
   fun firestore(): FirebaseFirestore = Firebase.firestore
+
+  fun storage(): FirebaseStorage = Firebase.storage
 
   fun auth(): FirebaseAuth = Firebase.auth
 

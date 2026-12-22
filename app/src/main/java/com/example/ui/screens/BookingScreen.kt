@@ -35,15 +35,21 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Apartment
+import androidx.compose.material.icons.rounded.Badge
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.CloudDone
+import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.DoorFront
 import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Phone
+import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -67,6 +73,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -86,10 +93,14 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.example.R
 import com.example.data.KalyanEastData
+import com.example.data.KycDocumentTypes
 import com.example.ui.booking.BookingUiState
 import com.example.ui.components.LottieVerificationBadge
 import com.example.ui.components.VerificationBadgeState
 import com.example.ui.theme.VerificationErrorRed
+import com.example.ui.theme.VerificationSuccessEmerald
+import kotlinx.coroutines.delay
+import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -108,6 +119,11 @@ fun BookingScreen(
   onBuildingQueryChange: (String) -> Unit,
   onBuildingSelected: (String) -> Unit,
   onFlatNoChange: (String) -> Unit,
+  onDocumentTypeSelected: (String) -> Unit = {},
+  onShowAtInstallationToggle: (Boolean) -> Unit = {},
+  onKycDocumentPicked: (Uri) -> Unit = {},
+  onClearKycFile: () -> Unit = {},
+  onSyncPartialLead: () -> Unit = {},
   onDetectLocation: () -> Unit,
   onGpsPermissionDenied: () -> Unit,
   onSubmitBooking: () -> Unit,
@@ -117,6 +133,36 @@ fun BookingScreen(
 
   val context = LocalContext.current
   val colorScheme = MaterialTheme.colorScheme
+
+  // 1.5s debounced partial lead sync whenever the user enters their Name or updates any field
+  LaunchedEffect(
+    uiState.fullName,
+    uiState.mobile,
+    uiState.whatsapp,
+    uiState.sameAsMobile,
+    uiState.email,
+    uiState.area,
+    uiState.buildingQuery,
+    uiState.flatNo,
+    uiState.googleMapsUrl,
+    uiState.documentType,
+    uiState.showAtInstallation,
+  ) {
+    if (uiState.fullName.trim().isNotEmpty() && !uiState.isSubmitting) {
+      delay(1_500L)
+      onSyncPartialLead()
+    }
+  }
+
+  val imagePickerLauncher =
+    rememberLauncherForActivityResult(contract = ActivityResultContracts.GetContent()) { uri ->
+      if (uri != null) onKycDocumentPicked(uri)
+    }
+
+  val pdfPickerLauncher =
+    rememberLauncherForActivityResult(contract = ActivityResultContracts.GetContent()) { uri ->
+      if (uri != null) onKycDocumentPicked(uri)
+    }
 
   val locationPermissionLauncher =
     rememberLauncherForActivityResult(
@@ -585,6 +631,218 @@ fun BookingScreen(
           )
         }
 
+        // Card 3: KYC Document Dropdown + Optional Upload / Show at Installation
+        BookingSectionCard(
+          title = stringResource(id = R.string.section_kyc_document),
+          subtitle = stringResource(id = R.string.section_kyc_document_sub),
+        ) {
+          KycDocumentDropdownField(
+            selectedDocument = uiState.documentType,
+            error = uiState.kycDocumentTypeError,
+            onDocumentSelected = onDocumentTypeSelected,
+          )
+
+          Surface(
+            shape = MaterialTheme.shapes.small,
+            color = colorScheme.surfaceVariant.copy(alpha = 0.65f),
+            border = BorderStroke(1.dp, colorScheme.outline),
+            modifier =
+              Modifier.fillMaxWidth()
+                .clickable { onShowAtInstallationToggle(!uiState.showAtInstallation) }
+                .testTag("kyc_show_at_installation_row"),
+          ) {
+            Row(
+              modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+              horizontalArrangement = Arrangement.SpaceBetween,
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+                Text(
+                  text = stringResource(id = R.string.kyc_show_at_installation),
+                  style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                  color = colorScheme.onSurface,
+                )
+                Text(
+                  text = stringResource(id = R.string.kyc_show_at_installation_sub),
+                  style = MaterialTheme.typography.labelSmall,
+                  color = colorScheme.onSurfaceVariant,
+                )
+              }
+              Switch(
+                checked = uiState.showAtInstallation,
+                onCheckedChange = onShowAtInstallationToggle,
+                colors =
+                  SwitchDefaults.colors(
+                    checkedThumbColor = colorScheme.onPrimary,
+                    checkedTrackColor = colorScheme.primary,
+                    uncheckedThumbColor = colorScheme.onSurfaceVariant,
+                    uncheckedTrackColor = colorScheme.surface,
+                  ),
+                modifier = Modifier.testTag("kyc_show_at_installation_switch"),
+              )
+            }
+          }
+
+          AnimatedVisibility(visible = !uiState.showAtInstallation) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+              if (uiState.kycFileUri != null) {
+                Surface(
+                  shape = MaterialTheme.shapes.medium,
+                  color = colorScheme.primaryContainer.copy(alpha = 0.45f),
+                  border = BorderStroke(1.dp, colorScheme.primary.copy(alpha = 0.55f)),
+                  modifier = Modifier.fillMaxWidth().testTag("kyc_file_preview_card"),
+                ) {
+                  Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                  ) {
+                    val isPdf =
+                      uiState.kycFileMimeType?.contains("pdf", ignoreCase = true) == true ||
+                        uiState.kycFileName?.endsWith(".pdf", ignoreCase = true) == true
+                    Icon(
+                      imageVector = if (isPdf) Icons.Rounded.PictureAsPdf else Icons.Rounded.Description,
+                      contentDescription = null,
+                      tint = colorScheme.primary,
+                      modifier = Modifier.size(22.dp),
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                      Text(
+                        text = uiState.kycFileName ?: "kyc_document",
+                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                      )
+                      val sizeLabel =
+                        uiState.kycFileSizeBytes?.let { bytes ->
+                          val kb = bytes / 1024.0
+                          if (kb >= 1024.0) String.format(Locale.US, "%.1f MB", kb / 1024.0)
+                          else String.format(Locale.US, "%.0f KB", kb.coerceAtLeast(1.0))
+                        }
+                      Text(
+                        text =
+                          if (sizeLabel != null) {
+                            "${stringResource(id = R.string.kyc_selected_label)} • $sizeLabel"
+                          } else {
+                            stringResource(id = R.string.kyc_selected_label)
+                          },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colorScheme.primary,
+                      )
+                    }
+                    IconButton(
+                      onClick = onClearKycFile,
+                      modifier = Modifier.testTag("kyc_remove_file_button"),
+                    ) {
+                      Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = stringResource(id = R.string.kyc_remove_file_desc),
+                        tint = colorScheme.onSurfaceVariant,
+                      )
+                    }
+                  }
+                }
+              }
+
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+              ) {
+                OutlinedButton(
+                  onClick = { imagePickerLauncher.launch("image/*") },
+                  enabled = !uiState.isSubmitting,
+                  modifier = Modifier.weight(1f).height(48.dp).testTag("kyc_pick_image_button"),
+                  shape = MaterialTheme.shapes.medium,
+                  border = BorderStroke(1.dp, colorScheme.primary.copy(alpha = 0.65f)),
+                  colors = ButtonDefaults.outlinedButtonColors(contentColor = colorScheme.primary),
+                ) {
+                  Icon(
+                    imageVector = Icons.Rounded.Image,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                  )
+                  Spacer(modifier = Modifier.size(6.dp))
+                  Text(
+                    text = stringResource(id = R.string.kyc_upload_image),
+                    style = MaterialTheme.typography.labelMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                  )
+                }
+
+                OutlinedButton(
+                  onClick = { pdfPickerLauncher.launch("application/pdf") },
+                  enabled = !uiState.isSubmitting,
+                  modifier = Modifier.weight(1f).height(48.dp).testTag("kyc_pick_pdf_button"),
+                  shape = MaterialTheme.shapes.medium,
+                  border = BorderStroke(1.dp, colorScheme.outline),
+                  colors = ButtonDefaults.outlinedButtonColors(contentColor = colorScheme.onSurface),
+                ) {
+                  Icon(
+                    imageVector = Icons.Rounded.PictureAsPdf,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                  )
+                  Spacer(modifier = Modifier.size(6.dp))
+                  Text(
+                    text = stringResource(id = R.string.kyc_upload_pdf),
+                    style = MaterialTheme.typography.labelMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                  )
+                }
+              }
+
+              Text(
+                text = stringResource(id = R.string.kyc_size_limit_note),
+                style = MaterialTheme.typography.labelSmall,
+                color = colorScheme.onSurfaceVariant,
+              )
+            }
+          }
+
+          if (uiState.kycUploadError != null) {
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+              modifier = Modifier.fillMaxWidth().testTag("kyc_upload_error"),
+            ) {
+              Icon(
+                imageVector = Icons.Rounded.ErrorOutline,
+                contentDescription = null,
+                tint = colorScheme.error,
+                modifier = Modifier.size(16.dp),
+              )
+              Text(
+                text = uiState.kycUploadError,
+                style = MaterialTheme.typography.bodySmall,
+                color = colorScheme.error,
+              )
+            }
+          }
+        }
+
+        if (uiState.hasSyncedPartialLead && !uiState.isSubmitting) {
+          Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+          ) {
+            Icon(
+              imageVector = Icons.Rounded.CloudDone,
+              contentDescription = null,
+              tint = VerificationSuccessEmerald,
+              modifier = Modifier.size(15.dp),
+            )
+            Text(
+              text = stringResource(id = R.string.booking_lead_sync_note),
+              style = MaterialTheme.typography.labelSmall,
+              color = VerificationSuccessEmerald,
+            )
+          }
+        }
+
         if (uiState.submitBadge != VerificationBadgeState.IDLE) {
           Row(
             modifier = Modifier.fillMaxWidth(),
@@ -647,7 +905,12 @@ fun BookingScreen(
             )
             Spacer(modifier = Modifier.size(10.dp))
             Text(
-              text = stringResource(id = R.string.booking_submitting),
+              text =
+                if (uiState.isUploadingKyc) {
+                  stringResource(id = R.string.kyc_uploading)
+                } else {
+                  stringResource(id = R.string.booking_submitting)
+                },
               style = MaterialTheme.typography.labelLarge,
             )
           } else {
@@ -890,6 +1153,70 @@ private fun BookingSectionCard(
         )
       }
       content()
+    }
+  }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun KycDocumentDropdownField(
+  selectedDocument: String,
+  error: String?,
+  onDocumentSelected: (String) -> Unit,
+) {
+  var expanded by remember { mutableStateOf(false) }
+  val colorScheme = MaterialTheme.colorScheme
+
+  ExposedDropdownMenuBox(
+    expanded = expanded,
+    onExpandedChange = { expanded = !expanded },
+    modifier = Modifier.fillMaxWidth().testTag("kyc_document_dropdown"),
+  ) {
+    OutlinedTextField(
+      value = selectedDocument,
+      onValueChange = {},
+      readOnly = true,
+      label = { Text(stringResource(id = R.string.field_kyc_document_type)) },
+      placeholder = { Text(stringResource(id = R.string.field_kyc_document_hint)) },
+      leadingIcon = {
+        Icon(
+          imageVector = Icons.Rounded.Badge,
+          contentDescription = null,
+          tint = colorScheme.primary,
+        )
+      },
+      trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
+      isError = error != null,
+      supportingText = error?.let { msg -> { Text(msg) } },
+      singleLine = true,
+      colors = bookingTextFieldColors(),
+      shape = MaterialTheme.shapes.medium,
+      modifier =
+        Modifier.fillMaxWidth()
+          .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable, enabled = true),
+    )
+
+    ExposedDropdownMenu(
+      expanded = expanded,
+      onDismissRequest = { expanded = false },
+      modifier = Modifier.background(colorScheme.surfaceVariant).heightIn(max = 280.dp),
+    ) {
+      KycDocumentTypes.OPTIONS.forEach { option ->
+        DropdownMenuItem(
+          text = {
+            Text(
+              text = option,
+              style = MaterialTheme.typography.bodyMedium,
+              color = colorScheme.onSurface,
+            )
+          },
+          onClick = {
+            onDocumentSelected(option)
+            expanded = false
+          },
+          contentPadding = ExposedDropdownMenuDefaults.ItemContentPadding,
+        )
+      }
     }
   }
 }

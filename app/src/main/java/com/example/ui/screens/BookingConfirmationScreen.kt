@@ -53,6 +53,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.BookingConfirmation
+import com.example.data.KycDocumentTypes
 
 @Composable
 fun BookingConfirmationScreen(
@@ -220,6 +221,19 @@ fun BookingConfirmationScreen(
               label = stringResource(id = R.string.confirm_address),
               value =
                 "${confirmation.flatNo}, ${confirmation.building}\n${confirmation.area}",
+            )
+            HorizontalDivider(
+              modifier = Modifier.padding(vertical = 10.dp),
+              color = colorScheme.outline,
+            )
+            ConfirmationRow(
+              label = stringResource(id = R.string.confirm_kyc),
+              value =
+                if (confirmation.documentUrl == KycDocumentTypes.SHOW_AT_INSTALLATION) {
+                  "${confirmation.documentType}\n(${KycDocumentTypes.SHOW_AT_INSTALLATION})"
+                } else {
+                  "${confirmation.documentType}\n(Document Uploaded)"
+                },
             )
 
             if (confirmation.googleMapsUrl != null) {

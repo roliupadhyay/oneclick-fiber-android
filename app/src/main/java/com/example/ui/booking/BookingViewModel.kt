@@ -1,6 +1,8 @@
 package com.example.ui.booking
 
 import android.content.Context
+import android.net.Uri
+import android.provider.OpenableColumns
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.ActivityAndServiceRepository
@@ -8,6 +10,8 @@ import com.example.data.BookingConfirmation
 import com.example.data.BookingDraft
 import com.example.data.BookingRepository
 import com.example.data.KalyanEastData
+import com.example.data.KycDocumentTypes
+import com.example.data.PartialLeadDraft
 import com.example.location.LocationHelper
 import com.example.payment.PayUCheckoutClient
 import com.example.ui.components.VerificationBadgeState
@@ -17,14 +21,17 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.util.UUID
 
 data class BookingUiState(
+  val leadId: String = newLeadId(),
   val fullName: String = "",
   val mobile: String = "",
   val whatsapp: String = "",
   val sameAsMobile: Boolean = true,
   val email: String = "",
   val area: String = "",
+  val detectedArea: String? = null,
   val buildingQuery: String = "",
   val flatNo: String = "",
   val availableBuildings: List<String> = KalyanEastData.BUILDINGS,
@@ -34,6 +41,19 @@ data class BookingUiState(
   val gpsAddressSummary: String? = null,
   val isDetectingGps: Boolean = false,
   val gpsError: String? = null,
+  // KYC document fields
+  val documentType: String = "",
+  val showAtInstallation: Boolean = false,
+  val kycFileUri: Uri? = null,
+  val kycFileName: String? = null,
+  val kycFileMimeType: String? = null,
+  val kycFileSizeBytes: Long? = null,
+  val kycDocumentTypeError: String? = null,
+  val kycUploadError: String? = null,
+  val isUploadingKyc: Boolean = false,
+  // Partial lead sync indicator
+  val hasSyncedPartialLead: Boolean = false,
+  // Submission state
   val isSubmitting: Boolean = false,
   val isRetryingPayment: Boolean = false,
   val submitError: String? = null,
@@ -49,7 +69,11 @@ data class BookingUiState(
   val emailBadge: VerificationBadgeState = VerificationBadgeState.IDLE,
   val submitBadge: VerificationBadgeState = VerificationBadgeState.IDLE,
   val confirmation: BookingConfirmation? = null,
-)
+) {
+  companion object {
+    fun newLeadId(): String = "lead_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(8)}"
+  }
+}
 
 class BookingViewModel(
   private val repository: BookingRepository,
@@ -58,6 +82,8 @@ class BookingViewModel(
 
   private val _uiState = MutableStateFlow(BookingUiState())
   val uiState: StateFlow<BookingUiState> = _uiState.asStateFlow()
+
+  private var silentLocationChecked = false
 
   fun onFullNameChange(value: String) {
     _uiState.update { it.copy(fullName = value, fullNameError = null, submitError = null) }
@@ -208,6 +234,77 @@ class BookingViewModel(
     _uiState.update { it.copy(flatNo = value, flatNoError = null, submitError = null) }
   }
 
+  fun onDocumentTypeSelected(docType: String) {
+    _uiState.update {
+      it.copy(documentType = docType, kycDocumentTypeError = null, submitError = null)
+    }
+  }
+
+  fun onShowAtInstallationToggle(enabled: Boolean) {
+    _uiState.update { state ->
+      state.copy(
+        showAtInstallation = enabled,
+        kycUploadError = null,
+        kycFileUri = if (enabled) null else state.kycFileUri,
+        kycFileName = if (enabled) null else state.kycFileName,
+        kycFileMimeType = if (enabled) null else state.kycFileMimeType,
+        kycFileSizeBytes = if (enabled) null else state.kycFileSizeBytes,
+      )
+    }
+  }
+
+  fun onKycDocumentPicked(context: Context, uri: Uri) {
+    val resolver = context.contentResolver
+    val mimeType = resolver.getType(uri)
+    var displayName = "kyc_document"
+    var sizeBytes: Long? = null
+
+    resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { cursor ->
+      if (cursor.moveToFirst()) {
+        val nameIdx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+        if (nameIdx >= 0 && !cursor.isNull(nameIdx)) {
+          displayName = cursor.getString(nameIdx)
+        }
+        val sizeIdx = cursor.getColumnIndex(OpenableColumns.SIZE)
+        if (sizeIdx >= 0 && !cursor.isNull(sizeIdx)) {
+          sizeBytes = cursor.getLong(sizeIdx)
+        }
+      }
+    }
+
+    if (sizeBytes != null && sizeBytes!! > KycDocumentTypes.MAX_FILE_SIZE_BYTES) {
+      _uiState.update {
+        it.copy(
+          kycUploadError = "Selected file is larger than 10 MB. Choose a smaller image/PDF or enable Show at Installation."
+        )
+      }
+      return
+    }
+
+    _uiState.update {
+      it.copy(
+        kycFileUri = uri,
+        kycFileName = displayName,
+        kycFileMimeType = mimeType,
+        kycFileSizeBytes = sizeBytes,
+        showAtInstallation = false,
+        kycUploadError = null,
+      )
+    }
+  }
+
+  fun onClearKycFile() {
+    _uiState.update {
+      it.copy(
+        kycFileUri = null,
+        kycFileName = null,
+        kycFileMimeType = null,
+        kycFileSizeBytes = null,
+        kycUploadError = null,
+      )
+    }
+  }
+
   fun onGpsPermissionDenied() {
     _uiState.update {
       it.copy(
@@ -244,6 +341,7 @@ class BookingViewModel(
               latitude = detected.latitude,
               longitude = detected.longitude,
               gpsAddressSummary = detected.addressSummary,
+              detectedArea = detected.matchedArea,
               area = detected.matchedArea ?: state.area,
               areaError = if (detected.matchedArea != null) null else state.areaError,
               buildingQuery =
@@ -266,6 +364,72 @@ class BookingViewModel(
             )
           }
         }
+    }
+  }
+
+  /**
+   * Called after a 1.5s Compose debounce whenever the user types on the booking screen.
+   * Silently checks already-permitted last known GPS location once and upserts to `partial_leads`
+   * and `customer_activities` in `(default)` Firestore DB.
+   */
+  fun syncPartialLead(context: Context) {
+    val current = _uiState.value
+    if (current.isSubmitting || current.confirmation != null) return
+    if (current.fullName.trim().isEmpty()) return
+
+    viewModelScope.launch {
+      var mapsUrl = current.googleMapsUrl
+      var lat = current.latitude
+      var lng = current.longitude
+      var detectedArea = current.detectedArea
+
+      if (mapsUrl == null && !silentLocationChecked) {
+        silentLocationChecked = true
+        val silent = LocationHelper.tryGetLastKnownLocation(context)
+        if (silent != null) {
+          mapsUrl = silent.googleMapsUrl
+          lat = silent.latitude
+          lng = silent.longitude
+          detectedArea = silent.matchedArea
+          _uiState.update { state ->
+            state.copy(
+              googleMapsUrl = state.googleMapsUrl ?: silent.googleMapsUrl,
+              latitude = state.latitude ?: silent.latitude,
+              longitude = state.longitude ?: silent.longitude,
+              gpsAddressSummary = state.gpsAddressSummary ?: silent.addressSummary,
+              detectedArea = state.detectedArea ?: silent.matchedArea,
+              area = state.area.ifBlank { silent.matchedArea.orEmpty() },
+            )
+          }
+        }
+      }
+
+      val latest = _uiState.value
+      if (latest.fullName.trim().isEmpty() || latest.confirmation != null) return@launch
+
+      val effectiveWhatsapp = if (latest.sameAsMobile) latest.mobile else latest.whatsapp
+      val draft =
+        PartialLeadDraft(
+          leadId = latest.leadId,
+          name = latest.fullName.trim(),
+          mobile = latest.mobile,
+          whatsapp = effectiveWhatsapp,
+          email = latest.email.trim(),
+          area = latest.area,
+          detectedArea = detectedArea ?: latest.detectedArea,
+          building = latest.buildingQuery.trim(),
+          flatNo = latest.flatNo.trim(),
+          googleMapsUrl = mapsUrl ?: latest.googleMapsUrl,
+          latitude = lat ?: latest.latitude,
+          longitude = lng ?: latest.longitude,
+          documentType = latest.documentType,
+          showAtInstallation = latest.showAtInstallation,
+        )
+
+      val result = repository.upsertPartialLead(draft, isFirstSync = !latest.hasSyncedPartialLead)
+      if (result.isSuccess) {
+        _uiState.update { it.copy(hasSyncedPartialLead = true) }
+      }
     }
   }
 
@@ -292,12 +456,12 @@ class BookingViewModel(
 
     val trimmedEmail = state.email.trim()
     val emailErr =
-      if (
-        trimmedEmail.isNotEmpty() &&
-          (!BookingRepository.EMAIL_REGEX.matches(trimmedEmail) || trimmedEmail.length > 120)
-      ) {
-        "Enter a valid email address or leave blank."
-      } else null
+      when {
+        trimmedEmail.isEmpty() -> "Enter your email address for receipt & updates."
+        !BookingRepository.EMAIL_REGEX.matches(trimmedEmail) || trimmedEmail.length > 120 ->
+          "Enter a valid email address."
+        else -> null
+      }
 
     val areaErr = if (state.area.isBlank()) "Select your Kalyan East area (421306)." else null
     val buildingErr =
@@ -305,9 +469,11 @@ class BookingViewModel(
       else null
     val flatErr =
       if (state.flatNo.trim().isEmpty()) "Enter your flat, room, or shop number." else null
+    val kycTypeErr =
+      if (state.documentType !in KycDocumentTypes.OPTIONS) "Select a KYC document type." else null
 
     val hasErrors =
-      listOf(fullNameErr, mobileErr, whatsappErr, emailErr, areaErr, buildingErr, flatErr)
+      listOf(fullNameErr, mobileErr, whatsappErr, emailErr, areaErr, buildingErr, flatErr, kycTypeErr)
         .any { it != null }
 
     if (hasErrors) {
@@ -320,17 +486,14 @@ class BookingViewModel(
           areaError = areaErr,
           buildingError = buildingErr,
           flatNoError = flatErr,
+          kycDocumentTypeError = kycTypeErr,
           mobileBadge =
             if (mobileErr != null) VerificationBadgeState.ERROR else VerificationBadgeState.SUCCESS,
           whatsappBadge =
             if (whatsappErr != null) VerificationBadgeState.ERROR
             else VerificationBadgeState.SUCCESS,
           emailBadge =
-            when {
-              emailErr != null -> VerificationBadgeState.ERROR
-              trimmedEmail.isNotEmpty() -> VerificationBadgeState.SUCCESS
-              else -> VerificationBadgeState.IDLE
-            },
+            if (emailErr != null) VerificationBadgeState.ERROR else VerificationBadgeState.SUCCESS,
           submitBadge = VerificationBadgeState.ERROR,
           submitError = "Please fix the highlighted fields before proceeding.",
         )
@@ -341,33 +504,71 @@ class BookingViewModel(
     _uiState.update {
       it.copy(
         isSubmitting = true,
+        isUploadingKyc = state.kycFileUri != null && !state.showAtInstallation,
+        kycUploadError = null,
         submitError = null,
         mobileBadge = VerificationBadgeState.SUCCESS,
         whatsappBadge = VerificationBadgeState.SUCCESS,
-        emailBadge =
-          if (trimmedEmail.isNotEmpty()) VerificationBadgeState.SUCCESS
-          else VerificationBadgeState.IDLE,
+        emailBadge = VerificationBadgeState.SUCCESS,
         submitBadge = VerificationBadgeState.SUCCESS,
       )
     }
 
-    val draft =
-      BookingDraft(
-        fullName = state.fullName.trim(),
-        mobile = state.mobile,
-        whatsapp = effectiveWhatsapp,
-        email = trimmedEmail.ifBlank { null },
-        area = state.area,
-        building = state.buildingQuery.trim(),
-        flatNo = state.flatNo.trim(),
-        googleMapsUrl = state.googleMapsUrl,
-        latitude = state.latitude,
-        longitude = state.longitude,
-      )
-
     viewModelScope.launch {
       // Strictly play Yellow Smiley in glowing emerald badge for 1.5s before saving & opening PayU
       delay(1_500L)
+
+      val effectiveShowAtInstall = state.showAtInstallation || state.kycFileUri == null
+      val resolvedDocumentUrl: String =
+        if (!effectiveShowAtInstall && state.kycFileUri != null) {
+          val uploadResult =
+            repository.uploadKycDocument(
+              leadId = state.leadId,
+              fileUri = state.kycFileUri,
+              fileName = state.kycFileName ?: "kyc_document",
+              mimeType = state.kycFileMimeType,
+            )
+          val uploadedUrl = uploadResult.getOrNull()
+          if (uploadedUrl == null) {
+            val uploadErr = uploadResult.exceptionOrNull()
+            _uiState.update {
+              it.copy(
+                isSubmitting = false,
+                isUploadingKyc = false,
+                submitBadge = VerificationBadgeState.ERROR,
+                kycUploadError =
+                  uploadErr?.localizedMessage
+                    ?: "KYC upload failed. Retry or enable 'Show at Installation' to proceed.",
+                submitError = "Could not upload KYC document. You can retry or select 'Show at Installation'.",
+              )
+            }
+            return@launch
+          }
+          uploadedUrl
+        } else {
+          KycDocumentTypes.SHOW_AT_INSTALLATION
+        }
+
+      _uiState.update { it.copy(isUploadingKyc = false) }
+
+      val draft =
+        BookingDraft(
+          leadId = state.leadId,
+          fullName = state.fullName.trim(),
+          mobile = state.mobile,
+          whatsapp = effectiveWhatsapp,
+          email = trimmedEmail,
+          area = state.area,
+          building = state.buildingQuery.trim(),
+          flatNo = state.flatNo.trim(),
+          googleMapsUrl = state.googleMapsUrl,
+          latitude = state.latitude,
+          longitude = state.longitude,
+          documentType = state.documentType,
+          documentUrl = resolvedDocumentUrl,
+          showAtInstallation = effectiveShowAtInstall,
+        )
+
       val saveResult = repository.createBooking(draft)
       saveResult
         .onSuccess { savedBooking ->
@@ -378,7 +579,8 @@ class BookingViewModel(
                 customerName = savedBooking.fullName,
                 mobile = savedBooking.mobile,
                 email = savedBooking.email.orEmpty(),
-                details = "₹300 booking ${savedBooking.bookingId} (${savedBooking.area})",
+                details =
+                  "₹300 booking ${savedBooking.bookingId} • ${savedBooking.area} • KYC: ${savedBooking.documentType} (${if (effectiveShowAtInstall) "Show at Installation" else "Uploaded"})",
                 status = savedBooking.status,
               )
             }
@@ -452,6 +654,7 @@ class BookingViewModel(
   }
 
   fun resetForm() {
-    _uiState.value = BookingUiState()
+    silentLocationChecked = false
+    _uiState.value = BookingUiState(leadId = BookingUiState.newLeadId())
   }
 }

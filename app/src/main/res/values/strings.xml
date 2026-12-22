@@ -29,9 +29,9 @@
     <string name="field_mobile_hint">10-digit mobile number</string>
     <string name="toggle_same_as_mobile">WhatsApp same as Mobile</string>
     <string name="field_whatsapp_number">WhatsApp Number</string>
-    <string name="field_email_optional">Email Address (Optional)</string>
+    <string name="field_email_optional">Email Address</string>
     <string name="field_email_hint">name@example.com</string>
-    <string name="field_email_helper">Optional — used for your PayU payment receipt</string>
+    <string name="field_email_helper">Required — used for your PayU receipt &amp; connection updates</string>
 
     <string name="section_installation_location">Installation Address</string>
     <string name="section_installation_location_sub">PIN 421306 • Kalyan East service area</string>
@@ -47,6 +47,22 @@
     <string name="building_use_custom">Add &amp; use \"%1$s\"</string>
     <string name="field_flat_no">Flat / Room / Shop No.</string>
     <string name="field_flat_no_hint">e.g. A-204, 2nd Floor</string>
+
+    <string name="section_kyc_document">KYC Verification Document</string>
+    <string name="section_kyc_document_sub">Select ID proof &amp; upload a photo/PDF or show at installation</string>
+    <string name="field_kyc_document_type">KYC Document Type</string>
+    <string name="field_kyc_document_hint">Select document type</string>
+    <string name="kyc_show_at_installation">Show at Installation</string>
+    <string name="kyc_show_at_installation_sub">Skip upload now and show original document to technician</string>
+    <string name="kyc_upload_image">Upload Image</string>
+    <string name="kyc_upload_pdf">Upload PDF</string>
+    <string name="kyc_change_file">Replace Document</string>
+    <string name="kyc_remove_file_desc">Remove selected KYC document</string>
+    <string name="kyc_uploading">Uploading KYC document…</string>
+    <string name="kyc_selected_label">Attached for upload</string>
+    <string name="kyc_size_limit_note">Max 10 MB • JPG, PNG, or PDF</string>
+    <string name="confirm_kyc">KYC Document</string>
+    <string name="booking_lead_sync_note">Lead auto-saved for faster installation callback</string>
 
     <string name="booking_proceed_pay_button">Proceed to Pay ₹300.00</string>
     <string name="booking_submitting">Saving booking &amp; opening PayU…</string>
