@@ -1,0 +1,319 @@
+package com.example.data
+
+import androidx.annotation.Keep
+import com.example.auth.OtpChannel
+import com.example.auth.VerifiedCustomerSession
+import com.google.firebase.Timestamp
+import com.google.firebase.firestore.DocumentId
+import com.google.firebase.firestore.DocumentSnapshot
+import com.google.firebase.firestore.FieldValue
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.IgnoreExtraProperties
+import com.google.firebase.firestore.SetOptions
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.tasks.await
+
+@Keep
+@IgnoreExtraProperties
+data class ServiceRequestItem(
+  @DocumentId val id: String = "",
+  val type: String = "",
+  val customerName: String = "",
+  val userId: String = "",
+  val mobile: String = "",
+  val summary: String = "",
+  val status: String = "Pending",
+  val timestamp: Timestamp? = null,
+)
+
+class ActivityAndServiceRepository(private val firestore: FirebaseFirestore) {
+
+  /**
+   * Immediately logs every customer app action to `(default)` Firestore `customer_activities`.
+   * Fire-and-forget safe wrapper: logs failures via handleFirestoreError without crashing UI flows.
+   */
+  suspend fun logActivity(
+    type: String,
+    customerName: String = "",
+    userId: String = "",
+    mobile: String = "",
+    email: String = "",
+    details: String = "",
+    status: String = "Logged",
+  ): Result<Unit> {
+    return try {
+      val payload =
+        hashMapOf<String, Any>(
+          "type" to type,
+          "customerName" to customerName.trim(),
+          "userId" to userId.trim(),
+          "mobile" to mobile.filter(Char::isDigit).takeLast(10),
+          "status" to status,
+          "timestamp" to FieldValue.serverTimestamp(),
+        ).apply {
+          if (email.isNotBlank()) put("email", email.trim())
+          if (details.isNotBlank()) put("details", details.trim())
+        }
+
+      firestore.collection(ACTIVITIES_COLLECTION).add(payload).await()
+      Result.success(Unit)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      handleFirestoreError(e, OperationType.CREATE, ACTIVITIES_COLLECTION)
+      Result.failure(e)
+    }
+  }
+
+  suspend fun saveCustomerProfile(
+    session: VerifiedCustomerSession,
+    customerName: String,
+    mobile: String,
+    email: String,
+    userId: String,
+    currentBuildingArea: String,
+  ): Result<Unit> {
+    val cleanMobile = mobile.filter(Char::isDigit).takeLast(10)
+    val docId =
+      userId.trim().takeIf { it.isNotBlank() }
+        ?: cleanMobile.takeIf { it.length == 10 }
+        ?: session.identifier.replace(Regex("[^a-zA-Z0-9_-]"), "_")
+
+    return try {
+      val payload =
+        hashMapOf<String, Any>(
+          "customerName" to customerName.trim(),
+          "mobile" to cleanMobile,
+          "email" to email.trim(),
+          "userId" to userId.trim(),
+          "currentAddress" to currentBuildingArea.trim(),
+          "verifiedChannel" to session.channel.apiKey,
+          "updatedAt" to FieldValue.serverTimestamp(),
+        )
+      firestore
+        .collection(PROFILES_COLLECTION)
+        .document(docId)
+        .set(payload, SetOptions.merge())
+        .await()
+
+      logActivity(
+        type = "PROFILE_UPDATE",
+        customerName = customerName,
+        userId = userId,
+        mobile = cleanMobile,
+        email = email,
+        details = "Profile updated ($currentBuildingArea)",
+        status = "Completed",
+      )
+      Result.success(Unit)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      handleFirestoreError(e, OperationType.WRITE, "$PROFILES_COLLECTION/$docId")
+      Result.failure(e)
+    }
+  }
+
+  suspend fun submitAddressUpdateRequest(
+    customerName: String,
+    userId: String,
+    mobile: String,
+    area: String,
+    building: String,
+    flatNo: String,
+  ): Result<String> {
+    val cleanMobile = mobile.filter(Char::isDigit).takeLast(10)
+    val formattedAddress = listOf(flatNo.trim(), building.trim(), area.trim()).filter { it.isNotBlank() }.joinToString(", ")
+
+    return try {
+      val payload =
+        hashMapOf<String, Any>(
+          "type" to TYPE_ADDRESS_UPDATE,
+          "customerName" to customerName.trim(),
+          "userId" to userId.trim(),
+          "mobile" to cleanMobile,
+          "newAddress" to formattedAddress,
+          "area" to area.trim(),
+          "building" to building.trim(),
+          "flatNo" to flatNo.trim(),
+          "status" to "Pending",
+          "timestamp" to FieldValue.serverTimestamp(),
+        )
+      val ref = firestore.collection(SERVICE_REQUESTS_COLLECTION).add(payload).await()
+
+      logActivity(
+        type = TYPE_ADDRESS_UPDATE,
+        customerName = customerName,
+        userId = userId,
+        mobile = cleanMobile,
+        details = "Address update requested: $formattedAddress",
+        status = "Pending",
+      )
+      Result.success(ref.id)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      handleFirestoreError(e, OperationType.CREATE, SERVICE_REQUESTS_COLLECTION)
+      Result.failure(e)
+    }
+  }
+
+  suspend fun submitWifiPasswordChangeRequest(
+    customerName: String,
+    userId: String,
+    mobile: String,
+    newWifiPassword: String,
+  ): Result<String> {
+    val cleanMobile = mobile.filter(Char::isDigit).takeLast(10)
+    return try {
+      val payload =
+        hashMapOf<String, Any>(
+          "type" to TYPE_WIFI_PASSWORD_CHANGE,
+          "customerName" to customerName.trim(),
+          "userId" to userId.trim(),
+          "mobile" to cleanMobile,
+          "newWifiPassword" to newWifiPassword,
+          "status" to "Pending",
+          "timestamp" to FieldValue.serverTimestamp(),
+        )
+      val ref = firestore.collection(SERVICE_REQUESTS_COLLECTION).add(payload).await()
+
+      // Do NOT duplicate plaintext Wi-Fi password into the general activity audit log
+      logActivity(
+        type = TYPE_WIFI_PASSWORD_CHANGE,
+        customerName = customerName,
+        userId = userId,
+        mobile = cleanMobile,
+        details = "Wi-Fi password change requested",
+        status = "Pending",
+      )
+      Result.success(ref.id)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      handleFirestoreError(e, OperationType.CREATE, SERVICE_REQUESTS_COLLECTION)
+      Result.failure(e)
+    }
+  }
+
+  suspend fun submitMacResetRequest(
+    customerName: String,
+    userId: String,
+    mobile: String,
+    remark: String,
+  ): Result<String> {
+    val cleanMobile = mobile.filter(Char::isDigit).takeLast(10)
+    return try {
+      val payload =
+        hashMapOf<String, Any>(
+          "type" to TYPE_MAC_RESET,
+          "customerName" to customerName.trim(),
+          "userId" to userId.trim(),
+          "mobile" to cleanMobile,
+          "macResetRequested" to true,
+          "remark" to remark.trim(),
+          "status" to "Pending",
+          "timestamp" to FieldValue.serverTimestamp(),
+        )
+      val ref = firestore.collection(SERVICE_REQUESTS_COLLECTION).add(payload).await()
+
+      logActivity(
+        type = TYPE_MAC_RESET,
+        customerName = customerName,
+        userId = userId,
+        mobile = cleanMobile,
+        details = if (remark.isNotBlank()) "MAC reset requested: ${remark.trim()}" else "MAC reset requested",
+        status = "Pending",
+      )
+      Result.success(ref.id)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      handleFirestoreError(e, OperationType.CREATE, SERVICE_REQUESTS_COLLECTION)
+      Result.failure(e)
+    }
+  }
+
+  fun observeMyServiceRequests(session: VerifiedCustomerSession): Flow<List<ServiceRequestItem>> =
+    callbackFlow {
+      val filterField =
+        when {
+          !session.customerId.isNullOrBlank() -> "userId" to session.customerId.trim()
+          session.channel != OtpChannel.EMAIL ->
+            "mobile" to session.identifier.filter(Char::isDigit).takeLast(10)
+          else -> null
+        }
+
+      if (filterField == null || filterField.second.isBlank()) {
+        trySend(emptyList())
+        close()
+        return@callbackFlow
+      }
+
+      val registration =
+        firestore
+          .collection(SERVICE_REQUESTS_COLLECTION)
+          .whereEqualTo(filterField.first, filterField.second)
+          .limit(30)
+          .addSnapshotListener { snapshot, error ->
+            if (error != null) {
+              handleFirestoreError(error, OperationType.LIST, SERVICE_REQUESTS_COLLECTION)
+              trySend(emptyList())
+              return@addSnapshotListener
+            }
+
+            val items =
+              snapshot
+                ?.documents
+                ?.mapNotNull { doc -> doc.toServiceRequestItem() }
+                ?.sortedByDescending { it.timestamp?.toDate()?.time ?: 0L }
+                .orEmpty()
+            trySend(items)
+          }
+
+      awaitClose { registration.remove() }
+    }
+
+  private fun DocumentSnapshot.toServiceRequestItem(): ServiceRequestItem? {
+    val data = data ?: return null
+    val type = (data["type"] as? String)?.trim().orEmpty()
+    if (type.isBlank()) return null
+
+    val summary =
+      when (type) {
+        TYPE_ADDRESS_UPDATE -> (data["newAddress"] as? String).orEmpty()
+        TYPE_WIFI_PASSWORD_CHANGE -> "Wi-Fi Password Change"
+        TYPE_MAC_RESET ->
+          (data["remark"] as? String)?.takeIf(String::isNotBlank) ?: "Router MAC Reset"
+        else -> type
+      }
+
+    return ServiceRequestItem(
+      id = id,
+      type = type,
+      customerName = (data["customerName"] as? String).orEmpty(),
+      userId = (data["userId"] as? String).orEmpty(),
+      mobile = (data["mobile"] as? String).orEmpty(),
+      summary = summary,
+      status = (data["status"] as? String)?.ifBlank { "Pending" } ?: "Pending",
+      timestamp = get("timestamp", DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) as? Timestamp,
+    )
+  }
+
+  companion object {
+    const val ACTIVITIES_COLLECTION = "customer_activities"
+    const val SERVICE_REQUESTS_COLLECTION = "service_requests"
+    const val PROFILES_COLLECTION = "customer_profiles"
+
+    const val TYPE_OTP_LOGIN = "OTP_LOGIN"
+    const val TYPE_BOOKING_300 = "BOOKING_300"
+    const val TYPE_PLAN_RENEWAL = "PLAN_RENEWAL"
+    const val TYPE_BILL_PDF_DOWNLOAD = "BILL_PDF_DOWNLOAD"
+    const val TYPE_ADDRESS_UPDATE = "ADDRESS_UPDATE"
+    const val TYPE_WIFI_PASSWORD_CHANGE = "WIFI_PASSWORD_CHANGE"
+    const val TYPE_MAC_RESET = "MAC_RESET"
+  }
+}

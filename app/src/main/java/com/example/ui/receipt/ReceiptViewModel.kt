@@ -4,9 +4,12 @@ import android.app.Activity
 import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.auth.VerifiedCustomerSession
+import com.example.data.ActivityAndServiceRepository
 import com.example.data.PaymentRecord
 import com.example.data.PlansAndPaymentsRepository
 import com.example.receipt.PdfReceiptGenerator
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -14,123 +17,117 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 data class ReceiptUiState(
-  val searchQuery: String = "",
   val isLoading: Boolean = false,
-  val hasSearched: Boolean = false,
-  val results: List<PaymentRecord> = emptyList(),
-  val selectedPayment: PaymentRecord? = null,
+  val bills: List<PaymentRecord> = emptyList(),
   val errorMessage: String? = null,
-  val isGeneratingPdf: Boolean = false,
+  val generatingBillId: String? = null,
   val actionFeedback: String? = null,
-)
+) {
+  val currentBill: PaymentRecord?
+    get() = bills.firstOrNull()
+
+  val previousBills: List<PaymentRecord>
+    get() = if (bills.size > 1) bills.drop(1) else emptyList()
+}
 
 class ReceiptViewModel(
   private val repository: PlansAndPaymentsRepository,
+  private val activityRepository: ActivityAndServiceRepository? = null,
 ) : ViewModel() {
 
   private val _uiState = MutableStateFlow(ReceiptUiState())
   val uiState: StateFlow<ReceiptUiState> = _uiState.asStateFlow()
 
-  fun onSearchQueryChange(value: String) {
-    _uiState.update { it.copy(searchQuery = value.take(64), errorMessage = null) }
-  }
+  private var billsListenerJob: Job? = null
+  private var boundSessionKey: String? = null
 
-  fun search(prefillQuery: String? = null) {
-    val query = (prefillQuery ?: _uiState.value.searchQuery).trim()
-    if (prefillQuery != null) {
-      _uiState.update { it.copy(searchQuery = query) }
-    }
-    if (query.isBlank()) {
-      _uiState.update {
-        it.copy(
-          errorMessage = "Enter your User ID, 10-digit mobile number, or Transaction ID.",
-          hasSearched = false,
-        )
-      }
+  /**
+   * Starts a live read-only listener strictly filtered to the verified customer session.
+   * Never executes any query when logged out.
+   */
+  fun bindSession(session: VerifiedCustomerSession?) {
+    if (session == null) {
+      clearSession()
       return
     }
-
-    _uiState.update {
-      it.copy(
-        isLoading = true,
-        errorMessage = null,
-        actionFeedback = null,
-      )
+    val sessionKey = "${session.channel.apiKey}:${session.customerId.orEmpty()}:${session.identifier}"
+    if (boundSessionKey == sessionKey && billsListenerJob?.isActive == true) {
+      return
     }
+    boundSessionKey = sessionKey
+    billsListenerJob?.cancel()
+    _uiState.value = ReceiptUiState(isLoading = true)
 
-    viewModelScope.launch {
-      val result = repository.searchPayments(query)
-      result
-        .onSuccess { records ->
-          _uiState.update {
-            it.copy(
-              isLoading = false,
-              hasSearched = true,
-              results = records,
-              selectedPayment = records.firstOrNull(),
-              errorMessage = null,
-            )
+    billsListenerJob =
+      viewModelScope.launch {
+        repository
+          .observeCustomerBills(
+            session = session,
+            onError = { err ->
+              _uiState.update { it.copy(isLoading = false, errorMessage = err) }
+            },
+          )
+          .collect { records ->
+            _uiState.update {
+              it.copy(
+                isLoading = false,
+                bills = records,
+                errorMessage = null,
+              )
+            }
           }
-        }
-        .onFailure { error ->
-          _uiState.update {
-            it.copy(
-              isLoading = false,
-              hasSearched = true,
-              results = emptyList(),
-              selectedPayment = null,
-              errorMessage =
-                error.message?.takeIf(String::isNotBlank)
-                  ?: "Could not fetch payment records from Firestore.",
-            )
-          }
-        }
-    }
+      }
   }
 
-  fun selectPayment(payment: PaymentRecord) {
-    _uiState.update { it.copy(selectedPayment = payment, actionFeedback = null) }
+  fun clearSession() {
+    billsListenerJob?.cancel()
+    billsListenerJob = null
+    boundSessionKey = null
+    _uiState.value = ReceiptUiState()
   }
 
-  fun printSelectedReceipt(activity: Activity) {
-    val payment = _uiState.value.selectedPayment ?: return
-    _uiState.update { it.copy(isGeneratingPdf = true, actionFeedback = null) }
+  fun downloadAndPrintBill(
+    activity: Activity,
+    payment: PaymentRecord,
+  ) {
+    _uiState.update { it.copy(generatingBillId = payment.id, actionFeedback = null) }
     viewModelScope.launch {
       PdfReceiptGenerator.generateReceiptPdf(activity, payment)
         .onSuccess { file ->
-          _uiState.update { it.copy(isGeneratingPdf = false) }
+          logBillDownload(payment)
+          _uiState.update { it.copy(generatingBillId = null) }
           PdfReceiptGenerator.printReceipt(
             activity = activity,
             pdfFile = file,
-            jobName = "OneClick_Receipt_${payment.displayReceiptId}",
+            jobName = "OneClick_Bill_${payment.displayReceiptId}",
           )
         }
         .onFailure { error ->
           _uiState.update {
             it.copy(
-              isGeneratingPdf = false,
-              actionFeedback = error.message ?: "Failed to generate PDF receipt.",
+              generatingBillId = null,
+              actionFeedback = error.message ?: "Failed to generate PDF bill.",
             )
           }
         }
     }
   }
 
-  fun shareSelectedReceipt(context: Context) {
-    val payment = _uiState.value.selectedPayment ?: return
-    _uiState.update { it.copy(isGeneratingPdf = true, actionFeedback = null) }
+  fun shareBillPdf(context: Context, payment: PaymentRecord) {
+    _uiState.update { it.copy(generatingBillId = payment.id, actionFeedback = null) }
     viewModelScope.launch {
       PdfReceiptGenerator.generateReceiptPdf(context, payment)
         .onSuccess { file ->
+          logBillDownload(payment)
           val shared =
             PdfReceiptGenerator.sharePdf(
               context = context,
               pdfFile = file,
-              title = "OneClick Fiber Receipt - ${payment.displayReceiptId}",
+              title = "OneClick Fiber Bill - ${payment.displayReceiptId}",
             )
           _uiState.update {
             it.copy(
-              isGeneratingPdf = false,
+              generatingBillId = null,
               actionFeedback = if (shared) null else "No app available to share PDF files.",
             )
           }
@@ -138,34 +135,34 @@ class ReceiptViewModel(
         .onFailure { error ->
           _uiState.update {
             it.copy(
-              isGeneratingPdf = false,
-              actionFeedback = error.message ?: "Failed to generate PDF receipt.",
+              generatingBillId = null,
+              actionFeedback = error.message ?: "Failed to generate PDF bill.",
             )
           }
         }
     }
   }
 
-  fun openSelectedReceiptPdf(context: Context) {
-    val payment = _uiState.value.selectedPayment ?: return
-    _uiState.update { it.copy(isGeneratingPdf = true, actionFeedback = null) }
+  fun openBillPdf(context: Context, payment: PaymentRecord) {
+    _uiState.update { it.copy(generatingBillId = payment.id, actionFeedback = null) }
     viewModelScope.launch {
       PdfReceiptGenerator.generateReceiptPdf(context, payment)
         .onSuccess { file ->
+          logBillDownload(payment)
           val opened = PdfReceiptGenerator.viewPdf(context, file)
           _uiState.update {
             it.copy(
-              isGeneratingPdf = false,
+              generatingBillId = null,
               actionFeedback =
-                if (opened) null else "No PDF viewer installed. Use Print or Share / Save PDF.",
+                if (opened) null else "No PDF viewer installed. Use Download / Print PDF or Share.",
             )
           }
         }
         .onFailure { error ->
           _uiState.update {
             it.copy(
-              isGeneratingPdf = false,
-              actionFeedback = error.message ?: "Failed to generate PDF receipt.",
+              generatingBillId = null,
+              actionFeedback = error.message ?: "Failed to generate PDF bill.",
             )
           }
         }
@@ -174,5 +171,19 @@ class ReceiptViewModel(
 
   fun resetFeedback() {
     _uiState.update { it.copy(actionFeedback = null) }
+  }
+
+  private fun logBillDownload(payment: PaymentRecord) {
+    val repo = activityRepository ?: return
+    viewModelScope.launch {
+      repo.logActivity(
+        type = ActivityAndServiceRepository.TYPE_BILL_PDF_DOWNLOAD,
+        customerName = payment.customerName,
+        userId = payment.userId,
+        mobile = payment.mobile,
+        details = "Bill PDF ${payment.displayReceiptId} (${payment.displayAmountFormatted})",
+        status = "Completed",
+      )
+    }
   }
 }

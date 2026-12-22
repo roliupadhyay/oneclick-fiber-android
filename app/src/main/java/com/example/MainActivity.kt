@@ -24,6 +24,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
@@ -32,7 +33,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.example.auth.OtpChannel
 import com.example.auth.VerifiedCustomerSession
+import com.example.data.ActivityAndServiceRepository
 import com.example.data.BookingRepository
 import com.example.data.OneClickLinks
 import com.example.data.PlansAndPaymentsRepository
@@ -44,24 +47,28 @@ import com.example.ui.components.AppUpdateDialog
 import com.example.ui.components.NoticeCenterSheet
 import com.example.ui.home.HomeHubViewModel
 import com.example.ui.plans.FiberPlansViewModel
+import com.example.ui.profile.CustomerProfileViewModel
 import com.example.ui.receipt.ReceiptViewModel
 import com.example.ui.screens.BookingConfirmationScreen
 import com.example.ui.screens.BookingScreen
 import com.example.ui.screens.CustomerDashboardScreen
 import com.example.ui.screens.CustomerLoginScreen
+import com.example.ui.screens.CustomerProfileScreen
 import com.example.ui.screens.FiberPlansScreen
 import com.example.ui.screens.OneClickHomeScreen
 import com.example.ui.screens.ReceiptScreen
 import com.example.ui.theme.OneClickFiberTheme
+import kotlinx.coroutines.launch
 
 private enum class AppScreen {
   HOME,
   BOOKING,
   LOGIN,
   DASHBOARD,
+  PROFILE,
   PLANS,
   RENEW,
-  RECEIPT,
+  VIEW_BILL,
 }
 
 class MainActivity : ComponentActivity() {
@@ -82,6 +89,7 @@ class MainActivity : ComponentActivity() {
       OneClickFiberTheme {
         var currentScreen by rememberSaveable { mutableStateOf(AppScreen.HOME) }
         var previousScreen by rememberSaveable { mutableStateOf(AppScreen.HOME) }
+        var openViewBillAfterLogin by rememberSaveable { mutableStateOf(false) }
         var activeSession by remember { mutableStateOf<VerifiedCustomerSession?>(null) }
         var didPromptNotificationPermission by rememberSaveable { mutableStateOf(false) }
         val context = LocalContext.current
@@ -119,13 +127,19 @@ class MainActivity : ComponentActivity() {
 
         val plansAndPaymentsRepository =
           remember { PlansAndPaymentsRepository(FirebaseProvider.firestore()) }
+        val activityRepository =
+          remember { ActivityAndServiceRepository(FirebaseProvider.firestore()) }
+        val appScope = rememberCoroutineScope()
 
         val bookingViewModel: BookingViewModel =
           viewModel(
             factory =
               viewModelFactory {
                 initializer {
-                  BookingViewModel(BookingRepository(FirebaseProvider.firestore()))
+                  BookingViewModel(
+                    repository = BookingRepository(FirebaseProvider.firestore()),
+                    activityRepository = activityRepository,
+                  )
                 }
               }
           )
@@ -135,7 +149,12 @@ class MainActivity : ComponentActivity() {
           viewModel(
             factory =
               viewModelFactory {
-                initializer { FiberPlansViewModel(plansAndPaymentsRepository) }
+                initializer {
+                  FiberPlansViewModel(
+                    repository = plansAndPaymentsRepository,
+                    activityRepository = activityRepository,
+                  )
+                }
               }
           )
         val plansUiState by plansViewModel.uiState.collectAsStateWithLifecycle()
@@ -144,10 +163,30 @@ class MainActivity : ComponentActivity() {
           viewModel(
             factory =
               viewModelFactory {
-                initializer { ReceiptViewModel(plansAndPaymentsRepository) }
+                initializer {
+                  ReceiptViewModel(
+                    repository = plansAndPaymentsRepository,
+                    activityRepository = activityRepository,
+                  )
+                }
               }
           )
         val receiptUiState by receiptViewModel.uiState.collectAsStateWithLifecycle()
+
+        val profileViewModel: CustomerProfileViewModel =
+          viewModel(
+            factory =
+              viewModelFactory {
+                initializer { CustomerProfileViewModel(activityRepository) }
+              }
+          )
+        val profileUiState by profileViewModel.uiState.collectAsStateWithLifecycle()
+
+        // Keep bill & service request listeners strictly synchronized with verified login state
+        LaunchedEffect(activeSession) {
+          receiptViewModel.bindSession(activeSession)
+          profileViewModel.bindSession(activeSession)
+        }
 
         val loginViewModel: CustomerLoginViewModel = viewModel()
         val loginUiState by loginViewModel.uiState.collectAsStateWithLifecycle()
@@ -161,18 +200,29 @@ class MainActivity : ComponentActivity() {
           currentScreen = if (isRenewal) AppScreen.RENEW else AppScreen.PLANS
         }
 
-        fun openReceipt(prefillQuery: String?, from: AppScreen) {
-          previousScreen = from
-          receiptViewModel.resetFeedback()
-          if (!prefillQuery.isNullOrBlank()) {
-            receiptViewModel.search(prefillQuery)
+        fun openViewBill(from: AppScreen) {
+          val session = activeSession
+          if (session == null) {
+            // Strictly require verified OTP login before viewing any PDF bill
+            openViewBillAfterLogin = true
+            previousScreen = from
+            loginViewModel.resetAll()
+            currentScreen = AppScreen.LOGIN
+          } else {
+            openViewBillAfterLogin = false
+            previousScreen = from
+            receiptViewModel.resetFeedback()
+            receiptViewModel.bindSession(session)
+            currentScreen = AppScreen.VIEW_BILL
           }
-          currentScreen = AppScreen.RECEIPT
         }
 
         val targetKey =
           when {
-            currentScreen == AppScreen.RECEIPT -> "RECEIPT"
+            currentScreen == AppScreen.VIEW_BILL && activeSession != null -> "VIEW_BILL"
+            currentScreen == AppScreen.VIEW_BILL && activeSession == null -> "LOGIN"
+            currentScreen == AppScreen.PROFILE && activeSession != null -> "PROFILE"
+            currentScreen == AppScreen.PROFILE && activeSession == null -> "LOGIN"
             currentScreen == AppScreen.PLANS || currentScreen == AppScreen.RENEW -> "PLANS"
             currentScreen == AppScreen.DASHBOARD && activeSession != null -> "DASHBOARD"
             currentScreen == AppScreen.LOGIN -> "LOGIN"
@@ -187,17 +237,54 @@ class MainActivity : ComponentActivity() {
           label = "app_screen_transition",
         ) { target ->
           when (target) {
-            "RECEIPT" -> {
-              ReceiptScreen(
-                uiState = receiptUiState,
-                onBackClick = { currentScreen = previousScreen },
-                onSearchQueryChange = receiptViewModel::onSearchQueryChange,
-                onSearchSubmit = { receiptViewModel.search() },
-                onSelectPayment = receiptViewModel::selectPayment,
-                onPrintClick = { activity -> receiptViewModel.printSelectedReceipt(activity) },
-                onShareClick = { ctx -> receiptViewModel.shareSelectedReceipt(ctx) },
-                onOpenPdfClick = { ctx -> receiptViewModel.openSelectedReceiptPdf(ctx) },
-              )
+            "PROFILE" -> {
+              val session = activeSession
+              if (session != null) {
+                CustomerProfileScreen(
+                  uiState = profileUiState,
+                  onBackClick = { currentScreen = AppScreen.DASHBOARD },
+                  onNameChange = profileViewModel::onNameChange,
+                  onMobileChange = profileViewModel::onMobileChange,
+                  onMobileFocusChange = profileViewModel::onMobileFocusChange,
+                  onEmailChange = profileViewModel::onEmailChange,
+                  onEmailFocusChange = profileViewModel::onEmailFocusChange,
+                  onUserIdChange = profileViewModel::onUserIdChange,
+                  onCurrentAddressChange = profileViewModel::onCurrentAddressChange,
+                  onSaveProfile = profileViewModel::saveProfile,
+                  onNewAreaSelected = profileViewModel::onNewAreaSelected,
+                  onNewBuildingChange = profileViewModel::onNewBuildingChange,
+                  onNewFlatNoChange = profileViewModel::onNewFlatNoChange,
+                  onSubmitAddressUpdate = profileViewModel::submitAddressUpdate,
+                  onWifiPasswordChange = profileViewModel::onWifiPasswordChange,
+                  onWifiPasswordFocusChange = profileViewModel::onWifiPasswordFocusChange,
+                  onSubmitWifiPasswordChange = profileViewModel::submitWifiPasswordChange,
+                  onMacRemarkChange = profileViewModel::onMacRemarkChange,
+                  onSubmitMacReset = profileViewModel::submitMacReset,
+                )
+              }
+            }
+
+            "VIEW_BILL" -> {
+              val session = activeSession
+              if (session != null) {
+                ReceiptScreen(
+                  session = session,
+                  uiState = receiptUiState,
+                  onBackClick = {
+                    currentScreen =
+                      if (previousScreen == AppScreen.LOGIN || previousScreen == AppScreen.VIEW_BILL) {
+                        AppScreen.DASHBOARD
+                      } else {
+                        previousScreen
+                      }
+                  },
+                  onPrintClick = { activity, bill ->
+                    receiptViewModel.downloadAndPrintBill(activity, bill)
+                  },
+                  onShareClick = { ctx, bill -> receiptViewModel.shareBillPdf(ctx, bill) },
+                  onOpenPdfClick = { ctx, bill -> receiptViewModel.openBillPdf(ctx, bill) },
+                )
+              }
             }
 
             "PLANS" -> {
@@ -207,7 +294,7 @@ class MainActivity : ComponentActivity() {
                 onDurationSelected = plansViewModel::selectDuration,
                 onSubscriberIdentifierChange = plansViewModel::onSubscriberIdentifierChange,
                 onPayPlanClick = { plan -> plansViewModel.startPayUCheckout(context, plan) },
-                onOpenReceiptLookup = { txnId -> openReceipt(txnId, currentScreen) },
+                onOpenReceiptLookup = { _ -> openViewBill(currentScreen) },
               )
             }
 
@@ -223,11 +310,16 @@ class MainActivity : ComponentActivity() {
                   },
                   onFiberPlansClick = { openPlans(isRenewal = false, from = AppScreen.DASHBOARD) },
                   onRenewPlanClick = { openPlans(isRenewal = true, from = AppScreen.DASHBOARD) },
-                  onViewReceiptClick = {
-                    openReceipt(session.identifier, from = AppScreen.DASHBOARD)
+                  onViewReceiptClick = { openViewBill(AppScreen.DASHBOARD) },
+                  onProfileClick = {
+                    profileViewModel.bindSession(session)
+                    currentScreen = AppScreen.PROFILE
                   },
                   onLogoutClick = {
+                    openViewBillAfterLogin = false
                     activeSession = null
+                    receiptViewModel.clearSession()
+                    profileViewModel.clearSession()
                     loginViewModel.resetAll()
                     currentScreen = AppScreen.HOME
                   },
@@ -238,7 +330,10 @@ class MainActivity : ComponentActivity() {
             "LOGIN" -> {
               CustomerLoginScreen(
                 uiState = loginUiState,
-                onBackClick = { currentScreen = AppScreen.HOME },
+                onBackClick = {
+                  openViewBillAfterLogin = false
+                  currentScreen = AppScreen.HOME
+                },
                 onChannelSelect = loginViewModel::selectChannel,
                 onIdentifierChange = loginViewModel::onIdentifierChange,
                 onIdentifierFocusChange = loginViewModel::onIdentifierFocusChange,
@@ -249,7 +344,25 @@ class MainActivity : ComponentActivity() {
                 onVerifyOtp = {
                   loginViewModel.verifyOtp { session ->
                     activeSession = session
-                    currentScreen = AppScreen.DASHBOARD
+                    receiptViewModel.bindSession(session)
+                    profileViewModel.bindSession(session)
+                    appScope.launch {
+                      activityRepository.logActivity(
+                        type = ActivityAndServiceRepository.TYPE_OTP_LOGIN,
+                        userId = session.customerId.orEmpty(),
+                        mobile = if (session.channel != OtpChannel.EMAIL) session.identifier else "",
+                        email = if (session.channel == OtpChannel.EMAIL) session.identifier else "",
+                        details = "Logged in via ${session.channel.label}",
+                        status = "Verified",
+                      )
+                    }
+                    if (openViewBillAfterLogin) {
+                      openViewBillAfterLogin = false
+                      previousScreen = AppScreen.DASHBOARD
+                      currentScreen = AppScreen.VIEW_BILL
+                    } else {
+                      currentScreen = AppScreen.DASHBOARD
+                    }
                   }
                 },
                 onEditIdentifier = loginViewModel::editIdentifier,
@@ -263,9 +376,7 @@ class MainActivity : ComponentActivity() {
                   confirmation = confirmation,
                   isRetryingPayment = bookingUiState.isRetryingPayment,
                   onRetryPayUClick = { bookingViewModel.retryPayUCheckout(context) },
-                  onViewReceiptClick = {
-                    openReceipt(confirmation.txnId, from = AppScreen.BOOKING)
-                  },
+                  onViewReceiptClick = { openViewBill(AppScreen.BOOKING) },
                   onDoneHomeClick = {
                     bookingViewModel.resetForm()
                     currentScreen = AppScreen.HOME
@@ -307,14 +418,13 @@ class MainActivity : ComponentActivity() {
                   currentScreen = AppScreen.BOOKING
                 },
                 onCustomerLoginClick = {
+                  openViewBillAfterLogin = false
                   loginViewModel.resetAll()
                   currentScreen = AppScreen.LOGIN
                 },
                 onFiberPlansClick = { openPlans(isRenewal = false, from = AppScreen.HOME) },
                 onRenewPlanClick = { openPlans(isRenewal = true, from = AppScreen.HOME) },
-                onViewReceiptClick = {
-                  openReceipt(activeSession?.identifier, from = AppScreen.HOME)
-                },
+                onViewReceiptClick = { openViewBill(AppScreen.HOME) },
               )
             }
           }

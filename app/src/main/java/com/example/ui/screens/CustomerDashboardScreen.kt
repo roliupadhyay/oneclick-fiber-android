@@ -21,6 +21,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.AddCircleOutline
 import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.ManageAccounts
 import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.VerifiedUser
@@ -56,6 +57,7 @@ fun CustomerDashboardScreen(
   onFiberPlansClick: () -> Unit = {},
   onRenewPlanClick: () -> Unit = {},
   onViewReceiptClick: () -> Unit = {},
+  onProfileClick: () -> Unit = {},
   onLogoutClick: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
@@ -246,6 +248,25 @@ fun CustomerDashboardScreen(
           Spacer(modifier = Modifier.size(8.dp))
           Text(
             text = stringResource(id = R.string.booking_cta_button),
+            style = MaterialTheme.typography.labelLarge,
+          )
+        }
+
+        OutlinedButton(
+          onClick = onProfileClick,
+          modifier = Modifier.fillMaxWidth().height(50.dp).testTag("dashboard_profile_button"),
+          shape = MaterialTheme.shapes.medium,
+          border = BorderStroke(1.25.dp, colorScheme.primary.copy(alpha = 0.7f)),
+          colors = ButtonDefaults.outlinedButtonColors(contentColor = colorScheme.primary),
+        ) {
+          Icon(
+            imageVector = Icons.Rounded.ManageAccounts,
+            contentDescription = null,
+            modifier = Modifier.size(18.dp),
+          )
+          Spacer(modifier = Modifier.size(8.dp))
+          Text(
+            text = stringResource(id = R.string.dashboard_profile_button),
             style = MaterialTheme.typography.labelLarge,
           )
         }

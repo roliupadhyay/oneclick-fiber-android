@@ -1,13 +1,14 @@
 package com.example.data
 
+import com.example.auth.OtpChannel
+import com.example.auth.VerifiedCustomerSession
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestore
-import kotlinx.coroutines.CancellationException
+import com.google.firebase.firestore.ListenerRegistration
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
-import kotlinx.coroutines.tasks.await
 
 class PlansAndPaymentsRepository(private val firestore: FirebaseFirestore) {
 
@@ -29,63 +30,89 @@ class PlansAndPaymentsRepository(private val firestore: FirebaseFirestore) {
     awaitClose { registration.remove() }
   }
 
-  suspend fun searchPayments(rawQuery: String): Result<List<PaymentRecord>> {
-    val query = rawQuery.trim()
-    if (query.isBlank()) return Result.success(emptyList())
-
-    val digitsOnly = query.filter(Char::isDigit).takeLast(10)
-    val isIndianMobile = digitsOnly.length == 10 && digitsOnly.matches(Regex("^[6-9][0-9]{9}$"))
-
-    return try {
-      val matches = linkedMapOf<String, PaymentRecord>()
-
-      val lookups = mutableListOf<Pair<String, String>>()
-      lookups.add("txnId" to query)
-      lookups.add("txnid" to query)
-      lookups.add("receiptNo" to query)
-      lookups.add("mihpayid" to query)
-      lookups.add("userId" to query)
-      lookups.add("username" to query)
-      if (isIndianMobile) {
-        lookups.add("mobile" to digitsOnly)
-        lookups.add("phone" to digitsOnly)
-        lookups.add("mobile" to "+91$digitsOnly")
+  /**
+   * Read-only real-time listener strictly scoped to the verified logged-in customer's
+   * `userId` and `mobile` / `email` inside the `(default)` Firestore `payments` collection.
+   * Preserves all historical bill records and orders newest-first without ever overwriting.
+   */
+  fun observeCustomerBills(
+    session: VerifiedCustomerSession,
+    onError: (String) -> Unit = {},
+  ): Flow<List<PaymentRecord>> = callbackFlow {
+    val queries = buildList<Pair<String, String>> {
+      val customerId = session.customerId?.trim().orEmpty()
+      if (customerId.isNotBlank()) {
+        add("userId" to customerId)
+        add("username" to customerId)
       }
 
-      var lastPermissionError: Exception? = null
-      for ((field, value) in lookups) {
-        try {
-          val snap =
-            firestore
-              .collection(PAYMENTS_COLLECTION)
-              .whereEqualTo(field, value)
-              .limit(20)
-              .get()
-              .await()
-          snap.documents.forEach { doc ->
-            doc.toPaymentRecordOrNull()?.let { matches[doc.id] = it }
-          }
-        } catch (e: CancellationException) {
-          throw e
-        } catch (e: Exception) {
-          handleFirestoreError(e, OperationType.LIST, PAYMENTS_COLLECTION)
-          lastPermissionError = e
+      if (session.channel == OtpChannel.EMAIL) {
+        val email = session.identifier.trim().lowercase()
+        if (email.isNotBlank()) {
+          add("email" to email)
+        }
+      } else {
+        val mobile = session.identifier.filter(Char::isDigit).takeLast(10)
+        if (mobile.length == 10) {
+          add("mobile" to mobile)
+          add("phone" to mobile)
+          add("mobile" to "+91$mobile")
+          // Also match if customer's userId in payments stores their registered mobile
+          add("userId" to mobile)
         }
       }
+    }.distinct()
 
-      if (matches.isEmpty() && lastPermissionError != null) {
-        Result.failure(lastPermissionError)
-      } else {
-        Result.success(
-          matches.values.sortedByDescending { it.paidAt?.toDate()?.time ?: 0L }
-        )
-      }
-    } catch (e: CancellationException) {
-      throw e
-    } catch (e: Exception) {
-      handleFirestoreError(e, OperationType.LIST, PAYMENTS_COLLECTION)
-      Result.failure(e)
+    if (queries.isEmpty()) {
+      trySend(emptyList())
+      close()
+      return@callbackFlow
     }
+
+    val buckets = mutableMapOf<Int, Map<String, PaymentRecord>>()
+    val registrations = mutableListOf<ListenerRegistration>()
+    var emittedAnySuccess = false
+
+    fun emitMerged() {
+      val merged = linkedMapOf<String, PaymentRecord>()
+      buckets.values.forEach { map -> merged.putAll(map) }
+      val sorted =
+        merged.values.sortedByDescending { it.paidAt?.toDate()?.time ?: 0L }
+      trySend(sorted)
+    }
+
+    queries.forEachIndexed { index, (field, value) ->
+      val registration =
+        firestore
+          .collection(PAYMENTS_COLLECTION)
+          .whereEqualTo(field, value)
+          .limit(100)
+          .addSnapshotListener { snapshot, error ->
+            if (error != null) {
+              handleFirestoreError(error, OperationType.LIST, PAYMENTS_COLLECTION)
+              if (!emittedAnySuccess) {
+                onError(
+                  error.message?.takeIf(String::isNotBlank)
+                    ?: "Could not load your bills from Firestore."
+                )
+              }
+              return@addSnapshotListener
+            }
+
+            emittedAnySuccess = true
+            val records =
+              snapshot
+                ?.documents
+                ?.mapNotNull { doc -> doc.toPaymentRecordOrNull() }
+                ?.associateBy { it.id }
+                .orEmpty()
+            buckets[index] = records
+            emitMerged()
+          }
+      registrations.add(registration)
+    }
+
+    awaitClose { registrations.forEach { it.remove() } }
   }
 
   private fun DocumentSnapshot.toFiberPlanOrNull(): FiberPlan? {
@@ -173,9 +200,10 @@ class PlansAndPaymentsRepository(private val firestore: FirebaseFirestore) {
         .orEmpty()
     val status = (data["status"] as? String)?.trim().orEmpty()
     val paidAt =
-      (get("paidAt", DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) as? Timestamp)
+      (get("timestamp", DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) as? Timestamp)
+        ?: (get("paidAt", DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) as? Timestamp)
         ?: (get("createdAt", DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) as? Timestamp)
-        ?: (get("timestamp", DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) as? Timestamp)
+        ?: (get("billingDate", DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) as? Timestamp)
 
     if (receiptNo.isBlank() && txnId.isBlank() && amount <= 0.0) return null
 

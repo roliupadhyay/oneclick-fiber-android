@@ -75,5 +75,23 @@ service cloud.firestore {
       allow get, list: if true;
       allow create, update, delete: if false;
     }
+
+    // Real-time customer activity audit stream (append-only from client app)
+    match /customer_activities/{activityId} {
+      allow create: if true;
+      allow get, list, update, delete: if false;
+    }
+
+    // Customer self-service router/address requests synced to AdminSync (create + read; admin updates status)
+    match /service_requests/{requestId} {
+      allow create, get, list: if true;
+      allow update, delete: if false;
+    }
+
+    // Customer editable profile records
+    match /customer_profiles/{profileId} {
+      allow get, create, update: if true;
+      allow list, delete: if false;
+    }
   }
 }

@@ -6,7 +6,6 @@ import android.content.ContextWrapper
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,11 +26,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.OpenInNew
-import androidx.compose.material.icons.rounded.Print
+import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.ReceiptLong
-import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -39,9 +39,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.OutlinedIconButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -59,30 +57,23 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.auth.OtpChannel
+import com.example.auth.VerifiedCustomerSession
 import com.example.data.PaymentRecord
 import com.example.ui.receipt.ReceiptUiState
-import com.example.ui.theme.ReceiptHeaderNavy
-import com.example.ui.theme.ReceiptInkDark
-import com.example.ui.theme.ReceiptInkMuted
-import com.example.ui.theme.ReceiptPaidBg
-import com.example.ui.theme.ReceiptPaidInk
-import com.example.ui.theme.ReceiptPaperBorder
-import com.example.ui.theme.ReceiptPaperSubtle
-import com.example.ui.theme.ReceiptPaperWhite
 import com.example.ui.theme.VerificationErrorRed
+import com.example.ui.theme.VerificationSuccessEmerald
 import java.text.SimpleDateFormat
 import java.util.Locale
 
 @Composable
 fun ReceiptScreen(
+  session: VerifiedCustomerSession,
   uiState: ReceiptUiState,
   onBackClick: () -> Unit,
-  onSearchQueryChange: (String) -> Unit,
-  onSearchSubmit: () -> Unit,
-  onSelectPayment: (PaymentRecord) -> Unit,
-  onPrintClick: (Activity) -> Unit,
-  onShareClick: (Context) -> Unit,
-  onOpenPdfClick: (Context) -> Unit,
+  onPrintClick: (Activity, PaymentRecord) -> Unit,
+  onShareClick: (Context, PaymentRecord) -> Unit,
+  onOpenPdfClick: (Context, PaymentRecord) -> Unit,
   modifier: Modifier = Modifier,
 ) {
   BackHandler { onBackClick() }
@@ -90,6 +81,15 @@ fun ReceiptScreen(
   val context = LocalContext.current
   val colorScheme = MaterialTheme.colorScheme
   val dateFormatter = remember { SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.getDefault()) }
+
+  val accountLabel =
+    buildString {
+      if (session.channel == OtpChannel.EMAIL) append(session.identifier)
+      else append("+91 ${session.identifier}")
+      if (!session.customerId.isNullOrBlank()) {
+        append(" • ID: ${session.customerId}")
+      }
+    }
 
   Scaffold(
     modifier = modifier.fillMaxSize(),
@@ -152,67 +152,37 @@ fun ReceiptScreen(
           contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
           verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-          // Search box
+          // Verified logged-in customer pill (no random public lookup anywhere)
           item {
             Surface(
-              shape = MaterialTheme.shapes.large,
-              color = colorScheme.surface,
-              border = BorderStroke(1.dp, colorScheme.outline),
-              modifier = Modifier.fillMaxWidth(),
+              shape = RoundedCornerShape(14.dp),
+              color = VerificationSuccessEmerald.copy(alpha = 0.12f),
+              border = BorderStroke(1.dp, VerificationSuccessEmerald.copy(alpha = 0.45f)),
+              modifier = Modifier.fillMaxWidth().testTag("verified_bill_account_banner"),
             ) {
-              Column(
-                modifier = Modifier.fillMaxWidth().padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+              Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
               ) {
-                OutlinedTextField(
-                  value = uiState.searchQuery,
-                  onValueChange = onSearchQueryChange,
-                  label = { Text(stringResource(id = R.string.receipt_search_label)) },
-                  placeholder = { Text(stringResource(id = R.string.receipt_search_hint)) },
-                  leadingIcon = {
-                    Icon(imageVector = Icons.Rounded.Search, contentDescription = null)
-                  },
-                  singleLine = true,
-                  shape = MaterialTheme.shapes.medium,
-                  colors =
-                    OutlinedTextFieldDefaults.colors(
-                      focusedBorderColor = colorScheme.primary,
-                      unfocusedBorderColor = colorScheme.outline,
-                      focusedContainerColor = colorScheme.background,
-                      unfocusedContainerColor = colorScheme.background,
-                    ),
-                  modifier = Modifier.fillMaxWidth().testTag("receipt_search_input"),
+                Icon(
+                  imageVector = Icons.Rounded.VerifiedUser,
+                  contentDescription = null,
+                  tint = VerificationSuccessEmerald,
+                  modifier = Modifier.size(20.dp),
                 )
-
-                Button(
-                  onClick = onSearchSubmit,
-                  enabled = !uiState.isLoading,
-                  shape = MaterialTheme.shapes.medium,
-                  colors =
-                    ButtonDefaults.buttonColors(
-                      containerColor = colorScheme.primary,
-                      contentColor = colorScheme.onPrimary,
-                    ),
-                  modifier = Modifier.fillMaxWidth().height(50.dp).testTag("receipt_search_button"),
-                ) {
-                  if (uiState.isLoading) {
-                    CircularProgressIndicator(
-                      modifier = Modifier.size(18.dp),
-                      strokeWidth = 2.dp,
-                      color = colorScheme.onPrimary,
-                    )
-                    Spacer(modifier = Modifier.size(8.dp))
-                  } else {
-                    Icon(
-                      imageVector = Icons.Rounded.Search,
-                      contentDescription = null,
-                      modifier = Modifier.size(18.dp),
-                    )
-                    Spacer(modifier = Modifier.size(8.dp))
-                  }
+                Column(modifier = Modifier.weight(1f)) {
                   Text(
-                    text = stringResource(id = R.string.receipt_search_button),
-                    style = MaterialTheme.typography.labelLarge,
+                    text = accountLabel,
+                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                  )
+                  Text(
+                    text = "Verified via ${session.channel.label}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = VerificationSuccessEmerald,
                   )
                 }
               }
@@ -259,151 +229,25 @@ fun ReceiptScreen(
             }
           }
 
-          val selected = uiState.selectedPayment
-          if (selected != null) {
-            // White-background high-contrast receipt preview matching generated PDF
+          if (uiState.isLoading) {
             item {
-              WhitePaperReceiptPreview(
-                payment = selected,
-                dateFormatter = dateFormatter,
-              )
-            }
-
-            // Print / Share / Open PDF actions
-            item {
-              Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(
-                  modifier = Modifier.fillMaxWidth(),
-                  horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                  Button(
-                    onClick = {
-                      context.findActivity()?.let { activity -> onPrintClick(activity) }
-                    },
-                    enabled = !uiState.isGeneratingPdf,
-                    shape = MaterialTheme.shapes.medium,
-                    colors =
-                      ButtonDefaults.buttonColors(
-                        containerColor = colorScheme.secondary,
-                        contentColor = colorScheme.onSecondary,
-                      ),
-                    modifier = Modifier.weight(1f).height(50.dp).testTag("receipt_print_button"),
-                  ) {
-                    Icon(
-                      imageVector = Icons.Rounded.Print,
-                      contentDescription = null,
-                      modifier = Modifier.size(18.dp),
-                    )
-                    Spacer(modifier = Modifier.size(6.dp))
-                    Text(
-                      text = stringResource(id = R.string.receipt_print_button),
-                      style = MaterialTheme.typography.labelLarge,
-                    )
-                  }
-
-                  OutlinedButton(
-                    onClick = { onShareClick(context) },
-                    enabled = !uiState.isGeneratingPdf,
-                    shape = MaterialTheme.shapes.medium,
-                    border = BorderStroke(1.25.dp, colorScheme.primary),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = colorScheme.primary),
-                    modifier = Modifier.weight(1f).height(50.dp).testTag("receipt_share_button"),
-                  ) {
-                    Icon(
-                      imageVector = Icons.Rounded.Share,
-                      contentDescription = null,
-                      modifier = Modifier.size(18.dp),
-                    )
-                    Spacer(modifier = Modifier.size(6.dp))
-                    Text(
-                      text = stringResource(id = R.string.receipt_share_button),
-                      style = MaterialTheme.typography.labelLarge,
-                      maxLines = 1,
-                      overflow = TextOverflow.Ellipsis,
-                    )
-                  }
-                }
-
-                OutlinedButton(
-                  onClick = { onOpenPdfClick(context) },
-                  enabled = !uiState.isGeneratingPdf,
-                  shape = MaterialTheme.shapes.medium,
-                  border = BorderStroke(1.dp, colorScheme.outline),
-                  colors = ButtonDefaults.outlinedButtonColors(contentColor = colorScheme.onSurface),
-                  modifier = Modifier.fillMaxWidth().height(48.dp).testTag("receipt_open_pdf_button"),
-                ) {
-                  Icon(
-                    imageVector = Icons.Rounded.OpenInNew,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp),
-                  )
-                  Spacer(modifier = Modifier.size(8.dp))
-                  Text(stringResource(id = R.string.receipt_open_pdf_button))
-                }
+              Box(
+                modifier = Modifier.fillMaxWidth().padding(vertical = 48.dp),
+                contentAlignment = Alignment.Center,
+              ) {
+                CircularProgressIndicator(color = colorScheme.primary)
               }
             }
-
-            if (uiState.results.size > 1) {
-              item {
-                Text(
-                  text = stringResource(id = R.string.receipt_history_heading),
-                  style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                  color = colorScheme.onSurface,
-                )
-              }
-              items(items = uiState.results, key = { it.id.ifBlank { it.displayReceiptId } }) { item ->
-                val isSelected = item.id == selected.id
-                Surface(
-                  shape = MaterialTheme.shapes.medium,
-                  color = if (isSelected) colorScheme.primaryContainer else colorScheme.surface,
-                  border =
-                    BorderStroke(
-                      1.dp,
-                      if (isSelected) colorScheme.primary else colorScheme.outline,
-                    ),
-                  modifier =
-                    Modifier.fillMaxWidth()
-                      .clickable { onSelectPayment(item) }
-                      .testTag("receipt_history_row_${item.displayReceiptId}"),
-                ) {
-                  Row(
-                    modifier = Modifier.fillMaxWidth().padding(14.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                  ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                      Text(
-                        text = item.displayPlanAndValidity,
-                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                        color = colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                      )
-                      Text(
-                        text = item.displayReceiptId,
-                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
-                        color = colorScheme.onSurfaceVariant,
-                      )
-                    }
-                    Text(
-                      text = item.displayAmountFormatted,
-                      style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                      color = colorScheme.secondary,
-                    )
-                  }
-                }
-              }
-            }
-          } else if (!uiState.isLoading) {
+          } else if (uiState.currentBill == null) {
             item {
               Surface(
                 shape = MaterialTheme.shapes.large,
                 color = colorScheme.surface,
                 border = BorderStroke(1.dp, colorScheme.outline),
-                modifier = Modifier.fillMaxWidth().testTag("receipt_empty_state"),
+                modifier = Modifier.fillMaxWidth().testTag("bills_empty_state"),
               ) {
                 Column(
-                  modifier = Modifier.fillMaxWidth().padding(vertical = 36.dp, horizontal = 20.dp),
+                  modifier = Modifier.fillMaxWidth().padding(vertical = 40.dp, horizontal = 20.dp),
                   horizontalAlignment = Alignment.CenterHorizontally,
                   verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
@@ -411,16 +255,16 @@ fun ReceiptScreen(
                     imageVector = Icons.Rounded.ReceiptLong,
                     contentDescription = null,
                     tint = colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(40.dp),
+                    modifier = Modifier.size(44.dp),
                   )
                   Text(
-                    text = stringResource(id = R.string.receipt_empty_title),
-                    style = MaterialTheme.typography.titleMedium,
+                    text = stringResource(id = R.string.bills_empty_title),
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                     color = colorScheme.onSurface,
                     textAlign = TextAlign.Center,
                   )
                   Text(
-                    text = stringResource(id = R.string.receipt_empty_subtitle),
+                    text = stringResource(id = R.string.bills_empty_subtitle),
                     style = MaterialTheme.typography.bodyMedium,
                     color = colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,
@@ -428,7 +272,84 @@ fun ReceiptScreen(
                 }
               }
             }
+          } else {
+            val currentBill = uiState.currentBill!!
+            item {
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+              ) {
+                Icon(
+                  imageVector = Icons.Rounded.ReceiptLong,
+                  contentDescription = null,
+                  tint = colorScheme.secondary,
+                  modifier = Modifier.size(18.dp),
+                )
+                Text(
+                  text = stringResource(id = R.string.bills_current_heading),
+                  style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                  color = colorScheme.onBackground,
+                )
+              }
+            }
+
+            item {
+              BillCard(
+                payment = currentBill,
+                isLatest = true,
+                dateFormatter = dateFormatter,
+                isGenerating = uiState.generatingBillId == currentBill.id,
+                anyGenerating = uiState.generatingBillId != null,
+                onDownloadPrintClick = {
+                  context.findActivity()?.let { activity -> onPrintClick(activity, currentBill) }
+                },
+                onShareClick = { onShareClick(context, currentBill) },
+                onOpenPdfClick = { onOpenPdfClick(context, currentBill) },
+              )
+            }
+
+            if (uiState.previousBills.isNotEmpty()) {
+              item {
+                Spacer(modifier = Modifier.height(4.dp))
+                Row(
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                  Icon(
+                    imageVector = Icons.Rounded.History,
+                    contentDescription = null,
+                    tint = colorScheme.primary,
+                    modifier = Modifier.size(18.dp),
+                  )
+                  Text(
+                    text = stringResource(id = R.string.bills_previous_heading),
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    color = colorScheme.onBackground,
+                  )
+                }
+              }
+
+              items(
+                items = uiState.previousBills,
+                key = { it.id.ifBlank { it.displayReceiptId } },
+              ) { pastBill ->
+                BillCard(
+                  payment = pastBill,
+                  isLatest = false,
+                  dateFormatter = dateFormatter,
+                  isGenerating = uiState.generatingBillId == pastBill.id,
+                  anyGenerating = uiState.generatingBillId != null,
+                  onDownloadPrintClick = {
+                    context.findActivity()?.let { activity -> onPrintClick(activity, pastBill) }
+                  },
+                  onShareClick = { onShareClick(context, pastBill) },
+                  onOpenPdfClick = { onOpenPdfClick(context, pastBill) },
+                )
+              }
+            }
           }
+
+          item { Spacer(modifier = Modifier.height(12.dp)) }
         }
       }
     }
@@ -436,136 +357,198 @@ fun ReceiptScreen(
 }
 
 @Composable
-private fun WhitePaperReceiptPreview(
+private fun BillCard(
   payment: PaymentRecord,
+  isLatest: Boolean,
   dateFormatter: SimpleDateFormat,
+  isGenerating: Boolean,
+  anyGenerating: Boolean,
+  onDownloadPrintClick: () -> Unit,
+  onShareClick: () -> Unit,
+  onOpenPdfClick: () -> Unit,
 ) {
+  val colorScheme = MaterialTheme.colorScheme
+  val borderColor = if (isLatest) colorScheme.secondary.copy(alpha = 0.7f) else colorScheme.outline
   val dateText =
     remember(payment.paidAt) {
-      payment.paidAt?.toDate()?.let { dateFormatter.format(it) } ?: "Not recorded"
+      payment.paidAt?.toDate()?.let { dateFormatter.format(it) } ?: "—"
     }
   val statusText = payment.status.ifBlank { "VERIFIED" }.uppercase(Locale.getDefault())
 
   Surface(
-    shape = RoundedCornerShape(14.dp),
-    color = ReceiptPaperWhite,
-    border = BorderStroke(1.dp, ReceiptPaperBorder),
-    shadowElevation = 6.dp,
-    modifier = Modifier.fillMaxWidth().testTag("white_paper_receipt_preview"),
+    shape = MaterialTheme.shapes.large,
+    color = colorScheme.surface,
+    border = BorderStroke(if (isLatest) 1.5.dp else 1.dp, borderColor),
+    modifier =
+      Modifier.fillMaxWidth()
+        .testTag(if (isLatest) "current_bill_card" else "past_bill_card_${payment.displayReceiptId}"),
   ) {
-    Column(modifier = Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-      Surface(
-        shape = RoundedCornerShape(10.dp),
-        color = ReceiptHeaderNavy,
-        modifier = Modifier.fillMaxWidth(),
-      ) {
-        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-          Text(
-            text = "ONECLICK INTERNET BROADBAND SERVICES",
-            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-            color = ReceiptPaperWhite,
-          )
-          Text(
-            text = "Kalyan East • PIN 421306  |  +91 7208749934",
-            style = MaterialTheme.typography.labelSmall,
-            color = ReceiptPaperBorder,
-          )
-        }
-      }
-
+    Column(
+      modifier = Modifier.fillMaxWidth().padding(18.dp),
+      verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
       Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
       ) {
-        Text(
-          text = "PAYMENT RECEIPT",
-          style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-          color = ReceiptInkDark,
-        )
-        Surface(shape = RoundedCornerShape(50), color = ReceiptPaidBg) {
+        Surface(
+          shape = RoundedCornerShape(50),
+          color =
+            if (isLatest) colorScheme.secondary.copy(alpha = 0.16f)
+            else colorScheme.primaryContainer,
+        ) {
+          Text(
+            text = if (isLatest) "CURRENT BILL" else "PAST BILL",
+            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+            color = if (isLatest) colorScheme.secondary else colorScheme.primary,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+          )
+        }
+
+        Surface(
+          shape = RoundedCornerShape(50),
+          color = VerificationSuccessEmerald.copy(alpha = 0.16f),
+        ) {
           Text(
             text = statusText,
             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-            color = ReceiptPaidInk,
+            color = VerificationSuccessEmerald,
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
           )
         }
       }
 
-      Column(
-        modifier = Modifier.fillMaxWidth(),
-      ) {
-        val rows =
-          listOf(
-            "Receipt / Txn ID" to payment.displayReceiptId.ifBlank { "—" },
-            "Date" to dateText,
-            "Customer Name" to payment.customerName.ifBlank { "—" },
-            "User ID" to payment.userId.ifBlank { "—" },
-            "Mobile" to if (payment.mobile.isNotBlank()) "+91 ${payment.mobile}" else "—",
-            "Plan & Validity" to payment.displayPlanAndValidity,
-            "Payment Mode" to payment.paymentMode.ifBlank { "PayU / Online" },
-            "Tax Note" to "Final Price • No Extra GST",
-          )
-        rows.forEachIndexed { idx, (label, value) ->
-          Row(
-            modifier =
-              Modifier.fillMaxWidth()
-                .background(if (idx % 2 == 0) ReceiptPaperSubtle else ReceiptPaperWhite)
-                .padding(horizontal = 10.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-          ) {
-            Text(
-              text = label,
-              style = MaterialTheme.typography.bodySmall,
-              color = ReceiptInkMuted,
-              modifier = Modifier.weight(0.4f),
-            )
-            Text(
-              text = value,
-              style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
-              color = ReceiptInkDark,
-              textAlign = TextAlign.End,
-              modifier = Modifier.weight(0.6f),
-            )
-          }
-          if (idx < rows.lastIndex) {
-            HorizontalDivider(color = ReceiptPaperBorder.copy(alpha = 0.7f))
-          }
-        }
+      Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        BillDetailRow(
+          label = stringResource(id = R.string.bills_receipt_id_label),
+          value = payment.displayReceiptId.ifBlank { "—" },
+          monospace = true,
+        )
+        HorizontalDivider(color = colorScheme.outline.copy(alpha = 0.6f))
+        BillDetailRow(
+          label = stringResource(id = R.string.bills_billing_date_label),
+          value = dateText,
+        )
+        HorizontalDivider(color = colorScheme.outline.copy(alpha = 0.6f))
+        BillDetailRow(
+          label = stringResource(id = R.string.bills_plan_label),
+          value = payment.displayPlanAndValidity,
+        )
+        HorizontalDivider(color = colorScheme.outline.copy(alpha = 0.6f))
+        BillDetailRow(
+          label = stringResource(id = R.string.bills_amount_paid_label),
+          value = payment.displayAmountFormatted,
+          valueColor = if (isLatest) colorScheme.secondary else colorScheme.primary,
+          emphasize = true,
+        )
       }
 
-      Surface(
-        shape = RoundedCornerShape(10.dp),
-        color = ReceiptPaperSubtle,
-        border = BorderStroke(1.25.dp, ReceiptHeaderNavy),
+      Row(
         modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
       ) {
-        Row(
-          modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
-          horizontalArrangement = Arrangement.SpaceBetween,
-          verticalAlignment = Alignment.CenterVertically,
+        Button(
+          onClick = onDownloadPrintClick,
+          enabled = !anyGenerating,
+          shape = MaterialTheme.shapes.medium,
+          colors =
+            ButtonDefaults.buttonColors(
+              containerColor = if (isLatest) colorScheme.secondary else colorScheme.primary,
+              contentColor = if (isLatest) colorScheme.onSecondary else colorScheme.onPrimary,
+            ),
+          modifier =
+            Modifier.weight(1f)
+              .height(50.dp)
+              .testTag(if (isLatest) "download_print_current_bill" else "download_print_past_bill"),
         ) {
-          Column {
-            Text(
-              text = "TOTAL PAID",
-              style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-              color = ReceiptHeaderNavy,
+          if (isGenerating) {
+            CircularProgressIndicator(
+              modifier = Modifier.size(18.dp),
+              strokeWidth = 2.dp,
+              color = if (isLatest) colorScheme.onSecondary else colorScheme.onPrimary,
             )
-            Text(
-              text = "No Extra GST",
-              style = MaterialTheme.typography.labelSmall,
-              color = ReceiptInkMuted,
+            Spacer(modifier = Modifier.size(8.dp))
+          } else {
+            Icon(
+              imageVector = Icons.Rounded.PictureAsPdf,
+              contentDescription = null,
+              modifier = Modifier.size(18.dp),
             )
+            Spacer(modifier = Modifier.size(8.dp))
           }
           Text(
-            text = payment.displayAmountFormatted,
-            style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
-            color = ReceiptHeaderNavy,
+            text = stringResource(id = R.string.bills_download_print_button),
+            style = MaterialTheme.typography.labelLarge,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+          )
+        }
+
+        OutlinedIconButton(
+          onClick = onShareClick,
+          enabled = !anyGenerating,
+          border = BorderStroke(1.dp, colorScheme.outline),
+          modifier = Modifier.size(48.dp).testTag("share_bill_pdf_button"),
+        ) {
+          Icon(
+            imageVector = Icons.Rounded.Share,
+            contentDescription = stringResource(id = R.string.bills_share_pdf_description),
+            tint = colorScheme.onSurface,
+            modifier = Modifier.size(20.dp),
+          )
+        }
+
+        OutlinedIconButton(
+          onClick = onOpenPdfClick,
+          enabled = !anyGenerating,
+          border = BorderStroke(1.dp, colorScheme.outline),
+          modifier = Modifier.size(48.dp).testTag("open_bill_pdf_button"),
+        ) {
+          Icon(
+            imageVector = Icons.Rounded.OpenInNew,
+            contentDescription = stringResource(id = R.string.bills_open_pdf_description),
+            tint = colorScheme.onSurface,
+            modifier = Modifier.size(20.dp),
           )
         }
       }
     }
+  }
+}
+
+@Composable
+private fun BillDetailRow(
+  label: String,
+  value: String,
+  monospace: Boolean = false,
+  emphasize: Boolean = false,
+  valueColor: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.onSurface,
+) {
+  Row(
+    modifier = Modifier.fillMaxWidth(),
+    horizontalArrangement = Arrangement.SpaceBetween,
+    verticalAlignment = Alignment.Top,
+  ) {
+    Text(
+      text = label,
+      style = MaterialTheme.typography.bodySmall,
+      color = MaterialTheme.colorScheme.onSurfaceVariant,
+      modifier = Modifier.weight(0.45f),
+    )
+    Text(
+      text = value,
+      style =
+        when {
+          emphasize -> MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+          monospace -> MaterialTheme.typography.labelMedium.copy(fontFamily = FontFamily.Monospace)
+          else -> MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold)
+        },
+      color = valueColor,
+      textAlign = TextAlign.End,
+      modifier = Modifier.weight(0.55f),
+    )
   }
 }
 

@@ -125,7 +125,7 @@
     <string name="home_plans_subtitle">50–500 Mbps • Final Price, No Extra GST</string>
     <string name="home_plans_button">View Fiber Plans</string>
     <string name="home_renew_button">Renew Plan</string>
-    <string name="home_receipt_button">View / Print Receipt</string>
+    <string name="home_receipt_button">View Bill</string>
 
     <string name="plans_screen_title">Fiber Broadband Plans</string>
     <string name="renew_screen_title">Renew Fiber Plan</string>
@@ -141,16 +141,48 @@
     <string name="plan_select_pay_button">Select &amp; Pay via PayU</string>
     <string name="plan_ask_whatsapp_rate">Confirm Rate on WhatsApp</string>
 
-    <string name="receipt_cta_button">View / Print Receipt</string>
-    <string name="receipt_screen_title">View / Print Receipt</string>
-    <string name="receipt_screen_subtitle">Verified payments from live Firestore</string>
-    <string name="receipt_search_label">User ID, Mobile, or Transaction ID</string>
-    <string name="receipt_search_hint">Enter User ID, 10-digit mobile, or Txn ID</string>
-    <string name="receipt_search_button">Find Receipt</string>
-    <string name="receipt_empty_title">No Payment Receipts Found</string>
-    <string name="receipt_empty_subtitle">Search with your User ID, registered mobile number, or PayU Transaction ID to view and print your verified white-background PDF receipt.</string>
-    <string name="receipt_print_button">Print</string>
-    <string name="receipt_share_button">Share / Save PDF</string>
-    <string name="receipt_open_pdf_button">Open PDF</string>
-    <string name="receipt_history_heading">Verified Payment History</string>
+    <string name="receipt_cta_button">View Bill</string>
+    <string name="receipt_screen_title">View Bill</string>
+    <string name="receipt_screen_subtitle">Verified customer PDF bills • Login protected</string>
+    <string name="bills_current_heading">Current / Latest Bill</string>
+    <string name="bills_previous_heading">Previous Bills History</string>
+    <string name="bills_empty_title">No bills found yet</string>
+    <string name="bills_empty_subtitle">Your verified OneClick Fiber payment receipts will appear here automatically once a payment is recorded.</string>
+    <string name="bills_download_print_button">Download / Print PDF</string>
+    <string name="bills_share_pdf_description">Share PDF bill</string>
+    <string name="bills_open_pdf_description">Open PDF bill</string>
+    <string name="bills_billing_date_label">Billing Date</string>
+    <string name="bills_receipt_id_label">Receipt / Txn ID</string>
+    <string name="bills_plan_label">Plan &amp; Validity</string>
+    <string name="bills_amount_paid_label">Amount Paid (No Extra GST)</string>
+    <string name="bills_login_required_banner">Verify your OTP to securely access your Current &amp; Previous PDF Bills.</string>
+    <string name="receipt_print_button">View Bill</string>
+
+    <!-- Customer Profile & Router Service Requests -->
+    <string name="dashboard_profile_button">My Profile &amp; Router Requests</string>
+    <string name="profile_screen_title">Customer Profile</string>
+    <string name="profile_screen_subtitle">Manage account details &amp; router requests</string>
+    <string name="profile_section_title">Account Details</string>
+    <string name="profile_field_userid">User ID / Subscriber ID</string>
+    <string name="profile_field_current_address">Current Building / Area</string>
+    <string name="profile_save_button">Save Profile</string>
+
+    <string name="service_address_title">Address Update Request</string>
+    <string name="service_address_subtitle">Request shifting or updated installation address (PIN 421306)</string>
+    <string name="service_address_submit">Submit Address Update</string>
+
+    <string name="service_wifi_title">Wi-Fi Password Change Request</string>
+    <string name="service_wifi_subtitle">Minimum 8 characters • Processed by OneClick support</string>
+    <string name="service_wifi_field_label">New Wi-Fi Password</string>
+    <string name="service_wifi_field_hint">Enter at least 8 characters</string>
+    <string name="service_wifi_submit">Request Password Change</string>
+
+    <string name="service_mac_title">MAC Reset Request</string>
+    <string name="service_mac_subtitle">Changed your router or experiencing login lock? Tap below to reset MAC.</string>
+    <string name="service_mac_remark_label">Optional Remark</string>
+    <string name="service_mac_remark_hint">e.g. Installed new dual-band router</string>
+    <string name="service_mac_submit">Request MAC Reset</string>
+
+    <string name="service_history_heading">My Submitted Requests</string>
+    <string name="service_history_empty">No service requests submitted yet.</string>
 </resources>

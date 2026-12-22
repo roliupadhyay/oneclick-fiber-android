@@ -3,6 +3,7 @@ package com.example.ui.plans
 import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.data.ActivityAndServiceRepository
 import com.example.data.FiberPlan
 import com.example.data.FiberPlanCatalog
 import com.example.data.PlanDuration
@@ -28,6 +29,7 @@ data class FiberPlansUiState(
 
 class FiberPlansViewModel(
   private val repository: PlansAndPaymentsRepository,
+  private val activityRepository: ActivityAndServiceRepository? = null,
 ) : ViewModel() {
 
   private var remotePlans: List<FiberPlan> = emptyList()
@@ -134,6 +136,21 @@ class FiberPlansViewModel(
 
       result
         .onSuccess { session ->
+          activityRepository?.let { activityRepo ->
+            launch {
+              activityRepo.logActivity(
+                type =
+                  if (current.isRenewalMode) ActivityAndServiceRepository.TYPE_PLAN_RENEWAL
+                  else "PLAN_CHECKOUT",
+                customerName = identifier,
+                userId = identifier,
+                mobile = maybeMobile.orEmpty(),
+                email = maybeEmail.orEmpty(),
+                details = "${plan.title} (${plan.durationDays}d) ₹$price • Txn: $txnId",
+                status = "Initiated",
+              )
+            }
+          }
           val launched = PayUCheckoutClient.launchInCustomTab(context, session.checkoutUrl)
           _uiState.update {
             it.copy(

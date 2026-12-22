@@ -3,6 +3,7 @@ package com.example.ui.booking
 import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.data.ActivityAndServiceRepository
 import com.example.data.BookingConfirmation
 import com.example.data.BookingDraft
 import com.example.data.BookingRepository
@@ -50,7 +51,10 @@ data class BookingUiState(
   val confirmation: BookingConfirmation? = null,
 )
 
-class BookingViewModel(private val repository: BookingRepository) : ViewModel() {
+class BookingViewModel(
+  private val repository: BookingRepository,
+  private val activityRepository: ActivityAndServiceRepository? = null,
+) : ViewModel() {
 
   private val _uiState = MutableStateFlow(BookingUiState())
   val uiState: StateFlow<BookingUiState> = _uiState.asStateFlow()
@@ -367,6 +371,18 @@ class BookingViewModel(private val repository: BookingRepository) : ViewModel() 
       val saveResult = repository.createBooking(draft)
       saveResult
         .onSuccess { savedBooking ->
+          activityRepository?.let { activityRepo ->
+            launch {
+              activityRepo.logActivity(
+                type = ActivityAndServiceRepository.TYPE_BOOKING_300,
+                customerName = savedBooking.fullName,
+                mobile = savedBooking.mobile,
+                email = savedBooking.email.orEmpty(),
+                details = "₹300 booking ${savedBooking.bookingId} (${savedBooking.area})",
+                status = savedBooking.status,
+              )
+            }
+          }
           val payUResult = PayUCheckoutClient.createCheckoutSession(savedBooking)
           val updatedConfirmation =
             payUResult.fold(
