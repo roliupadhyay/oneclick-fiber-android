@@ -23,33 +23,38 @@ object NotificationHelper {
 
   fun ensureHighPriorityChannel(context: Context) {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
-    val notificationManager =
-      context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+    runCatching {
+      val notificationManager =
+        context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
 
-    val soundUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
-    val audioAttributes =
-      AudioAttributes.Builder()
-        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-        .setUsage(AudioAttributes.USAGE_NOTIFICATION_EVENT)
-        .build()
+      val soundUri =
+        runCatching { RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION) }.getOrNull()
+      val audioAttributes =
+        AudioAttributes.Builder()
+          .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+          .setUsage(AudioAttributes.USAGE_NOTIFICATION_EVENT)
+          .build()
 
-    val channel =
-      NotificationChannel(
-          CHANNEL_ID_HIGH_ALERTS,
-          context.getString(R.string.notification_channel_name),
-          NotificationManager.IMPORTANCE_HIGH,
-        )
-        .apply {
-          description = context.getString(R.string.notification_channel_description)
-          enableVibration(true)
-          vibrationPattern = longArrayOf(0L, 250L, 120L, 250L)
-          setSound(soundUri, audioAttributes)
-          lockscreenVisibility = Notification.VISIBILITY_PUBLIC
-          enableLights(true)
-          setShowBadge(true)
-        }
+      val channel =
+        NotificationChannel(
+            CHANNEL_ID_HIGH_ALERTS,
+            context.getString(R.string.notification_channel_name),
+            NotificationManager.IMPORTANCE_HIGH,
+          )
+          .apply {
+            description = context.getString(R.string.notification_channel_description)
+            enableVibration(true)
+            vibrationPattern = longArrayOf(0L, 250L, 120L, 250L)
+            if (soundUri != null) {
+              setSound(soundUri, audioAttributes)
+            }
+            lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+            enableLights(true)
+            setShowBadge(true)
+          }
 
-    notificationManager.createNotificationChannel(channel)
+      notificationManager.createNotificationChannel(channel)
+    }
   }
 
   fun hasNotificationPermission(context: Context): Boolean {

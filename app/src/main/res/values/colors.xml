@@ -8,4 +8,5 @@
     <color name="black">#FF000000</color>
     <color name="white">#FFFFFFFF</color>
     <color name="notification_accent">#FF00E5FF</color>
+    <color name="obsidian_bg">#FF090D16</color>
 </resources>

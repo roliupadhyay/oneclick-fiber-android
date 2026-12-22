@@ -12,7 +12,7 @@ import java.util.Locale
 import kotlin.random.Random
 
 class BookingRepository(
-  private val db: FirebaseFirestore,
+  private val db: FirebaseFirestore?,
   private val storage: FirebaseStorage? = null,
 ) {
 
@@ -73,6 +73,7 @@ class BookingRepository(
         .joinToString(", ")
         .let { if (it.isNotBlank()) "$it - ${KalyanEastData.SERVICE_PIN}" else "" }
 
+    val firestore = db ?: return Result.failure(IllegalStateException("Firestore service is unavailable."))
     return try {
       val payload =
         mutableMapOf<String, Any>(
@@ -100,8 +101,8 @@ class BookingRepository(
           if (lead.documentType.isNotBlank()) put("documentType", lead.documentType.trim())
         }
 
-      val leadRef = db.collection(COLLECTION_PARTIAL_LEADS).document(safeLeadId)
-      val activityRef = db.collection(ActivityAndServiceRepository.ACTIVITIES_COLLECTION).document("lead_$safeLeadId")
+      val leadRef = firestore.collection(COLLECTION_PARTIAL_LEADS).document(safeLeadId)
+      val activityRef = firestore.collection(ActivityAndServiceRepository.ACTIVITIES_COLLECTION).document("lead_$safeLeadId")
 
       val activityDetails =
         buildList {
@@ -126,7 +127,7 @@ class BookingRepository(
           if (!lead.googleMapsUrl.isNullOrBlank()) put("googleMapsUrl", lead.googleMapsUrl.trim())
         }
 
-      val batch = db.batch()
+      val batch = firestore.batch()
       batch.set(leadRef, payload, SetOptions.merge())
       batch.set(activityRef, activityPayload, SetOptions.merge())
       batch.commit().await()
@@ -157,9 +158,10 @@ class BookingRepository(
       draft.documentUrl.trim().ifBlank { KycDocumentTypes.SHOW_AT_INSTALLATION }
     val safeLeadId = draft.leadId.replace(Regex("[^a-zA-Z0-9_\\-]"), "_")
 
+    val firestore = db ?: return Result.failure(IllegalStateException("Firestore service is unavailable."))
     val txnId = generateTxnId()
-    val bookingRef = db.collection(COLLECTION_BOOKINGS).document()
-    val customerRef = db.collection(COLLECTION_CUSTOMERS).document(bookingRef.id)
+    val bookingRef = firestore.collection(COLLECTION_BOOKINGS).document()
+    val customerRef = firestore.collection(COLLECTION_CUSTOMERS).document(bookingRef.id)
 
     return try {
       require(cleanName.length in 2..100) { "Please enter a valid full name." }
@@ -211,11 +213,11 @@ class BookingRepository(
 
       val payload = rawPayload.filterValues { it != null }
 
-      val batch = db.batch()
+      val batch = firestore.batch()
       batch.set(bookingRef, payload)
       batch.set(customerRef, payload, SetOptions.merge())
       if (safeLeadId.isNotBlank()) {
-        val leadRef = db.collection(COLLECTION_PARTIAL_LEADS).document(safeLeadId)
+        val leadRef = firestore.collection(COLLECTION_PARTIAL_LEADS).document(safeLeadId)
         batch.set(
           leadRef,
           mapOf(

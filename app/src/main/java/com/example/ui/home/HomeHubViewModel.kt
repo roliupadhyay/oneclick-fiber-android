@@ -31,7 +31,9 @@ class HomeHubViewModel(application: Application) : AndroidViewModel(application)
 
   private val prefs =
     application.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-  private val repository = NoticeAndUpdateRepository(FirebaseProvider.firestore())
+  private val firebaseReady = FirebaseProvider.ensureInitialized(application) != null
+  private val repository =
+    NoticeAndUpdateRepository(FirebaseProvider.firestoreOrNull(application))
 
   private val _uiState = MutableStateFlow(HomeHubUiState())
   val uiState: StateFlow<HomeHubUiState> = _uiState.asStateFlow()
@@ -47,6 +49,7 @@ class HomeHubViewModel(application: Application) : AndroidViewModel(application)
   }
 
   private fun subscribeToCustomerTopic() {
+    if (!firebaseReady) return
     runCatching {
       FirebaseMessaging.getInstance().subscribeToTopic(OneClickLinks.FCM_TOPIC_ALL_CUSTOMERS)
     }.onFailure { error ->

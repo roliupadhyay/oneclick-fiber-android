@@ -1,7 +1,6 @@
 package com.example
 
 import android.Manifest
-import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
@@ -29,7 +28,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
@@ -76,6 +78,7 @@ class MainActivity : ComponentActivity() {
 
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
+    FirebaseProvider.ensureInitialized(applicationContext)
     NotificationHelper.ensureHighPriorityChannel(this)
     if (NotificationHelper.shouldOpenNotices(intent)) {
       openNoticesOnLaunch.value = true
@@ -87,29 +90,45 @@ class MainActivity : ComponentActivity() {
     )
     setContent {
       OneClickFiberTheme {
-        var currentScreen by rememberSaveable { mutableStateOf(AppScreen.HOME) }
-        var previousScreen by rememberSaveable { mutableStateOf(AppScreen.HOME) }
+        var currentScreenName by rememberSaveable { mutableStateOf(AppScreen.HOME.name) }
+        var previousScreenName by rememberSaveable { mutableStateOf(AppScreen.HOME.name) }
+        val currentScreen =
+          AppScreen.entries.firstOrNull { it.name == currentScreenName } ?: AppScreen.HOME
+        val previousScreen =
+          AppScreen.entries.firstOrNull { it.name == previousScreenName } ?: AppScreen.HOME
+        fun setCurrentScreen(screen: AppScreen) {
+          currentScreenName = screen.name
+        }
+        fun setPreviousScreen(screen: AppScreen) {
+          previousScreenName = screen.name
+        }
+
         var openViewBillAfterLogin by rememberSaveable { mutableStateOf(false) }
         var activeSession by remember { mutableStateOf<VerifiedCustomerSession?>(null) }
         var didPromptNotificationPermission by rememberSaveable { mutableStateOf(false) }
         val context = LocalContext.current
+        val lifecycleOwner = LocalLifecycleOwner.current
 
         val notificationPermissionLauncher =
           rememberLauncherForActivityResult(
             contract = ActivityResultContracts.RequestPermission()
           ) { /* Gracefully continue regardless of grant or deny */ }
 
-        LaunchedEffect(Unit) {
-          if (
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-              !didPromptNotificationPermission &&
-              ContextCompat.checkSelfPermission(
-                context,
-                Manifest.permission.POST_NOTIFICATIONS,
-              ) != PackageManager.PERMISSION_GRANTED
-          ) {
-            didPromptNotificationPermission = true
-            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        LaunchedEffect(lifecycleOwner) {
+          lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            if (
+              Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                !didPromptNotificationPermission &&
+                ContextCompat.checkSelfPermission(
+                  context,
+                  Manifest.permission.POST_NOTIFICATIONS,
+                ) != PackageManager.PERMISSION_GRANTED
+            ) {
+              didPromptNotificationPermission = true
+              runCatching {
+                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+              }
+            }
           }
         }
 
@@ -120,15 +139,15 @@ class MainActivity : ComponentActivity() {
         LaunchedEffect(shouldOpenNotices) {
           if (shouldOpenNotices) {
             openNoticesOnLaunch.value = false
-            currentScreen = AppScreen.HOME
+            setCurrentScreen(AppScreen.HOME)
             homeHubViewModel.openNoticeSheet()
           }
         }
 
-        val plansAndPaymentsRepository =
-          remember { PlansAndPaymentsRepository(FirebaseProvider.firestore()) }
-        val activityRepository =
-          remember { ActivityAndServiceRepository(FirebaseProvider.firestore()) }
+        val firestoreDb = remember { FirebaseProvider.firestoreOrNull(context.applicationContext) }
+        val firebaseStorage = remember { FirebaseProvider.storageOrNull(context.applicationContext) }
+        val plansAndPaymentsRepository = remember(firestoreDb) { PlansAndPaymentsRepository(firestoreDb) }
+        val activityRepository = remember(firestoreDb) { ActivityAndServiceRepository(firestoreDb) }
         val appScope = rememberCoroutineScope()
 
         val bookingViewModel: BookingViewModel =
@@ -139,8 +158,8 @@ class MainActivity : ComponentActivity() {
                   BookingViewModel(
                     repository =
                       BookingRepository(
-                        db = FirebaseProvider.firestore(),
-                        storage = FirebaseProvider.storage(),
+                        db = firestoreDb,
+                        storage = firebaseStorage,
                       ),
                     activityRepository = activityRepository,
                   )
@@ -196,12 +215,12 @@ class MainActivity : ComponentActivity() {
         val loginUiState by loginViewModel.uiState.collectAsStateWithLifecycle()
 
         fun openPlans(isRenewal: Boolean, from: AppScreen) {
-          previousScreen = from
+          setPreviousScreen(from)
           plansViewModel.configureMode(
             isRenewal = isRenewal,
             prefillIdentifier = activeSession?.identifier.orEmpty(),
           )
-          currentScreen = if (isRenewal) AppScreen.RENEW else AppScreen.PLANS
+          setCurrentScreen(if (isRenewal) AppScreen.RENEW else AppScreen.PLANS)
         }
 
         fun openViewBill(from: AppScreen) {
@@ -209,15 +228,15 @@ class MainActivity : ComponentActivity() {
           if (session == null) {
             // Strictly require verified OTP login before viewing any PDF bill
             openViewBillAfterLogin = true
-            previousScreen = from
+            setPreviousScreen(from)
             loginViewModel.resetAll()
-            currentScreen = AppScreen.LOGIN
+            setCurrentScreen(AppScreen.LOGIN)
           } else {
             openViewBillAfterLogin = false
-            previousScreen = from
+            setPreviousScreen(from)
             receiptViewModel.resetFeedback()
             receiptViewModel.bindSession(session)
-            currentScreen = AppScreen.VIEW_BILL
+            setCurrentScreen(AppScreen.VIEW_BILL)
           }
         }
 
@@ -246,7 +265,7 @@ class MainActivity : ComponentActivity() {
               if (session != null) {
                 CustomerProfileScreen(
                   uiState = profileUiState,
-                  onBackClick = { currentScreen = AppScreen.DASHBOARD },
+                  onBackClick = { setCurrentScreen(AppScreen.DASHBOARD) },
                   onNameChange = profileViewModel::onNameChange,
                   onMobileChange = profileViewModel::onMobileChange,
                   onMobileFocusChange = profileViewModel::onMobileFocusChange,
@@ -275,12 +294,13 @@ class MainActivity : ComponentActivity() {
                   session = session,
                   uiState = receiptUiState,
                   onBackClick = {
-                    currentScreen =
+                    setCurrentScreen(
                       if (previousScreen == AppScreen.LOGIN || previousScreen == AppScreen.VIEW_BILL) {
                         AppScreen.DASHBOARD
                       } else {
                         previousScreen
                       }
+                    )
                   },
                   onPrintClick = { activity, bill ->
                     receiptViewModel.downloadAndPrintBill(activity, bill)
@@ -294,7 +314,7 @@ class MainActivity : ComponentActivity() {
             "PLANS" -> {
               FiberPlansScreen(
                 uiState = plansUiState,
-                onBackClick = { currentScreen = previousScreen },
+                onBackClick = { setCurrentScreen(previousScreen) },
                 onDurationSelected = plansViewModel::selectDuration,
                 onSubscriberIdentifierChange = plansViewModel::onSubscriberIdentifierChange,
                 onPayPlanClick = { plan -> plansViewModel.startPayUCheckout(context, plan) },
@@ -310,14 +330,14 @@ class MainActivity : ComponentActivity() {
                   firestoreDatabaseId = FirebaseProvider.DEFAULT_DATABASE_ID,
                   onBookNewConnectionClick = {
                     bookingViewModel.resetForm()
-                    currentScreen = AppScreen.BOOKING
+                    setCurrentScreen(AppScreen.BOOKING)
                   },
                   onFiberPlansClick = { openPlans(isRenewal = false, from = AppScreen.DASHBOARD) },
                   onRenewPlanClick = { openPlans(isRenewal = true, from = AppScreen.DASHBOARD) },
                   onViewReceiptClick = { openViewBill(AppScreen.DASHBOARD) },
                   onProfileClick = {
                     profileViewModel.bindSession(session)
-                    currentScreen = AppScreen.PROFILE
+                    setCurrentScreen(AppScreen.PROFILE)
                   },
                   onLogoutClick = {
                     openViewBillAfterLogin = false
@@ -325,7 +345,7 @@ class MainActivity : ComponentActivity() {
                     receiptViewModel.clearSession()
                     profileViewModel.clearSession()
                     loginViewModel.resetAll()
-                    currentScreen = AppScreen.HOME
+                    setCurrentScreen(AppScreen.HOME)
                   },
                 )
               }
@@ -336,7 +356,7 @@ class MainActivity : ComponentActivity() {
                 uiState = loginUiState,
                 onBackClick = {
                   openViewBillAfterLogin = false
-                  currentScreen = AppScreen.HOME
+                  setCurrentScreen(AppScreen.HOME)
                 },
                 onChannelSelect = loginViewModel::selectChannel,
                 onIdentifierChange = loginViewModel::onIdentifierChange,
@@ -362,10 +382,10 @@ class MainActivity : ComponentActivity() {
                     }
                     if (openViewBillAfterLogin) {
                       openViewBillAfterLogin = false
-                      previousScreen = AppScreen.DASHBOARD
-                      currentScreen = AppScreen.VIEW_BILL
+                      setPreviousScreen(AppScreen.DASHBOARD)
+                      setCurrentScreen(AppScreen.VIEW_BILL)
                     } else {
-                      currentScreen = AppScreen.DASHBOARD
+                      setCurrentScreen(AppScreen.DASHBOARD)
                     }
                   }
                 },
@@ -383,7 +403,7 @@ class MainActivity : ComponentActivity() {
                   onViewReceiptClick = { openViewBill(AppScreen.BOOKING) },
                   onDoneHomeClick = {
                     bookingViewModel.resetForm()
-                    currentScreen = AppScreen.HOME
+                    setCurrentScreen(AppScreen.HOME)
                   },
                 )
               }
@@ -392,7 +412,7 @@ class MainActivity : ComponentActivity() {
             "BOOKING" -> {
               BookingScreen(
                 uiState = bookingUiState,
-                onBackClick = { currentScreen = AppScreen.HOME },
+                onBackClick = { setCurrentScreen(AppScreen.HOME) },
                 onFullNameChange = bookingViewModel::onFullNameChange,
                 onMobileChange = bookingViewModel::onMobileChange,
                 onMobileFocusChange = bookingViewModel::onMobileFocusChange,
@@ -424,12 +444,12 @@ class MainActivity : ComponentActivity() {
                 onBellClick = homeHubViewModel::openNoticeSheet,
                 onBookNowClick = {
                   bookingViewModel.resetForm()
-                  currentScreen = AppScreen.BOOKING
+                  setCurrentScreen(AppScreen.BOOKING)
                 },
                 onCustomerLoginClick = {
                   openViewBillAfterLogin = false
                   loginViewModel.resetAll()
-                  currentScreen = AppScreen.LOGIN
+                  setCurrentScreen(AppScreen.LOGIN)
                 },
                 onFiberPlansClick = { openPlans(isRenewal = false, from = AppScreen.HOME) },
                 onRenewPlanClick = { openPlans(isRenewal = true, from = AppScreen.HOME) },
@@ -454,10 +474,10 @@ class MainActivity : ComponentActivity() {
             onUpdateNow = {
               val downloadUrl =
                 availableUpdate.apkUrl.ifBlank { OneClickLinks.DEFAULT_APK_UPDATE_URL }
-              val viewIntent = Intent(Intent.ACTION_VIEW, Uri.parse(downloadUrl))
-              try {
+              runCatching {
+                val viewIntent = Intent(Intent.ACTION_VIEW, Uri.parse(downloadUrl))
                 context.startActivity(viewIntent)
-              } catch (_: ActivityNotFoundException) {
+              }.onFailure {
                 Toast.makeText(
                     context,
                     context.getString(R.string.update_open_error),

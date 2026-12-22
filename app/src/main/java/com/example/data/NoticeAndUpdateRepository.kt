@@ -7,12 +7,18 @@ import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 
-class NoticeAndUpdateRepository(private val firestore: FirebaseFirestore) {
+class NoticeAndUpdateRepository(private val firestore: FirebaseFirestore?) {
 
   fun observeNotices(): Flow<List<AppNotice>> = callbackFlow {
+    val db = firestore
+    if (db == null) {
+      trySend(emptyList())
+      awaitClose {}
+      return@callbackFlow
+    }
     val path = OneClickLinks.NOTICES_COLLECTION
     val registration =
-      firestore
+      db
         .collection(path)
         .limit(50)
         .addSnapshotListener { snapshot, error ->
@@ -36,9 +42,15 @@ class NoticeAndUpdateRepository(private val firestore: FirebaseFirestore) {
   }
 
   fun observeUpdateConfig(): Flow<AppUpdateConfig?> = callbackFlow {
+    val db = firestore
+    if (db == null) {
+      trySend(null)
+      awaitClose {}
+      return@callbackFlow
+    }
     val path = "${OneClickLinks.UPDATE_CONFIG_COLLECTION}/${OneClickLinks.UPDATE_CONFIG_DOCUMENT}"
     val registration =
-      firestore
+      db
         .collection(OneClickLinks.UPDATE_CONFIG_COLLECTION)
         .document(OneClickLinks.UPDATE_CONFIG_DOCUMENT)
         .addSnapshotListener { snapshot, error ->

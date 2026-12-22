@@ -1,8 +1,11 @@
 package com.example.firebase
 
 import android.content.Context
+import android.util.Log
+import com.example.R
 import com.google.firebase.Firebase
 import com.google.firebase.FirebaseApp
+import com.google.firebase.FirebaseOptions
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
@@ -30,12 +33,93 @@ data class NativeEnvironmentInfo(
  */
 object FirebaseProvider {
   const val DEFAULT_DATABASE_ID = "(default)"
+  private const val TAG = "FirebaseProvider"
 
-  fun firestore(): FirebaseFirestore = Firebase.firestore
+  @Volatile
+  private var cachedAppContext: Context? = null
 
-  fun storage(): FirebaseStorage = Firebase.storage
+  @Synchronized
+  fun ensureInitialized(context: Context): FirebaseApp? {
+    val appContext = context.applicationContext ?: context
+    cachedAppContext = appContext
 
-  fun auth(): FirebaseAuth = Firebase.auth
+    runCatching { FirebaseApp.getApps(appContext).firstOrNull() }.getOrNull()?.let { existing ->
+      return existing
+    }
+
+    runCatching { FirebaseApp.initializeApp(appContext) }.getOrNull()?.let { initialized ->
+      return initialized
+    }
+
+    // Fallback: explicitly construct FirebaseOptions from compiled string resources
+    // in case StringResourceValueReader fails on dual-app/cloned environments or namespace vs applicationId splits.
+    val options = buildOptionsFromCompiledResources(appContext) ?: return null
+    return runCatching { FirebaseApp.initializeApp(appContext, options) }
+      .onFailure { error -> Log.e(TAG, "Fallback FirebaseApp initialization failed", error) }
+      .getOrNull()
+  }
+
+  private fun buildOptionsFromCompiledResources(context: Context): FirebaseOptions? {
+    val appId = safeString(context, R.string.google_app_id)
+    val apiKey = safeString(context, R.string.google_api_key)
+    if (appId.isBlank() || apiKey.isBlank()) {
+      Log.w(TAG, "Missing compiled google_app_id or google_api_key resources")
+      return null
+    }
+    val projectId = safeString(context, R.string.project_id)
+    val gcmSenderId = safeString(context, R.string.gcm_defaultSenderId)
+    val storageBucket = safeString(context, R.string.google_storage_bucket)
+
+    return FirebaseOptions.Builder()
+      .setApplicationId(appId)
+      .setApiKey(apiKey)
+      .apply {
+        if (projectId.isNotBlank()) setProjectId(projectId)
+        if (gcmSenderId.isNotBlank()) setGcmSenderId(gcmSenderId)
+        if (storageBucket.isNotBlank()) setStorageBucket(storageBucket)
+      }
+      .build()
+  }
+
+  private fun safeString(context: Context, resId: Int): String {
+    return runCatching { context.getString(resId).trim() }.getOrDefault("")
+  }
+
+  fun firestoreOrNull(context: Context? = null): FirebaseFirestore? {
+    (context ?: cachedAppContext)?.let { ensureInitialized(it) }
+    return runCatching { Firebase.firestore }
+      .onFailure { error -> Log.e(TAG, "Firestore unavailable: ${error.message}") }
+      .getOrNull()
+  }
+
+  fun storageOrNull(context: Context? = null): FirebaseStorage? {
+    (context ?: cachedAppContext)?.let { ensureInitialized(it) }
+    return runCatching { Firebase.storage }
+      .onFailure { error -> Log.e(TAG, "Firebase Storage unavailable: ${error.message}") }
+      .getOrNull()
+  }
+
+  fun authOrNull(context: Context? = null): FirebaseAuth? {
+    (context ?: cachedAppContext)?.let { ensureInitialized(it) }
+    return runCatching { Firebase.auth }
+      .onFailure { error -> Log.e(TAG, "Firebase Auth unavailable: ${error.message}") }
+      .getOrNull()
+  }
+
+  fun firestore(): FirebaseFirestore {
+    cachedAppContext?.let { ensureInitialized(it) }
+    return Firebase.firestore
+  }
+
+  fun storage(): FirebaseStorage {
+    cachedAppContext?.let { ensureInitialized(it) }
+    return Firebase.storage
+  }
+
+  fun auth(): FirebaseAuth {
+    cachedAppContext?.let { ensureInitialized(it) }
+    return Firebase.auth
+  }
 
   fun readEnvironmentInfo(
     context: Context,
@@ -43,7 +127,7 @@ object FirebaseProvider {
     versionName: String,
     versionCode: Int,
   ): NativeEnvironmentInfo {
-    val firebaseApp = FirebaseApp.getApps(context.applicationContext).firstOrNull()
+    val firebaseApp = ensureInitialized(context)
     return NativeEnvironmentInfo(
       packageName = packageName,
       versionName = versionName,

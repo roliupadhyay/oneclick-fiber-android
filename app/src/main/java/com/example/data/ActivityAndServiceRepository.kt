@@ -29,7 +29,7 @@ data class ServiceRequestItem(
   val timestamp: Timestamp? = null,
 )
 
-class ActivityAndServiceRepository(private val firestore: FirebaseFirestore) {
+class ActivityAndServiceRepository(private val firestore: FirebaseFirestore?) {
 
   /**
    * Immediately logs every customer app action to `(default)` Firestore `customer_activities`.
@@ -44,6 +44,8 @@ class ActivityAndServiceRepository(private val firestore: FirebaseFirestore) {
     details: String = "",
     status: String = "Logged",
   ): Result<Unit> {
+    val db =
+      firestore ?: return Result.failure(IllegalStateException("Firestore service is unavailable."))
     return try {
       val payload =
         hashMapOf<String, Any>(
@@ -58,7 +60,7 @@ class ActivityAndServiceRepository(private val firestore: FirebaseFirestore) {
           if (details.isNotBlank()) put("details", details.trim())
         }
 
-      firestore.collection(ACTIVITIES_COLLECTION).add(payload).await()
+      db.collection(ACTIVITIES_COLLECTION).add(payload).await()
       Result.success(Unit)
     } catch (e: CancellationException) {
       throw e
@@ -82,6 +84,8 @@ class ActivityAndServiceRepository(private val firestore: FirebaseFirestore) {
         ?: cleanMobile.takeIf { it.length == 10 }
         ?: session.identifier.replace(Regex("[^a-zA-Z0-9_-]"), "_")
 
+    val db =
+      firestore ?: return Result.failure(IllegalStateException("Firestore service is unavailable."))
     return try {
       val payload =
         hashMapOf<String, Any>(
@@ -93,7 +97,7 @@ class ActivityAndServiceRepository(private val firestore: FirebaseFirestore) {
           "verifiedChannel" to session.channel.apiKey,
           "updatedAt" to FieldValue.serverTimestamp(),
         )
-      firestore
+      db
         .collection(PROFILES_COLLECTION)
         .document(docId)
         .set(payload, SetOptions.merge())
@@ -128,6 +132,8 @@ class ActivityAndServiceRepository(private val firestore: FirebaseFirestore) {
     val cleanMobile = mobile.filter(Char::isDigit).takeLast(10)
     val formattedAddress = listOf(flatNo.trim(), building.trim(), area.trim()).filter { it.isNotBlank() }.joinToString(", ")
 
+    val db =
+      firestore ?: return Result.failure(IllegalStateException("Firestore service is unavailable."))
     return try {
       val payload =
         hashMapOf<String, Any>(
@@ -142,7 +148,7 @@ class ActivityAndServiceRepository(private val firestore: FirebaseFirestore) {
           "status" to "Pending",
           "timestamp" to FieldValue.serverTimestamp(),
         )
-      val ref = firestore.collection(SERVICE_REQUESTS_COLLECTION).add(payload).await()
+      val ref = db.collection(SERVICE_REQUESTS_COLLECTION).add(payload).await()
 
       logActivity(
         type = TYPE_ADDRESS_UPDATE,
@@ -168,6 +174,8 @@ class ActivityAndServiceRepository(private val firestore: FirebaseFirestore) {
     newWifiPassword: String,
   ): Result<String> {
     val cleanMobile = mobile.filter(Char::isDigit).takeLast(10)
+    val db =
+      firestore ?: return Result.failure(IllegalStateException("Firestore service is unavailable."))
     return try {
       val payload =
         hashMapOf<String, Any>(
@@ -179,7 +187,7 @@ class ActivityAndServiceRepository(private val firestore: FirebaseFirestore) {
           "status" to "Pending",
           "timestamp" to FieldValue.serverTimestamp(),
         )
-      val ref = firestore.collection(SERVICE_REQUESTS_COLLECTION).add(payload).await()
+      val ref = db.collection(SERVICE_REQUESTS_COLLECTION).add(payload).await()
 
       // Do NOT duplicate plaintext Wi-Fi password into the general activity audit log
       logActivity(
@@ -206,6 +214,8 @@ class ActivityAndServiceRepository(private val firestore: FirebaseFirestore) {
     remark: String,
   ): Result<String> {
     val cleanMobile = mobile.filter(Char::isDigit).takeLast(10)
+    val db =
+      firestore ?: return Result.failure(IllegalStateException("Firestore service is unavailable."))
     return try {
       val payload =
         hashMapOf<String, Any>(
@@ -218,7 +228,7 @@ class ActivityAndServiceRepository(private val firestore: FirebaseFirestore) {
           "status" to "Pending",
           "timestamp" to FieldValue.serverTimestamp(),
         )
-      val ref = firestore.collection(SERVICE_REQUESTS_COLLECTION).add(payload).await()
+      val ref = db.collection(SERVICE_REQUESTS_COLLECTION).add(payload).await()
 
       logActivity(
         type = TYPE_MAC_RESET,
@@ -247,14 +257,15 @@ class ActivityAndServiceRepository(private val firestore: FirebaseFirestore) {
           else -> null
         }
 
-      if (filterField == null || filterField.second.isBlank()) {
+      val db = firestore
+      if (db == null || filterField == null || filterField.second.isBlank()) {
         trySend(emptyList())
-        close()
+        awaitClose {}
         return@callbackFlow
       }
 
       val registration =
-        firestore
+        db
           .collection(SERVICE_REQUESTS_COLLECTION)
           .whereEqualTo(filterField.first, filterField.second)
           .limit(30)

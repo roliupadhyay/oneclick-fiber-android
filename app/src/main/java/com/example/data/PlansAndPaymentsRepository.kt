@@ -10,11 +10,17 @@ import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 
-class PlansAndPaymentsRepository(private val firestore: FirebaseFirestore) {
+class PlansAndPaymentsRepository(private val firestore: FirebaseFirestore?) {
 
   fun observeRemotePlans(): Flow<List<FiberPlan>> = callbackFlow {
+    val db = firestore
+    if (db == null) {
+      trySend(emptyList())
+      awaitClose {}
+      return@callbackFlow
+    }
     val registration =
-      firestore
+      db
         .collection(PLANS_COLLECTION)
         .limit(100)
         .addSnapshotListener { snapshot, error ->
@@ -39,6 +45,13 @@ class PlansAndPaymentsRepository(private val firestore: FirebaseFirestore) {
     session: VerifiedCustomerSession,
     onError: (String) -> Unit = {},
   ): Flow<List<PaymentRecord>> = callbackFlow {
+    val db = firestore
+    if (db == null) {
+      onError("Firestore service is unavailable on this device right now.")
+      trySend(emptyList())
+      awaitClose {}
+      return@callbackFlow
+    }
     val queries = buildList<Pair<String, String>> {
       val customerId = session.customerId?.trim().orEmpty()
       if (customerId.isNotBlank()) {
@@ -83,7 +96,7 @@ class PlansAndPaymentsRepository(private val firestore: FirebaseFirestore) {
 
     queries.forEachIndexed { index, (field, value) ->
       val registration =
-        firestore
+        db
           .collection(PAYMENTS_COLLECTION)
           .whereEqualTo(field, value)
           .limit(100)
