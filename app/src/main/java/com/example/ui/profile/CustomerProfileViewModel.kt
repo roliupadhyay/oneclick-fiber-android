@@ -6,6 +6,7 @@ import com.example.auth.OtpChannel
 import com.example.auth.VerifiedCustomerSession
 import com.example.data.ActivityAndServiceRepository
 import com.example.data.BookingRepository
+import com.example.data.CustomerLogTracker
 import com.example.data.ServiceRequestItem
 import android.util.Log
 import com.example.ui.components.VerificationBadgeState
@@ -56,6 +57,7 @@ data class CustomerProfileUiState(
 
 class CustomerProfileViewModel(
   private val repository: ActivityAndServiceRepository,
+  private val logTracker: CustomerLogTracker? = null,
 ) : ViewModel() {
 
   private val _uiState = MutableStateFlow(CustomerProfileUiState())
@@ -116,7 +118,16 @@ class CustomerProfileViewModel(
   }
 
   fun onNameChange(value: String) {
-    _uiState.update { it.copy(customerName = value.take(100), profileError = null, profileFeedback = null) }
+    val limited = value.take(100)
+    _uiState.update { it.copy(customerName = limited, profileError = null, profileFeedback = null) }
+    logTracker?.updateIdentity(customerName = limited)
+    logTracker?.scheduleTypingLog(
+      fieldKey = "profile_name",
+      intent = "Typing in Customer Profile",
+      screenName = "Customer Profile",
+      typedText = "Name: $limited",
+      customerNameOverride = limited,
+    )
   }
 
   fun onMobileChange(value: String) {
@@ -132,6 +143,13 @@ class CustomerProfileViewModel(
     _uiState.update {
       it.copy(mobile = digits, profileMobileBadge = badge, profileError = null, profileFeedback = null)
     }
+    logTracker?.scheduleTypingLog(
+      fieldKey = "profile_mobile",
+      intent = "Typing in Customer Profile",
+      screenName = "Customer Profile",
+      typedText = "Mobile: $digits",
+      mobileOverride = digits,
+    )
   }
 
   fun onMobileFocusChange(focused: Boolean) {
@@ -148,7 +166,8 @@ class CustomerProfileViewModel(
   }
 
   fun onEmailChange(value: String) {
-    val trimmed = value.trim()
+    val limited = value.take(120)
+    val trimmed = limited.trim()
     val badge =
       when {
         trimmed.isEmpty() -> VerificationBadgeState.IDLE
@@ -156,8 +175,14 @@ class CustomerProfileViewModel(
         else -> VerificationBadgeState.SCANNING
       }
     _uiState.update {
-      it.copy(email = value.take(120), profileEmailBadge = badge, profileError = null, profileFeedback = null)
+      it.copy(email = limited, profileEmailBadge = badge, profileError = null, profileFeedback = null)
     }
+    logTracker?.scheduleTypingLog(
+      fieldKey = "profile_email",
+      intent = "Typing in Customer Profile",
+      screenName = "Customer Profile",
+      typedText = "Email: $limited",
+    )
   }
 
   fun onEmailFocusChange(focused: Boolean) {
@@ -174,11 +199,26 @@ class CustomerProfileViewModel(
   }
 
   fun onUserIdChange(value: String) {
-    _uiState.update { it.copy(userId = value.take(64), profileError = null, profileFeedback = null) }
+    val limited = value.take(64)
+    _uiState.update { it.copy(userId = limited, profileError = null, profileFeedback = null) }
+    logTracker?.scheduleTypingLog(
+      fieldKey = "profile_userid",
+      intent = "Typing in Customer Profile",
+      screenName = "Customer Profile",
+      typedText = "User ID: $limited",
+      userIdOverride = limited.trim().takeIf { it.isNotBlank() },
+    )
   }
 
   fun onCurrentAddressChange(value: String) {
-    _uiState.update { it.copy(currentBuildingArea = value.take(160), profileError = null, profileFeedback = null) }
+    val limited = value.take(160)
+    _uiState.update { it.copy(currentBuildingArea = limited, profileError = null, profileFeedback = null) }
+    logTracker?.scheduleTypingLog(
+      fieldKey = "profile_current_address",
+      intent = "Typing in Customer Profile",
+      screenName = "Customer Profile",
+      typedText = "Address: $limited",
+    )
   }
 
   fun saveProfile() {
@@ -219,6 +259,14 @@ class CustomerProfileViewModel(
           currentBuildingArea = state.currentBuildingArea,
         )
         .onSuccess {
+          logTracker?.logAction(
+            intent = "Saved Customer Profile",
+            screenName = "Customer Profile",
+            typedText = state.customerName.trim(),
+            userIdOverride = state.userId.trim().takeIf { it.isNotBlank() },
+            customerNameOverride = state.customerName.trim().takeIf { it.isNotBlank() },
+            mobileOverride = state.mobile.trim().takeIf { it.isNotBlank() },
+          )
           _uiState.update {
             it.copy(isSavingProfile = false, profileFeedback = "Profile saved & synced.")
           }
@@ -244,28 +292,47 @@ class CustomerProfileViewModel(
         addressFeedback = null,
       )
     }
+    logTracker?.logAction(
+      intent = "Selected Shift Area in Profile",
+      screenName = "Customer Profile",
+      typedText = area,
+    )
   }
 
   fun onNewBuildingChange(building: String) {
+    val limited = building.take(120)
     _uiState.update {
       it.copy(
-        newBuilding = building.take(120),
-        addressBadge = if (building.isNotBlank()) VerificationBadgeState.SCANNING else VerificationBadgeState.IDLE,
+        newBuilding = limited,
+        addressBadge = if (limited.isNotBlank()) VerificationBadgeState.SCANNING else VerificationBadgeState.IDLE,
         addressError = null,
         addressFeedback = null,
       )
     }
+    logTracker?.scheduleTypingLog(
+      fieldKey = "profile_new_building",
+      intent = "Typing Shift Address in Profile",
+      screenName = "Customer Profile",
+      typedText = "New Building: $limited",
+    )
   }
 
   fun onNewFlatNoChange(flat: String) {
+    val limited = flat.take(60)
     _uiState.update {
       it.copy(
-        newFlatNo = flat.take(60),
-        addressBadge = if (flat.isNotBlank()) VerificationBadgeState.SCANNING else VerificationBadgeState.IDLE,
+        newFlatNo = limited,
+        addressBadge = if (limited.isNotBlank()) VerificationBadgeState.SCANNING else VerificationBadgeState.IDLE,
         addressError = null,
         addressFeedback = null,
       )
     }
+    logTracker?.scheduleTypingLog(
+      fieldKey = "profile_new_flat",
+      intent = "Typing Shift Address in Profile",
+      screenName = "Customer Profile",
+      typedText = "New Flat: $limited",
+    )
   }
 
   fun submitAddressUpdate() {
@@ -292,6 +359,12 @@ class CustomerProfileViewModel(
           flatNo = state.newFlatNo,
         )
         .onSuccess {
+          logTracker?.updateLocation(area = state.newArea, building = state.newBuilding)
+          logTracker?.logAction(
+            intent = "Submitted Address Shift Request",
+            screenName = "Customer Profile",
+            typedText = "${state.newFlatNo.trim()}, ${state.newBuilding.trim()}, ${state.newArea}",
+          )
           _uiState.update {
             it.copy(
               isSubmittingAddress = false,
@@ -316,18 +389,27 @@ class CustomerProfileViewModel(
 
   // --- 2. Wi-Fi Password Change Request ---
   fun onWifiPasswordChange(value: String) {
+    val limited = value.take(63)
     val badge =
       when {
-        value.isEmpty() -> VerificationBadgeState.IDLE
-        value.length >= 8 -> VerificationBadgeState.SUCCESS
+        limited.isEmpty() -> VerificationBadgeState.IDLE
+        limited.length >= 8 -> VerificationBadgeState.SUCCESS
         else -> VerificationBadgeState.SCANNING
       }
     _uiState.update {
       it.copy(
-        newWifiPassword = value.take(63),
+        newWifiPassword = limited,
         wifiBadge = badge,
         wifiError = null,
         wifiFeedback = null,
+      )
+    }
+    if (limited.isNotEmpty()) {
+      logTracker?.scheduleTypingLog(
+        fieldKey = "profile_wifi_pw",
+        intent = "Typing New Wi-Fi Password in Profile",
+        screenName = "Customer Profile",
+        typedText = "${limited.length} characters entered",
       )
     }
   }
@@ -367,6 +449,10 @@ class CustomerProfileViewModel(
           newWifiPassword = state.newWifiPassword,
         )
         .onSuccess {
+          logTracker?.logAction(
+            intent = "Submitted Wi-Fi Password Change",
+            screenName = "Customer Profile",
+          )
           _uiState.update {
             it.copy(
               isSubmittingWifi = false,
@@ -390,14 +476,21 @@ class CustomerProfileViewModel(
 
   // --- 3. MAC Reset Request ---
   fun onMacRemarkChange(value: String) {
+    val limited = value.take(160)
     _uiState.update {
       it.copy(
-        macRemark = value.take(160),
-        macBadge = if (value.isNotBlank()) VerificationBadgeState.SCANNING else VerificationBadgeState.IDLE,
+        macRemark = limited,
+        macBadge = if (limited.isNotBlank()) VerificationBadgeState.SCANNING else VerificationBadgeState.IDLE,
         macError = null,
         macFeedback = null,
       )
     }
+    logTracker?.scheduleTypingLog(
+      fieldKey = "profile_mac_remark",
+      intent = "Typing MAC Reset Remark in Profile",
+      screenName = "Customer Profile",
+      typedText = limited,
+    )
   }
 
   fun submitMacReset() {
@@ -412,6 +505,11 @@ class CustomerProfileViewModel(
           remark = state.macRemark,
         )
         .onSuccess {
+          logTracker?.logAction(
+            intent = "Submitted MAC Reset Request",
+            screenName = "Customer Profile",
+            typedText = state.macRemark,
+          )
           _uiState.update {
             it.copy(
               isSubmittingMac = false,

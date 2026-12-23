@@ -9,6 +9,7 @@ import com.example.data.ActivityAndServiceRepository
 import com.example.data.BookingConfirmation
 import com.example.data.BookingDraft
 import com.example.data.BookingRepository
+import com.example.data.CustomerLogTracker
 import com.example.data.KalyanEastData
 import com.example.data.KycDocumentTypes
 import com.example.data.PartialLeadDraft
@@ -84,6 +85,7 @@ data class BookingUiState(
 class BookingViewModel(
   private val repository: BookingRepository,
   private val activityRepository: ActivityAndServiceRepository? = null,
+  private val logTracker: CustomerLogTracker? = null,
 ) : ViewModel() {
 
   private val _uiState = MutableStateFlow(BookingUiState())
@@ -114,6 +116,15 @@ class BookingViewModel(
 
   fun onFullNameChange(value: String) {
     _uiState.update { it.copy(fullName = value, fullNameError = null, submitError = null) }
+    logTracker?.updateIdentity(customerName = value)
+    logTracker?.scheduleTypingLog(
+      fieldKey = "booking_full_name",
+      intent = "Typing in New Connection ₹300",
+      screenName = "Book @ ₹300/-",
+      typedText = "Name: $value",
+      selectedPlan = "New Fiber Connection @ ₹300/-",
+      customerNameOverride = value,
+    )
   }
 
   fun onMobileFocusChange(focused: Boolean) {
@@ -177,6 +188,17 @@ class BookingViewModel(
         submitError = null,
       )
     }
+    if (digitsOnly.isNotEmpty()) {
+      logTracker?.updateIdentity(mobile = digitsOnly)
+    }
+    logTracker?.scheduleTypingLog(
+      fieldKey = "booking_mobile",
+      intent = "Typing in New Connection ₹300",
+      screenName = "Book @ ₹300/-",
+      typedText = "Mobile: $digitsOnly",
+      selectedPlan = "New Fiber Connection @ ₹300/-",
+      mobileOverride = digitsOnly,
+    )
   }
 
   fun onWhatsappChange(value: String) {
@@ -199,6 +221,13 @@ class BookingViewModel(
         submitError = null,
       )
     }
+    logTracker?.scheduleTypingLog(
+      fieldKey = "booking_whatsapp",
+      intent = "Typing in New Connection ₹300",
+      screenName = "Book @ ₹300/-",
+      typedText = "WhatsApp: $digitsOnly",
+      selectedPlan = "New Fiber Connection @ ₹300/-",
+    )
   }
 
   fun onSameAsMobileToggle(enabled: Boolean) {
@@ -230,14 +259,40 @@ class BookingViewModel(
         submitError = null,
       )
     }
+    logTracker?.scheduleTypingLog(
+      fieldKey = "booking_email",
+      intent = "Typing in New Connection ₹300",
+      screenName = "Book @ ₹300/-",
+      typedText = "Email: $value",
+      selectedPlan = "New Fiber Connection @ ₹300/-",
+    )
   }
 
   fun onAreaSelected(area: String) {
     _uiState.update { it.copy(area = area, areaError = null, submitError = null) }
+    val state = _uiState.value
+    logTracker?.updateLocation(
+      area = area,
+      building = state.buildingQuery,
+      googleMapsUrl = state.googleMapsUrl,
+    )
+    logTracker?.logAction(
+      intent = "Selected Area in New Connection ₹300",
+      screenName = "Book @ ₹300/-",
+      typedText = area,
+      selectedPlan = "New Fiber Connection @ ₹300/-",
+    )
   }
 
   fun onBuildingQueryChange(value: String) {
     _uiState.update { it.copy(buildingQuery = value, buildingError = null, submitError = null) }
+    logTracker?.scheduleTypingLog(
+      fieldKey = "booking_building",
+      intent = "Typing in New Connection ₹300",
+      screenName = "Book @ ₹300/-",
+      typedText = "Address/Building: $value",
+      selectedPlan = "New Fiber Connection @ ₹300/-",
+    )
   }
 
   fun onBuildingSelected(building: String) {
@@ -255,10 +310,29 @@ class BookingViewModel(
         submitError = null,
       )
     }
+    val state = _uiState.value
+    logTracker?.updateLocation(
+      area = state.area,
+      building = building,
+      googleMapsUrl = state.googleMapsUrl,
+    )
+    logTracker?.logAction(
+      intent = "Selected Building in New Connection ₹300",
+      screenName = "Book @ ₹300/-",
+      typedText = building,
+      selectedPlan = "New Fiber Connection @ ₹300/-",
+    )
   }
 
   fun onFlatNoChange(value: String) {
     _uiState.update { it.copy(flatNo = value, flatNoError = null, submitError = null) }
+    logTracker?.scheduleTypingLog(
+      fieldKey = "booking_flat_no",
+      intent = "Typing in New Connection ₹300",
+      screenName = "Book @ ₹300/-",
+      typedText = "Flat/Shop No: $value",
+      selectedPlan = "New Fiber Connection @ ₹300/-",
+    )
   }
 
   fun onDocumentTypeSelected(docType: String) {
@@ -380,6 +454,18 @@ class BookingViewModel(
               availableBuildings = updatedBuildings,
             )
           }
+          val latestState = _uiState.value
+          logTracker?.updateLocation(
+            area = detected.matchedArea ?: latestState.area,
+            building = detected.detectedBuilding ?: latestState.buildingQuery,
+            googleMapsUrl = detected.googleMapsUrl,
+          )
+          logTracker?.logAction(
+            intent = "GPS Detected in New Connection ₹300",
+            screenName = "Book @ ₹300/-",
+            typedText = detected.matchedArea ?: detected.addressSummary.orEmpty(),
+            selectedPlan = "New Fiber Connection @ ₹300/-",
+          )
         }
         .onFailure { error ->
           _uiState.update {
@@ -599,6 +685,14 @@ class BookingViewModel(
       val saveResult = repository.createBooking(draft)
       saveResult
         .onSuccess { savedBooking ->
+          logTracker?.logAction(
+            intent = "Submitted New Connection Booking ₹300",
+            screenName = "Book @ ₹300/-",
+            typedText = savedBooking.bookingId,
+            selectedPlan = "New Fiber Connection @ ₹300/-",
+            customerNameOverride = savedBooking.fullName,
+            mobileOverride = savedBooking.mobile,
+          )
           activityRepository?.let { activityRepo ->
             launch {
               activityRepo.logActivity(

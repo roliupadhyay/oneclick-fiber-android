@@ -52,6 +52,7 @@ import com.example.auth.SessionStorage
 import com.example.auth.VerifiedCustomerSession
 import com.example.data.ActivityAndServiceRepository
 import com.example.data.BookingRepository
+import com.example.data.CustomerLogTracker
 import com.example.data.OneClickLinks
 import com.example.data.PlansAndPaymentsRepository
 import com.example.data.SupportRepository
@@ -237,6 +238,10 @@ class MainActivity : ComponentActivity() {
 
         val firestoreDb = remember { FirebaseProvider.firestoreOrNull(context.applicationContext) }
         val firebaseStorage = remember { FirebaseProvider.storageOrNull(context.applicationContext) }
+        val customerLogTracker = remember { CustomerLogTracker.getInstance(appInstance) }
+        LaunchedEffect(Unit) {
+          customerLogTracker.logAppOpenedIfNeeded()
+        }
         val bookingRepository =
           remember(firestoreDb, firebaseStorage) {
             BookingRepository(db = firestoreDb, storage = firebaseStorage)
@@ -270,6 +275,7 @@ class MainActivity : ComponentActivity() {
                   BookingViewModel(
                     repository = bookingRepository,
                     activityRepository = activityRepository,
+                    logTracker = customerLogTracker,
                   )
                 }
               }
@@ -284,6 +290,7 @@ class MainActivity : ComponentActivity() {
                   FiberPlansViewModel(
                     repository = plansAndPaymentsRepository,
                     activityRepository = activityRepository,
+                    logTracker = customerLogTracker,
                   )
                 }
               }
@@ -298,6 +305,7 @@ class MainActivity : ComponentActivity() {
                   ReceiptViewModel(
                     repository = plansAndPaymentsRepository,
                     activityRepository = activityRepository,
+                    logTracker = customerLogTracker,
                   )
                 }
               }
@@ -308,7 +316,7 @@ class MainActivity : ComponentActivity() {
           viewModel(
             factory =
               viewModelFactory {
-                initializer { CustomerProfileViewModel(activityRepository) }
+                initializer { CustomerProfileViewModel(activityRepository, customerLogTracker) }
               }
           )
         val profileUiState by profileViewModel.uiState.collectAsStateWithLifecycle()
@@ -326,7 +334,7 @@ class MainActivity : ComponentActivity() {
           viewModel(
             factory =
               viewModelFactory {
-                initializer { SupportViewModel(supportRepository) }
+                initializer { SupportViewModel(supportRepository, customerLogTracker) }
               }
           )
         val supportUiState by supportViewModel.uiState.collectAsStateWithLifecycle()
@@ -335,7 +343,7 @@ class MainActivity : ComponentActivity() {
           viewModel(
             factory =
               viewModelFactory {
-                initializer { InstallationTrackerViewModel(bookingRepository) }
+                initializer { InstallationTrackerViewModel(bookingRepository, customerLogTracker) }
               }
           )
         val trackerUiState by trackerViewModel.uiState.collectAsStateWithLifecycle()
@@ -394,11 +402,34 @@ class MainActivity : ComponentActivity() {
           }
         }
 
+        LaunchedEffect(activeSession, dashboardUiState.summary) {
+          val session = activeSession
+          val summary = dashboardUiState.summary
+          if (session == null) {
+            customerLogTracker.clearAuthenticatedIdentity()
+          } else {
+            val resolvedUserId =
+              summary.userId.ifBlank { session.customerId.orEmpty() }.ifBlank { session.identifier }
+            val resolvedMobile =
+              summary.mobile.ifBlank {
+                if (session.channel != OtpChannel.EMAIL) session.identifier else ""
+              }
+            customerLogTracker.updateIdentity(
+              userId = resolvedUserId,
+              customerName = summary.customerName,
+              mobile = resolvedMobile,
+            )
+            if (summary.activePlanName.isNotBlank()) {
+              customerLogTracker.updateSelectedPlan(summary.activePlanName)
+            }
+          }
+        }
+
         val loginViewModel: CustomerLoginViewModel =
           viewModel(
             factory =
               viewModelFactory {
-                initializer { CustomerLoginViewModel() }
+                initializer { CustomerLoginViewModel(customerLogTracker) }
               }
           )
         val loginUiState by loginViewModel.uiState.collectAsStateWithLifecycle()
@@ -520,6 +551,42 @@ class MainActivity : ComponentActivity() {
           AppScreen.SUPPORT -> AppBottomTab.SUPPORT
           AppScreen.DASHBOARD, AppScreen.LOGIN, AppScreen.PROFILE -> AppBottomTab.ACCOUNT
           else -> AppBottomTab.HOME
+        }
+
+        LaunchedEffect(targetKey, plansUiState.selectedTab, plansUiState.isRenewalMode) {
+          when (targetKey) {
+            "HOME" -> customerLogTracker.logScreenView("Home", "Viewing Home")
+            "PLANS" -> {
+              when {
+                plansUiState.selectedTab == 1 ->
+                  customerLogTracker.logScreenView("IPTV & OTT", "Viewing IPTV & OTT")
+                plansUiState.isRenewalMode ->
+                  customerLogTracker.logScreenView("Renew Plan", "Viewing Renew Plan")
+                else ->
+                  customerLogTracker.logScreenView("Only Internet", "Viewing Only Internet Plans")
+              }
+            }
+            "BOOKING" ->
+              customerLogTracker.logScreenView(
+                screenName = "Book @ ₹300/-",
+                intent = "Viewing Book @ ₹300/-",
+                selectedPlan = "New Fiber Connection @ ₹300/-",
+              )
+            "VIEW_BILL" -> customerLogTracker.logScreenView("View Bill", "Viewing View Bill")
+            "WIFI_RADAR" -> customerLogTracker.logScreenView("Wi-Fi Radar", "Viewing Wi-Fi Radar")
+            "SUPPORT" -> customerLogTracker.logScreenView("Complaint", "Viewing Complaint")
+            "TRACKER" -> customerLogTracker.logScreenView("Track Connection", "Viewing Track Booking")
+            "LOGIN" -> customerLogTracker.logScreenView("Customer Login", "Viewing Customer Login")
+            "DASHBOARD" -> customerLogTracker.logScreenView("Dashboard", "Viewing Customer Dashboard")
+            "PROFILE" -> customerLogTracker.logScreenView("Customer Profile", "Viewing Customer Profile")
+            "HELP_REFER" -> customerLogTracker.logScreenView("Refer & Help", "Viewing Refer & Help")
+            "CONFIRM" ->
+              customerLogTracker.logScreenView(
+                screenName = "Booking Confirmation",
+                intent = "Viewing Booking Confirmation",
+                selectedPlan = "New Fiber Connection @ ₹300/-",
+              )
+          }
         }
 
         androidx.compose.material3.Scaffold(
@@ -674,6 +741,9 @@ class MainActivity : ComponentActivity() {
                       onPrintClick = { activity, bill ->
                         receiptViewModel.downloadAndPrintBill(activity, bill)
                       },
+                      onDownloadPdfClick = { ctx, bill ->
+                        receiptViewModel.downloadPdfToDownloadsFolder(ctx, bill)
+                      },
                       onShareClick = { ctx, bill -> receiptViewModel.shareBillPdf(ctx, bill) },
                       onOpenPdfClick = { ctx, bill -> receiptViewModel.openBillPdf(ctx, bill) },
                     )
@@ -687,9 +757,13 @@ class MainActivity : ComponentActivity() {
                     onTabSelected = plansViewModel::selectTab,
                     onDurationSelected = plansViewModel::selectDuration,
                     onIptvCategorySelected = plansViewModel::selectIptvCategory,
-                    onSubscriberIdentifierChange = plansViewModel::onSubscriberIdentifierChange,
-                    onPayPlanClick = { plan, duration -> plansViewModel.startPayUCheckout(context, plan, duration) },
-                    onPayIptvClick = { plan -> plansViewModel.startIptvPayUCheckout(context, plan) },
+                    onLockFiberPlan = plansViewModel::lockFiberPlanForRenewal,
+                    onLockIptvPlan = plansViewModel::lockIptvPlanForRenewal,
+                    onUnlockPlan = plansViewModel::unlockPlanSelection,
+                    onIdentifierInputChange = plansViewModel::onIdentifierInputChange,
+                    onVerifyDetails = plansViewModel::verifyCustomerDetails,
+                    onPayNowClick = { plansViewModel.payNowLockedPlan(context) },
+                    onOpenInvoicePdf = { ctx -> plansViewModel.openLastInvoicePdf(ctx) },
                     onBookConnectionWithPlan = { _, _ ->
                       bookingViewModel.resetForm()
                       setCurrentScreen(AppScreen.BOOKING)
@@ -826,7 +900,10 @@ class MainActivity : ComponentActivity() {
                     activeSession = activeSession,
                     availableUpdate = homeHubState.availableUpdate,
                     onUpdateBannerClick = homeHubViewModel::openUpdateDialog,
-                    onBellClick = homeHubViewModel::openNoticeSheet,
+                    onBellClick = {
+                      customerLogTracker.logAction(intent = "Opened Notices Sheet", screenName = "Home")
+                      homeHubViewModel.openNoticeSheet()
+                    },
                     onBookNowClick = {
                       bookingViewModel.resetForm()
                       setCurrentScreen(AppScreen.BOOKING)
@@ -839,6 +916,12 @@ class MainActivity : ComponentActivity() {
                     onOpenDashboardClick = { setCurrentScreen(AppScreen.DASHBOARD) },
                     onFiberPlansClick = { openPlans(isRenewal = false, from = AppScreen.HOME, initialTab = 0) },
                     onFlagshipOfferClick = {
+                      customerLogTracker.updateSelectedPlan("200 Mbps Unlimited Fiber @ ₹400/mo*")
+                      customerLogTracker.logAction(
+                        intent = "Tapped Flagship 200 Mbps Offer",
+                        screenName = "Home",
+                        selectedPlan = "200 Mbps Unlimited Fiber @ ₹400/mo*",
+                      )
                       openPlans(
                         isRenewal = false,
                         from = AppScreen.HOME,
@@ -861,6 +944,11 @@ class MainActivity : ComponentActivity() {
                     onShareReferralWhatsApp = { channel ->
                       val session = activeSession
                       val summary = dashboardUiState.summary
+                      customerLogTracker.logAction(
+                        intent = "Shared Neighbor Referral ($channel)",
+                        screenName = "Home",
+                        typedText = summary.referralCode,
+                      )
                       appScope.launch {
                         activityRepository.logActivity(
                           type = SupportRepository.TYPE_REFERRAL_SHARED,
@@ -889,6 +977,11 @@ class MainActivity : ComponentActivity() {
                         submittingComplaintCategory = category
                         val session = activeSession
                         val summary = dashboardUiState.summary
+                        customerLogTracker.logAction(
+                          intent = "1-Tap Instant Complaint ($category)",
+                          screenName = "Complaint",
+                          typedText = description,
+                        )
                         appScope.launch {
                           supportRepository
                             .createInstantComplaintTicket(
@@ -969,6 +1062,11 @@ class MainActivity : ComponentActivity() {
             notice = popupNotice,
             onGotItClick = { homeHubViewModel.dismissPopupNotice(popupNotice.id) },
             onRenewOrViewOfferClick = {
+              customerLogTracker.logAction(
+                intent = "Tapped Bilingual Notice CTA",
+                screenName = "Home",
+                typedText = popupNotice.displayTitleEn,
+              )
               homeHubViewModel.dismissPopupNotice(popupNotice.id)
               val isIptvNotice =
                 popupNotice.type.contains("iptv", ignoreCase = true) ||

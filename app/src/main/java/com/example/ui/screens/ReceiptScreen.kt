@@ -72,6 +72,7 @@ fun ReceiptScreen(
   uiState: ReceiptUiState,
   onBackClick: () -> Unit,
   onPrintClick: (Activity, PaymentRecord) -> Unit,
+  onDownloadPdfClick: (Context, PaymentRecord) -> Unit,
   onShareClick: (Context, PaymentRecord) -> Unit,
   onOpenPdfClick: (Context, PaymentRecord) -> Unit,
   modifier: Modifier = Modifier,
@@ -301,9 +302,8 @@ fun ReceiptScreen(
                 dateFormatter = dateFormatter,
                 isGenerating = uiState.generatingBillId == currentBill.id,
                 anyGenerating = uiState.generatingBillId != null,
-                onDownloadPrintClick = {
-                  context.findActivity()?.let { activity -> onPrintClick(activity, currentBill) }
-                },
+                onDownloadPdfClick = { onDownloadPdfClick(context, currentBill) },
+                onPrintClick = { context.findActivity()?.let { activity -> onPrintClick(activity, currentBill) } },
                 onShareClick = { onShareClick(context, currentBill) },
                 onOpenPdfClick = { onOpenPdfClick(context, currentBill) },
               )
@@ -340,9 +340,8 @@ fun ReceiptScreen(
                     dateFormatter = dateFormatter,
                     isGenerating = uiState.generatingBillId == pastBill.id,
                     anyGenerating = uiState.generatingBillId != null,
-                    onDownloadPrintClick = {
-                      context.findActivity()?.let { activity -> onPrintClick(activity, pastBill) }
-                    },
+                    onDownloadPdfClick = { onDownloadPdfClick(context, pastBill) },
+                    onPrintClick = { context.findActivity()?.let { activity -> onPrintClick(activity, pastBill) } },
                     onShareClick = { onShareClick(context, pastBill) },
                     onOpenPdfClick = { onOpenPdfClick(context, pastBill) },
                   )
@@ -365,7 +364,8 @@ private fun BillCard(
   dateFormatter: SimpleDateFormat,
   isGenerating: Boolean,
   anyGenerating: Boolean,
-  onDownloadPrintClick: () -> Unit,
+  onDownloadPdfClick: () -> Unit,
+  onPrintClick: () -> Unit,
   onShareClick: () -> Unit,
   onOpenPdfClick: () -> Unit,
 ) {
@@ -484,73 +484,95 @@ private fun BillCard(
         )
       }
 
+      // Side-by-side ⬇️ Download PDF and 🖨️ Print Invoice buttons
       Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
       ) {
         Button(
-          onClick = onDownloadPrintClick,
+          onClick = onDownloadPdfClick,
           enabled = !anyGenerating,
           shape = MaterialTheme.shapes.medium,
           colors =
             ButtonDefaults.buttonColors(
-              containerColor = if (isLatest) colorScheme.secondary else colorScheme.primary,
-              contentColor = if (isLatest) colorScheme.onSecondary else colorScheme.onPrimary,
+              containerColor = colorScheme.primary,
+              contentColor = colorScheme.onPrimary,
             ),
           modifier =
             Modifier.weight(1f)
-              .height(50.dp)
-              .testTag(if (isLatest) "download_print_current_bill" else "download_print_past_bill"),
+              .height(48.dp)
+              .testTag("download_pdf_button"),
         ) {
           if (isGenerating) {
             CircularProgressIndicator(
-              modifier = Modifier.size(18.dp),
+              modifier = Modifier.size(16.dp),
               strokeWidth = 2.dp,
-              color = if (isLatest) colorScheme.onSecondary else colorScheme.onPrimary,
+              color = colorScheme.onPrimary,
             )
-            Spacer(modifier = Modifier.size(8.dp))
-          } else {
-            Icon(
-              imageVector = Icons.Rounded.PictureAsPdf,
-              contentDescription = null,
-              modifier = Modifier.size(18.dp),
-            )
-            Spacer(modifier = Modifier.size(8.dp))
+            Spacer(modifier = Modifier.size(6.dp))
           }
           Text(
-            text = stringResource(id = R.string.bills_download_print_button),
-            style = MaterialTheme.typography.labelLarge,
+            text = "⬇️ Download PDF",
+            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
           )
         }
 
+        Button(
+          onClick = onPrintClick,
+          enabled = !anyGenerating,
+          shape = MaterialTheme.shapes.medium,
+          colors =
+            ButtonDefaults.buttonColors(
+              containerColor = if (isLatest) colorScheme.secondary else colorScheme.primaryContainer,
+              contentColor = if (isLatest) colorScheme.onSecondary else colorScheme.onPrimaryContainer,
+            ),
+          modifier =
+            Modifier.weight(1f)
+              .height(48.dp)
+              .testTag("print_invoice_button"),
+        ) {
+          Text(
+            text = "🖨️ Print Invoice",
+            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+          )
+        }
+      }
+
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.End,
+      ) {
         OutlinedIconButton(
           onClick = onShareClick,
           enabled = !anyGenerating,
           border = BorderStroke(1.dp, colorScheme.outline),
-          modifier = Modifier.size(48.dp).testTag("share_bill_pdf_button"),
+          modifier = Modifier.size(40.dp).testTag("share_bill_pdf_button"),
         ) {
           Icon(
             imageVector = Icons.Rounded.Share,
             contentDescription = stringResource(id = R.string.bills_share_pdf_description),
             tint = colorScheme.onSurface,
-            modifier = Modifier.size(20.dp),
+            modifier = Modifier.size(18.dp),
           )
         }
-
+        Spacer(modifier = Modifier.size(8.dp))
         OutlinedIconButton(
           onClick = onOpenPdfClick,
           enabled = !anyGenerating,
           border = BorderStroke(1.dp, colorScheme.outline),
-          modifier = Modifier.size(48.dp).testTag("open_bill_pdf_button"),
+          modifier = Modifier.size(40.dp).testTag("open_bill_pdf_button"),
         ) {
           Icon(
             imageVector = Icons.Rounded.OpenInNew,
             contentDescription = stringResource(id = R.string.bills_open_pdf_description),
             tint = colorScheme.onSurface,
-            modifier = Modifier.size(20.dp),
+            modifier = Modifier.size(18.dp),
           )
         }
       }

@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.auth.VerifiedCustomerSession
 import com.example.data.BookingRepository
+import com.example.data.CustomerLogTracker
 import android.util.Log
 import com.example.data.TrackedBookingStatus
 import kotlinx.coroutines.CoroutineExceptionHandler
@@ -25,6 +26,7 @@ data class InstallationTrackerUiState(
 
 class InstallationTrackerViewModel(
   private val repository: BookingRepository,
+  private val logTracker: CustomerLogTracker? = null,
 ) : ViewModel() {
 
   private val _uiState = MutableStateFlow(InstallationTrackerUiState())
@@ -42,7 +44,14 @@ class InstallationTrackerViewModel(
   }
 
   fun onSearchQueryChange(value: String) {
-    _uiState.update { it.copy(searchQuery = value.take(64), errorMessage = null) }
+    val limited = value.take(64)
+    _uiState.update { it.copy(searchQuery = limited, errorMessage = null) }
+    logTracker?.scheduleTypingLog(
+      fieldKey = "tracker_query",
+      intent = "Typing in Track Booking",
+      screenName = "Track Connection",
+      typedText = limited,
+    )
   }
 
   fun trackForSessionOrPrefill(session: VerifiedCustomerSession?, prefillQuery: String? = null) {
@@ -69,6 +78,11 @@ class InstallationTrackerViewModel(
       }
       return
     }
+    logTracker?.logAction(
+      intent = "Searched Booking Track ID",
+      screenName = "Track Connection",
+      typedText = q,
+    )
     startTracking(query = q.ifBlank { null }, session = session)
   }
 

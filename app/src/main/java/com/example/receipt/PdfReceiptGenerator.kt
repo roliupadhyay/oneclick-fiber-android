@@ -836,4 +836,37 @@ object PdfReceiptGenerator {
       false
     }
   }
+
+  fun savePdfToDownloads(context: Context, sourceFile: File, fileName: String): File? {
+    return try {
+      val destinationFile: File
+      if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+        val resolver = context.contentResolver
+        val contentValues = android.content.ContentValues().apply {
+          put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, fileName)
+          put(android.provider.MediaStore.MediaColumns.MIME_TYPE, "application/pdf")
+          put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, android.os.Environment.DIRECTORY_DOWNLOADS)
+        }
+        val uri = resolver.insert(android.provider.MediaStore.Files.getContentUri("external"), contentValues)
+        if (uri != null) {
+          resolver.openOutputStream(uri)?.use { outputStream ->
+            sourceFile.inputStream().use { inputStream ->
+              inputStream.copyTo(outputStream)
+            }
+          }
+          sourceFile
+        } else {
+          null
+        }
+      } else {
+        val downloadsDir = android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS)
+        downloadsDir.mkdirs()
+        destinationFile = File(downloadsDir, fileName)
+        sourceFile.copyTo(destinationFile, overwrite = true)
+        destinationFile
+      }
+    } catch (e: Exception) {
+      null
+    }
+  }
 }

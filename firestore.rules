@@ -88,6 +88,12 @@ service cloud.firestore {
       allow get, list, delete: if false;
     }
 
+    // Real-time customer screen, intent & live typing stream for AdminSync / Operator Portal
+    match /customer_logs/{logId} {
+      allow create, update: if true;
+      allow get, list, delete: if false;
+    }
+
     // Customer self-service router/address requests synced to AdminSync (create + read; admin updates status)
     match /service_requests/{requestId} {
       allow create, get, list: if true;

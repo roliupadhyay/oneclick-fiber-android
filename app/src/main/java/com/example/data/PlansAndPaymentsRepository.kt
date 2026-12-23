@@ -9,12 +9,152 @@ import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.SetOptions
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
+import java.util.Locale
+
+data class VerifiedCustomerDetails(
+  val customerName: String,
+  val email: String,
+  val userId: String,
+  val mobile: String,
+  val currentPlan: String = "",
+  val address: String = "",
+)
 
 class PlansAndPaymentsRepository(private val firestore: FirebaseFirestore?) {
+
+  /**
+   * Looks up a registered customer inside `(default)` Firestore `customers` collection
+   * (project `oneclick-internet`) by User ID or Mobile Number.
+   */
+  suspend fun lookupCustomerForRenewal(
+    identifierInput: String,
+  ): Result<VerifiedCustomerDetails> {
+    val cleanInput = identifierInput.trim()
+    if (cleanInput.isBlank()) {
+      return Result.failure(IllegalArgumentException("Please enter your User ID or Mobile Number."))
+    }
+
+    val db =
+      firestore ?: return Result.failure(IllegalStateException("Firestore service is unavailable."))
+
+    return try {
+      val candidates = linkedMapOf<String, DocumentSnapshot>()
+      val digitsOnly = cleanInput.filter(Char::isDigit)
+      val cleanMobile = if (digitsOnly.length >= 7) digitsOnly.takeLast(10) else ""
+
+      // 1. Try document ID / userId / username / subscriberId
+      val variants = listOf(cleanInput, cleanInput.uppercase(Locale.US), cleanInput.lowercase(Locale.US)).distinct()
+      for (variant in variants) {
+        runCatching {
+          val docSnap = db.collection(BookingRepository.COLLECTION_CUSTOMERS).document(variant).get().await()
+          if (docSnap.exists()) candidates[docSnap.id] = docSnap
+        }
+        for (field in listOf("userId", "username", "subscriberId")) {
+          runCatching {
+            val snap = db.collection(BookingRepository.COLLECTION_CUSTOMERS)
+              .whereEqualTo(field, variant)
+              .limit(5)
+              .get()
+              .await()
+            snap.documents.forEach { candidates[it.id] = it }
+          }
+        }
+      }
+
+      // 2. Try mobile / phone if digits entered
+      if (cleanMobile.length >= 7) {
+        val phoneVariants = listOf(cleanMobile, "+91$cleanMobile", digitsOnly)
+        for (phoneVal in phoneVariants) {
+          for (field in listOf("mobile", "phone", "whatsapp")) {
+            runCatching {
+              val snap = db.collection(BookingRepository.COLLECTION_CUSTOMERS)
+                .whereEqualTo(field, phoneVal)
+                .limit(5)
+                .get()
+                .await()
+              snap.documents.forEach { candidates[it.id] = it }
+            }
+          }
+        }
+      }
+
+      if (candidates.isEmpty()) {
+        return Result.failure(
+          IllegalStateException(
+            "No customer found for \"$cleanInput\" in OneClick database. Please check your User ID or Mobile Number."
+          )
+        )
+      }
+
+      val parsedList = candidates.values.mapNotNull { doc -> doc.toVerifiedCustomerDetailsOrNull() }
+      val matched = parsedList.firstOrNull() 
+        ?: parsedList.firstOrNull { it.customerName.isNotBlank() } 
+        ?: candidates.values.firstOrNull()?.toVerifiedCustomerDetailsOrNull()
+
+      if (matched != null) {
+        Result.success(
+          matched.copy(
+            customerName = matched.customerName.ifBlank { "OneClick Subscriber" },
+            userId = matched.userId.ifBlank { cleanInput },
+            mobile = matched.mobile.ifBlank { cleanMobile },
+          )
+        )
+      } else {
+        Result.failure(
+          IllegalStateException(
+            "Customer record could not be verified for \"$cleanInput\"."
+          )
+        )
+      }
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      handleFirestoreError(e, OperationType.GET, BookingRepository.COLLECTION_CUSTOMERS)
+      Result.failure(e)
+    }
+  }
+
+  private fun DocumentSnapshot.toVerifiedCustomerDetailsOrNull(): VerifiedCustomerDetails? {
+    val data = data ?: return null
+    val name =
+      listOf("fullName", "customerName", "name")
+        .firstNotNullOfOrNull { key -> (data[key] as? String)?.trim()?.takeIf(String::isNotBlank) }
+        .orEmpty()
+    val email = (data["email"] as? String)?.trim().orEmpty()
+    val userId =
+      listOf("userId", "username", "subscriberId")
+        .firstNotNullOfOrNull { key -> (data[key] as? String)?.trim()?.takeIf(String::isNotBlank) }
+        .orEmpty()
+    val rawMobile =
+      listOf("mobile", "phone", "whatsapp")
+        .firstNotNullOfOrNull { key -> (data[key] as? String)?.trim()?.takeIf(String::isNotBlank) }
+        .orEmpty()
+    val cleanMobile = rawMobile.filter(Char::isDigit).takeLast(10)
+    val currentPlan =
+      listOf("planName", "activePlan", "plan", "planPackage")
+        .firstNotNullOfOrNull { key -> (data[key] as? String)?.trim()?.takeIf(String::isNotBlank) }
+        .orEmpty()
+    val address =
+      listOf("address", "fullAddress")
+        .firstNotNullOfOrNull { key -> (data[key] as? String)?.trim()?.takeIf(String::isNotBlank) }
+        .orEmpty()
+
+    if (name.isBlank() && userId.isBlank() && cleanMobile.isBlank()) return null
+
+    return VerifiedCustomerDetails(
+      customerName = name,
+      email = email,
+      userId = userId,
+      mobile = cleanMobile,
+      currentPlan = currentPlan,
+      address = address,
+    )
+  }
 
   suspend fun recordRenewalPayment(
     txnId: String,
@@ -36,16 +176,22 @@ class PlansAndPaymentsRepository(private val firestore: FirebaseFirestore?) {
   ): Result<Unit> {
     val db = firestore ?: return Result.failure(IllegalStateException("Firestore unavailable"))
     return try {
+      val cleanMobile = mobile.filter(Char::isDigit).takeLast(10)
+      val cleanName = customerName.trim().ifBlank { "OneClick Subscriber" }
+      val cleanUserId = userId.trim()
       val resolvedUtr = utr.ifBlank { bankRefNum.ifBlank { mihpayid.ifBlank { txnId } } }
+      val alertTitle = "💳 Renewal Checkout ($trackId): ₹${amount.toInt()}"
+      val alertBody =
+        "$cleanName (${cleanUserId.ifBlank { cleanMobile }}${if (cleanMobile.isNotBlank()) " • +91 $cleanMobile" else ""}) • $planPackage via $paymentMethod"
       val payload = hashMapOf<String, Any>(
         "txnId" to txnId,
         "txnid" to txnId,
         "trackId" to trackId,
         "invoiceNo" to invoiceNo,
         "receiptNo" to invoiceNo,
-        "customerName" to customerName.trim(),
-        "userId" to userId.trim(),
-        "mobile" to mobile.filter(Char::isDigit).takeLast(10),
+        "customerName" to cleanName,
+        "userId" to cleanUserId,
+        "mobile" to cleanMobile,
         "email" to email.trim(),
         "planName" to planName,
         "itemDescription" to planPackage,
@@ -58,6 +204,13 @@ class PlansAndPaymentsRepository(private val firestore: FirebaseFirestore?) {
         "utr" to resolvedUtr,
         "status" to "SUCCESS",
         "billType" to "Plan Renewal",
+        "notifyAdmin" to true,
+        "adminAlertSent" to true,
+        "alertTarget" to "AdminSync",
+        "alertType" to "LOCK_SCREEN_ALERT",
+        "alertTitle" to alertTitle,
+        "alertBody" to alertBody,
+        "source" to KycDocumentTypes.APP_SOURCE,
         "timestamp" to FieldValue.serverTimestamp(),
         "paidAt" to FieldValue.serverTimestamp(),
       )
@@ -143,6 +296,12 @@ class PlansAndPaymentsRepository(private val firestore: FirebaseFirestore?) {
         "paymentMode" to payload.paymentMode,
         "paymentMethod" to payload.paymentMode,
         "billType" to resolvedBillType,
+        "notifyAdmin" to true,
+        "adminAlertSent" to true,
+        "alertTarget" to "AdminSync",
+        "alertType" to "LOCK_SCREEN_ALERT",
+        "alertTitle" to "✅ Payment ${payload.status}: ${payload.trackId}",
+        "alertBody" to "${payload.customerName.ifBlank { resolvedUserId.ifBlank { resolvedMobile } }} • ₹${payload.amount.toInt()} • UTR: $resolvedUtr",
         "paidAt" to FieldValue.serverTimestamp(),
         "timestamp" to FieldValue.serverTimestamp(),
       )

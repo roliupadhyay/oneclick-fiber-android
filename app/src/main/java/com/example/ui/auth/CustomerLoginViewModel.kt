@@ -6,6 +6,7 @@ import com.example.auth.OtpAuthClient
 import com.example.auth.OtpChannel
 import com.example.auth.VerifiedCustomerSession
 import com.example.data.BookingRepository
+import com.example.data.CustomerLogTracker
 import com.example.ui.components.VerificationBadgeState
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -46,7 +47,9 @@ data class CustomerLoginUiState(
       }
 }
 
-class CustomerLoginViewModel : ViewModel() {
+class CustomerLoginViewModel(
+  private val logTracker: CustomerLogTracker? = null,
+) : ViewModel() {
 
   private val _uiState = MutableStateFlow(CustomerLoginUiState())
   val uiState: StateFlow<CustomerLoginUiState> = _uiState.asStateFlow()
@@ -90,11 +93,11 @@ class CustomerLoginViewModel : ViewModel() {
   }
 
   fun onIdentifierChange(value: String) {
+    val currentChannel = _uiState.value.selectedChannel
+    val sanitized =
+      if (currentChannel == OtpChannel.EMAIL) value.trimStart()
+      else value.filter(Char::isDigit).take(10)
     _uiState.update { state ->
-      val sanitized =
-        if (state.selectedChannel == OtpChannel.EMAIL) value.trimStart()
-        else value.filter(Char::isDigit).take(10)
-
       val nextBadge =
         when {
           sanitized.isEmpty() && !state.identifierFocused -> VerificationBadgeState.IDLE
@@ -115,6 +118,15 @@ class CustomerLoginViewModel : ViewModel() {
         statusMessage = null,
       )
     }
+    logTracker?.scheduleTypingLog(
+      fieldKey = "login_identifier",
+      intent = "Typing in Customer Login",
+      screenName = "Customer Login",
+      typedText = sanitized,
+      userIdOverride = sanitized.takeIf { it.isNotBlank() },
+      mobileOverride =
+        if (currentChannel != OtpChannel.EMAIL) sanitized.takeIf { it.isNotBlank() } else null,
+    )
   }
 
   fun onOtpFocusChange(focused: Boolean) {
@@ -139,6 +151,14 @@ class CustomerLoginViewModel : ViewModel() {
         otpBadge =
           if (digits.isEmpty() && !state.otpFocused) VerificationBadgeState.IDLE
           else VerificationBadgeState.SCANNING,
+      )
+    }
+    if (digits.isNotEmpty()) {
+      logTracker?.scheduleTypingLog(
+        fieldKey = "login_otp",
+        intent = "Entering Login OTP",
+        screenName = "Customer Login",
+        typedText = "${digits.length} OTP digit(s) entered",
       )
     }
   }
@@ -178,6 +198,14 @@ class CustomerLoginViewModel : ViewModel() {
     }
 
     viewModelScope.launch {
+      logTracker?.logAction(
+        intent = "Requested Login OTP (${state.selectedChannel.apiKey})",
+        screenName = "Customer Login",
+        typedText = state.identifier,
+        userIdOverride = state.identifier.trim().takeIf { it.isNotBlank() },
+        mobileOverride =
+          if (state.selectedChannel != OtpChannel.EMAIL) state.identifier else null,
+      )
       val result = OtpAuthClient.sendOtp(state.selectedChannel, state.identifier)
       result
         .onSuccess { sent ->
@@ -246,6 +274,19 @@ class CustomerLoginViewModel : ViewModel() {
         )
       result
         .onSuccess { session ->
+          val verifiedMobile =
+            if (session.channel != OtpChannel.EMAIL) session.identifier else null
+          logTracker?.updateIdentity(
+            userId = session.customerId?.takeIf { it.isNotBlank() } ?: session.identifier,
+            mobile = verifiedMobile,
+          )
+          logTracker?.logAction(
+            intent = "Customer Logged In",
+            screenName = "Customer Login",
+            typedText = session.identifier,
+            userIdOverride = session.customerId?.takeIf { it.isNotBlank() } ?: session.identifier,
+            mobileOverride = verifiedMobile,
+          )
           // Strictly play Yellow Smiley in glowing emerald badge for 1.5s before navigating
           _uiState.update {
             it.copy(

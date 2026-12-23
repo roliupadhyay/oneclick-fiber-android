@@ -23,6 +23,18 @@ class OneClickApplication : Application() {
       FirebaseProvider.ensureInitialized(this) ?: FirebaseApp.initializeApp(this)
       FirebaseFirestore.getInstance()
       FirebaseProvider.subscribeToCustomerTopicSafely(this)
+      val savedSession = runCatching { com.example.auth.SessionStorage.load(this) }.getOrNull()
+      val tracker = com.example.data.CustomerLogTracker.getInstance(this)
+      if (savedSession != null) {
+        val mobile =
+          if (savedSession.channel != com.example.auth.OtpChannel.EMAIL) savedSession.identifier
+          else ""
+        tracker.updateIdentity(
+          userId = savedSession.customerId?.takeIf { it.isNotBlank() } ?: savedSession.identifier,
+          mobile = mobile,
+        )
+      }
+      tracker.logAppOpenedIfNeeded()
     } catch (e: Throwable) {
       Log.e(TAG, "Firebase init error (handled safely): ${e.message}", e)
     }

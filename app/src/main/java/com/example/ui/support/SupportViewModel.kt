@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.auth.OtpChannel
 import com.example.auth.VerifiedCustomerSession
 import com.example.data.BookingRepository
+import com.example.data.CustomerLogTracker
 import com.example.data.SupportCategories
 import com.example.data.SupportRepository
 import com.example.data.SupportTicket
@@ -33,6 +34,7 @@ data class SupportUiState(
 
 class SupportViewModel(
   private val repository: SupportRepository,
+  private val logTracker: CustomerLogTracker? = null,
 ) : ViewModel() {
 
   private val _uiState = MutableStateFlow(SupportUiState())
@@ -99,19 +101,41 @@ class SupportViewModel(
         submitFeedback = null,
       )
     }
+    logTracker?.logAction(
+      intent = "Selected Complaint Category",
+      screenName = "Complaint",
+      typedText = category,
+    )
   }
 
   fun onNameChange(value: String) {
-    _uiState.update { it.copy(customerName = value.take(80), submitError = null, submitFeedback = null) }
+    val limited = value.take(80)
+    _uiState.update { it.copy(customerName = limited, submitError = null, submitFeedback = null) }
+    logTracker?.updateIdentity(customerName = limited)
+    logTracker?.scheduleTypingLog(
+      fieldKey = "support_name",
+      intent = "Typing in Complaint",
+      screenName = "Complaint",
+      typedText = "Name: $limited",
+      customerNameOverride = limited,
+    )
   }
 
   fun onMobileChange(value: String) {
     val digits = value.filter(Char::isDigit).take(10)
     _uiState.update { it.copy(contactMobile = digits, submitError = null, submitFeedback = null) }
+    logTracker?.scheduleTypingLog(
+      fieldKey = "support_mobile",
+      intent = "Typing in Complaint",
+      screenName = "Complaint",
+      typedText = "Callback Mobile: $digits",
+      mobileOverride = digits,
+    )
   }
 
   fun onDescriptionChange(value: String) {
-    val trimmed = value.trim()
+    val limited = value.take(300)
+    val trimmed = limited.trim()
     val badge =
       when {
         trimmed.isEmpty() -> VerificationBadgeState.IDLE
@@ -120,12 +144,18 @@ class SupportViewModel(
       }
     _uiState.update {
       it.copy(
-        description = value.take(300),
+        description = limited,
         ticketBadge = badge,
         submitError = null,
         submitFeedback = null,
       )
     }
+    logTracker?.scheduleTypingLog(
+      fieldKey = "support_description",
+      intent = "Typing in Complaint",
+      screenName = "Complaint",
+      typedText = limited,
+    )
   }
 
   fun submitTicket() {
@@ -172,6 +202,11 @@ class SupportViewModel(
           description = state.description,
         )
         .onSuccess { created ->
+          logTracker?.logAction(
+            intent = "Submitted Complaint Ticket (${created.ticketNo})",
+            screenName = "Complaint",
+            typedText = "${state.selectedCategory}: ${state.description.trim()}",
+          )
           _uiState.update {
             it.copy(
               isSubmitting = false,

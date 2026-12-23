@@ -6,6 +6,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.auth.VerifiedCustomerSession
 import com.example.data.ActivityAndServiceRepository
+import com.example.data.CustomerLogTracker
 import com.example.data.PaymentRecord
 import com.example.data.PlansAndPaymentsRepository
 import android.util.Log
@@ -36,6 +37,7 @@ data class ReceiptUiState(
 class ReceiptViewModel(
   private val repository: PlansAndPaymentsRepository,
   private val activityRepository: ActivityAndServiceRepository? = null,
+  private val logTracker: CustomerLogTracker? = null,
 ) : ViewModel() {
 
   private val _uiState = MutableStateFlow(ReceiptUiState())
@@ -185,6 +187,34 @@ class ReceiptViewModel(
     }
   }
 
+  fun downloadPdfToDownloadsFolder(context: Context, payment: PaymentRecord) {
+    _uiState.update { it.copy(generatingBillId = payment.id, actionFeedback = null) }
+    viewModelScope.launch {
+      PdfReceiptGenerator.generateReceiptPdf(context, payment)
+        .onSuccess { file ->
+          logBillDownload(payment)
+          val safeId = payment.displayReceiptId.replace(Regex("[^a-zA-Z0-9_-]"), "_")
+          val fileName = "OneClick_Invoice_$safeId.pdf"
+          val saved = PdfReceiptGenerator.savePdfToDownloads(context, file, fileName)
+          if (saved != null) {
+            android.widget.Toast.makeText(context, "✅ Saved to Downloads: $fileName", android.widget.Toast.LENGTH_LONG).show()
+            PdfReceiptGenerator.viewPdf(context, file)
+          } else {
+            android.widget.Toast.makeText(context, "Failed to save to Downloads folder.", android.widget.Toast.LENGTH_SHORT).show()
+          }
+          _uiState.update { it.copy(generatingBillId = null) }
+        }
+        .onFailure { error ->
+          _uiState.update {
+            it.copy(
+              generatingBillId = null,
+              actionFeedback = error.message ?: "Failed to generate PDF bill.",
+            )
+          }
+        }
+    }
+  }
+
   fun recordVerifiedPaymentAndOpenPdf(context: Context, payment: PaymentRecord) {
     _uiState.update { state ->
       val deduped = state.bills.filterNot { it.id == payment.id || (payment.txnId.isNotBlank() && it.txnId == payment.txnId) }
@@ -203,6 +233,15 @@ class ReceiptViewModel(
   }
 
   private fun logBillDownload(payment: PaymentRecord) {
+    logTracker?.logAction(
+      intent = "Viewed / Downloaded Bill PDF",
+      screenName = "View Bill",
+      typedText = payment.displayReceiptId,
+      selectedPlan = payment.planName.ifBlank { null },
+      userIdOverride = payment.userId.ifBlank { null },
+      customerNameOverride = payment.customerName.ifBlank { null },
+      mobileOverride = payment.mobile.ifBlank { null },
+    )
     val repo = activityRepository ?: return
     viewModelScope.launch {
       repo.logActivity(
