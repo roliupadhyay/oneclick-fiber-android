@@ -75,17 +75,18 @@ private val HeroCyanGlow = Color(0xFF22D3EE)
 private val HeroInkDark = Color(0xFF082064)
 
 /**
- * MyJio-Style Animated "New Connection Book Now ₹300/-" Hero Card
+ * MyJio-Style Animated "200 Mbps Unlimited Fiber @ ₹400/month*" Hero Card
  * Features:
  * - Rich Royal Blue (#0A2885 -> #1D4ED8) gradient card
  * - Smooth diagonal light shimmer across the card
- * - Glowing gold ₹300/- offer pill (#FFB300)
+ * - Glowing gold "BEST VALUE OFFER • SAVE 50%" badge (#FFB300)
  * - Right-side floating router + concentric cyan Wi-Fi pulse rings (±6.dp vertical loop)
  * - Interactive spring-bounce CTA button (0.96f -> 1.0f on press + subtle pulse)
+ * NOTE: Intentionally omits total upfront amount and term length on the Home Screen.
  */
 @Composable
-fun AnimatedBookNowHeroCard(
-  onBookNowClick: () -> Unit,
+fun AnimatedFlagshipOfferHeroCard(
+  onOfferClick: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
   val infiniteTransition = rememberInfiniteTransition(label = "myjio_hero_motion")
@@ -116,7 +117,7 @@ fun AnimatedBookNowHeroCard(
       label = "wifi_pulse",
     )
 
-  // Diagonal shimmer progress (-0.4f -> 1.4f)
+  // Diagonal shimmer progress (-0.45f -> 1.45f)
   val shimmerShift by
     infiniteTransition.animateFloat(
       initialValue = -0.45f,
@@ -209,18 +210,41 @@ fun AnimatedBookNowHeroCard(
                   HeroCyanGlow.copy(alpha = 0.24f),
                   Color.Transparent,
                 ),
-              center = Offset(size.width * 0.86f, size.height * 0.46f),
+              center = Offset(size.width * 0.86f, size.height * 0.48f),
               radius = size.height * 0.95f,
             ),
-          center = Offset(size.width * 0.86f, size.height * 0.46f),
+          center = Offset(size.width * 0.86f, size.height * 0.48f),
           radius = size.height * 0.95f,
         )
       }
 
       Column(
         modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
       ) {
+        // Full-width row for the glowing offer badge so it never wraps or clips on compact screens
+        Surface(
+          shape = RoundedCornerShape(50),
+          color = HeroGoldPill,
+          border = BorderStroke(1.5.dp, HeroGoldLight.copy(alpha = glowAlpha)),
+          shadowElevation = 4.dp,
+          modifier = Modifier.testTag("hero_glowing_offer_pill"),
+        ) {
+          Text(
+            text = "🔥 BEST VALUE OFFER • SAVE 50%",
+            style =
+              MaterialTheme.typography.labelSmall.copy(
+                fontWeight = FontWeight.ExtraBold,
+                letterSpacing = 0.35.sp,
+                fontSize = 10.5.sp,
+              ),
+            color = HeroInkDark,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp),
+          )
+        }
+
         Row(
           modifier = Modifier.fillMaxWidth(),
           verticalAlignment = Alignment.CenterVertically,
@@ -228,62 +252,49 @@ fun AnimatedBookNowHeroCard(
         ) {
           // Left copy column
           Column(
-            modifier = Modifier.weight(1f).padding(end = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.weight(1f).padding(end = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
           ) {
-            // Glowing Gold ₹300/- Offer Pill
-            Surface(
-              shape = RoundedCornerShape(50),
-              color = HeroGoldPill,
-              border = BorderStroke(1.5.dp, HeroGoldLight.copy(alpha = glowAlpha)),
-              shadowElevation = 4.dp,
-              modifier = Modifier.testTag("hero_glowing_300_pill"),
-            ) {
-              Row(
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-              ) {
-                Icon(
-                  imageVector = Icons.Rounded.Bolt,
-                  contentDescription = null,
-                  tint = HeroInkDark,
-                  modifier = Modifier.size(13.dp),
-                )
-                Text(
-                  text = "OFFER • ₹300/-",
-                  style =
-                    MaterialTheme.typography.labelSmall.copy(
-                      fontWeight = FontWeight.ExtraBold,
-                      letterSpacing = 0.4.sp,
-                    ),
-                  color = HeroInkDark,
-                  maxLines = 1,
-                )
-              }
-            }
-
             Text(
-              text = "New Connection\nBook Now ₹300/-",
+              text = "200 Mbps Unlimited Fiber",
               style =
                 MaterialTheme.typography.titleLarge.copy(
                   fontWeight = FontWeight.ExtraBold,
-                  fontSize = 21.sp,
-                  lineHeight = 25.sp,
+                  fontSize = 20.sp,
+                  lineHeight = 24.sp,
                 ),
               color = Color.White,
               softWrap = true,
+              modifier = Modifier.testTag("hero_offer_headline"),
             )
 
             Text(
-              text = "True FTTH Fiber • Kalyan East • PIN 421306",
+              text = "@ ₹400/month*",
+              style =
+                MaterialTheme.typography.headlineSmall.copy(
+                  fontWeight = FontWeight.ExtraBold,
+                  fontSize = 23.sp,
+                  lineHeight = 27.sp,
+                  letterSpacing = (-0.3).sp,
+                ),
+              color = Color(0xFFFFD54F),
+              softWrap = true,
+              modifier = Modifier.testTag("hero_offer_price"),
+            )
+
+            Spacer(modifier = Modifier.height(2.dp))
+
+            Text(
+              text = "Unlimited High-Speed FTTH • Free Dual-Band Router • No Extra GST",
               style =
                 MaterialTheme.typography.bodySmall.copy(
                   fontWeight = FontWeight.Medium,
-                  lineHeight = 16.sp,
+                  fontSize = 12.sp,
+                  lineHeight = 16.5.sp,
                 ),
-              color = Color.White.copy(alpha = 0.88f),
+              color = Color.White.copy(alpha = 0.90f),
               softWrap = true,
+              modifier = Modifier.testTag("hero_offer_subtitle"),
             )
           }
 
@@ -291,7 +302,7 @@ fun AnimatedBookNowHeroCard(
           FloatingRouterGraphic(
             pulseProgress = pulseProgress,
             modifier =
-              Modifier.size(width = 104.dp, height = 108.dp)
+              Modifier.size(width = 96.dp, height = 104.dp)
                 .offset(y = floatOffsetDp.dp),
           )
         }
@@ -319,9 +330,9 @@ fun AnimatedBookNowHeroCard(
               .clickable(
                 interactionSource = ctaInteraction,
                 indication = androidx.compose.material3.ripple(color = HeroRoyalBlueStart),
-                onClick = onBookNowClick,
+                onClick = onOfferClick,
               )
-              .testTag("hero_book_now_cta"),
+              .testTag("hero_flagship_offer_cta"),
         ) {
           Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 13.dp),
@@ -329,11 +340,11 @@ fun AnimatedBookNowHeroCard(
             horizontalArrangement = Arrangement.Center,
           ) {
             Text(
-              text = "Book Now @ ₹300/-",
+              text = "Get 200 Mbps @ ₹400/mo",
               style =
                 MaterialTheme.typography.labelLarge.copy(
                   fontWeight = FontWeight.ExtraBold,
-                  fontSize = 14.5.sp,
+                  fontSize = 14.sp,
                 ),
               color = HeroInkDark,
               maxLines = 1,
@@ -442,9 +453,10 @@ private fun FloatingRouterGraphic(
     // 4 Glowing LED status dots (Power, PON, Wi-Fi, 5G)
     val ledY = bodyTop + bodyH * 0.5f
     val ledColors = listOf(Color(0xFF10B981), Color(0xFF10B981), HeroCyanGlow, HeroGoldPill)
+    val spacing = (bodyW - 28.dp.toPx()) / (ledColors.size - 1).coerceAtLeast(1)
     ledColors.forEachIndexed { idx, ledColor ->
-      val ledX = bodyLeft + 16.dp.toPx() + idx * 14.dp.toPx()
-      drawCircle(color = ledColor, radius = 2.6.dp.toPx(), center = Offset(ledX, ledY))
+      val ledX = bodyLeft + 14.dp.toPx() + idx * spacing
+      drawCircle(color = ledColor, radius = 2.4.dp.toPx(), center = Offset(ledX, ledY))
     }
   }
 }
@@ -464,28 +476,28 @@ private data class SmartPromoSlide(
  */
 @Composable
 fun SmartPromoCarousel(
+  onFlagshipOfferClick: () -> Unit,
   onBookClick: () -> Unit,
-  onInternetPlansClick: () -> Unit,
   onIptvPlansClick: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
   val slides = remember {
     listOf(
       SmartPromoSlide(
-        badge = "EXPRESS SETUP",
-        text = "⚡ Same-Day FTTH Fiber Installation across Kalyan East (421306)",
-        icon = Icons.Rounded.Bolt,
+        badge = "FLAGSHIP OFFER",
+        text = "🚀 200 Mbps Unlimited Fiber @ just ₹400/mo* — Free Installation!",
+        icon = Icons.Rounded.RocketLaunch,
         gradientColors = listOf(Color(0xFFEFF6FF), Color(0xFFDBEAFE)),
         accentColor = HeroRoyalBlueStart,
-        actionLabel = "Book Now",
+        actionLabel = "Get Offer",
       ),
       SmartPromoSlide(
-        badge = "UNLIMITED FIBER",
-        text = "🚀 50 to 500 Mbps Unlimited Plans • Zero Extra GST",
-        icon = Icons.Rounded.RocketLaunch,
+        badge = "EXPRESS SETUP",
+        text = "⚡ Same-Day FTTH Installation across Kalyan East (421306)",
+        icon = Icons.Rounded.Bolt,
         gradientColors = listOf(Color(0xFFECFDF5), Color(0xFFD1FAE5)),
         accentColor = Color(0xFF047857),
-        actionLabel = "View Plans",
+        actionLabel = "Book Now",
       ),
       SmartPromoSlide(
         badge = "LIVE TV & OTT",
@@ -528,8 +540,8 @@ fun SmartPromoCarousel(
       val slide = slides[page]
       val onTap =
         when (page) {
-          0 -> onBookClick
-          1 -> onInternetPlansClick
+          0 -> onFlagshipOfferClick
+          1 -> onBookClick
           else -> onIptvPlansClick
         }
 

@@ -101,7 +101,7 @@ import com.example.data.AppNotice
 import com.example.data.AppUpdateConfig
 import com.example.data.OneClickLinks
 import com.example.data.SupportTicketCreatedResult
-import com.example.ui.components.AnimatedBookNowHeroCard
+import com.example.ui.components.AnimatedFlagshipOfferHeroCard
 import com.example.ui.components.GoogleReviewsSectionCard
 import com.example.ui.components.INSTANT_CAT_NO_INTERNET
 import com.example.ui.components.INSTANT_CAT_RED_LOS
@@ -128,6 +128,7 @@ fun OneClickHomeScreen(
   onCustomerLoginClick: (() -> Unit)? = null,
   onOpenDashboardClick: () -> Unit = {},
   onFiberPlansClick: () -> Unit = {},
+  onFlagshipOfferClick: () -> Unit = onFiberPlansClick,
   onOpenInternetPlansClick: () -> Unit = onFiberPlansClick,
   onOpenIptvPlansClick: () -> Unit = onFiberPlansClick,
   onRenewPlanClick: () -> Unit = {},
@@ -237,9 +238,15 @@ fun OneClickHomeScreen(
               )
             }
 
-            // MyJio-Style Animated "New Connection Book Now ₹300/-" Hero Card
-            AnimatedBookNowHeroCard(
-              onBookNowClick = {
+            // MyJio-Style Animated "200 Mbps Unlimited Fiber @ ₹400/month*" Hero Card
+            AnimatedFlagshipOfferHeroCard(
+              onOfferClick = onFlagshipOfferClick,
+            )
+
+            // Auto-Sliding Smart Promo Carousel (HorizontalPager + expanding pill dots)
+            SmartPromoCarousel(
+              onFlagshipOfferClick = onFlagshipOfferClick,
+              onBookClick = {
                 if (onBookNowClick != null) onBookNowClick()
                 else {
                   scope.launch {
@@ -248,14 +255,6 @@ fun OneClickHomeScreen(
                   }
                 }
               },
-            )
-
-            // Auto-Sliding Smart Promo Carousel (HorizontalPager + expanding pill dots)
-            SmartPromoCarousel(
-              onBookClick = {
-                if (onBookNowClick != null) onBookNowClick()
-              },
-              onInternetPlansClick = onOpenInternetPlansClick,
               onIptvPlansClick = onOpenIptvPlansClick,
             )
 
@@ -284,6 +283,15 @@ fun OneClickHomeScreen(
               onWifiRadarClick = onWifiRadarClick,
               onSupportClick = onSupportClick,
               onTrackClick = onTrackConnectionClick,
+              onBookNewConnectionClick = {
+                if (onBookNowClick != null) onBookNowClick()
+                else {
+                  scope.launch {
+                    snackbarHostState.currentSnackbarData?.dismiss()
+                    snackbarHostState.showSnackbar(message = bookingNotice, duration = SnackbarDuration.Short)
+                  }
+                }
+              },
               onWhatsAppClick = {
                 val encodedText = Uri.encode(whatsappGreeting)
                 val uri = Uri.parse("https://wa.me/${OneClickLinks.SUPPORT_WHATSAPP_NUMBER}?text=$encodedText")
@@ -645,6 +653,7 @@ private fun MyJioQuickGridSection(
   onWifiRadarClick: () -> Unit,
   onSupportClick: () -> Unit,
   onTrackClick: () -> Unit,
+  onBookNewConnectionClick: () -> Unit,
   onWhatsAppClick: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
@@ -687,6 +696,66 @@ private fun MyJioQuickGridSection(
         QuickGridTile(label = "IPTV & OTT", icon = Icons.Rounded.Tv, tint = Color(0xFF059669), onClick = onIptvClick, modifier = Modifier.weight(1f))
         QuickGridTile(label = "Track ID", icon = Icons.Rounded.TrackChanges, tint = Color(0xFFD97706), onClick = onTrackClick, modifier = Modifier.weight(1f))
         QuickGridTile(label = "WhatsApp", icon = Icons.AutoMirrored.Rounded.Chat, tint = VerificationSuccessEmerald, onClick = onWhatsAppClick, modifier = Modifier.weight(1f))
+      }
+
+      HorizontalDivider(color = colorScheme.outline.copy(alpha = 0.55f), thickness = 1.dp)
+
+      // Clean New Connection booking action inside Quick Grid (keeps hero uncluttered)
+      Surface(
+        onClick = onBookNewConnectionClick,
+        shape = RoundedCornerShape(14.dp),
+        color = RoyalBluePrimary.copy(alpha = 0.08f),
+        border = BorderStroke(1.dp, RoyalBluePrimary.copy(alpha = 0.28f)),
+        modifier = Modifier.fillMaxWidth().testTag("quick_grid_book_300_row"),
+      ) {
+        Row(
+          modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+          Row(
+            modifier = Modifier.weight(1f).padding(end = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+          ) {
+            Surface(
+              shape = RoundedCornerShape(10.dp),
+              color = GoldAmber.copy(alpha = 0.22f),
+              modifier = Modifier.size(34.dp),
+            ) {
+              Box(contentAlignment = Alignment.Center) {
+                Icon(
+                  imageVector = Icons.Rounded.Bolt,
+                  contentDescription = null,
+                  tint = Color(0xFFB45309),
+                  modifier = Modifier.size(18.dp),
+                )
+              }
+            }
+            Column(modifier = Modifier.weight(1f)) {
+              Text(
+                text = "Book New Connection @ ₹300/-",
+                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
+                color = RoyalBluePrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
+              Text(
+                text = "Same-day FTTH setup • Kalyan East (421306)",
+                style = MaterialTheme.typography.labelSmall,
+                color = colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
+            }
+          }
+          Icon(
+            imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+            contentDescription = "Book New Connection",
+            tint = RoyalBluePrimary,
+            modifier = Modifier.size(18.dp),
+          )
+        }
       }
     }
   }

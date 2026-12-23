@@ -832,6 +832,14 @@ class MainActivity : ComponentActivity() {
                     },
                     onOpenDashboardClick = { setCurrentScreen(AppScreen.DASHBOARD) },
                     onFiberPlansClick = { openPlans(isRenewal = false, from = AppScreen.HOME, initialTab = 0) },
+                    onFlagshipOfferClick = {
+                      openPlans(
+                        isRenewal = false,
+                        from = AppScreen.HOME,
+                        preselectDays = 730,
+                        initialTab = 0,
+                      )
+                    },
                     onOpenInternetPlansClick = { openPlans(isRenewal = false, from = AppScreen.HOME, initialTab = 0) },
                     onOpenIptvPlansClick = { openPlans(isRenewal = false, from = AppScreen.HOME, initialTab = 1) },
                     onRenewPlanClick = { openPlans(isRenewal = true, from = AppScreen.HOME, initialTab = 0) },
