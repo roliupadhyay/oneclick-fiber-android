@@ -273,7 +273,8 @@ fun ReceiptScreen(
               }
             }
           } else {
-            val currentBill = uiState.currentBill!!
+            val currentBill = uiState.currentBill
+            if (currentBill != null) {
             item {
               Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -332,19 +333,20 @@ fun ReceiptScreen(
               items(
                 items = uiState.previousBills,
                 key = { it.id.ifBlank { it.displayReceiptId } },
-              ) { pastBill ->
-                BillCard(
-                  payment = pastBill,
-                  isLatest = false,
-                  dateFormatter = dateFormatter,
-                  isGenerating = uiState.generatingBillId == pastBill.id,
-                  anyGenerating = uiState.generatingBillId != null,
-                  onDownloadPrintClick = {
-                    context.findActivity()?.let { activity -> onPrintClick(activity, pastBill) }
-                  },
-                  onShareClick = { onShareClick(context, pastBill) },
-                  onOpenPdfClick = { onOpenPdfClick(context, pastBill) },
-                )
+                ) { pastBill ->
+                  BillCard(
+                    payment = pastBill,
+                    isLatest = false,
+                    dateFormatter = dateFormatter,
+                    isGenerating = uiState.generatingBillId == pastBill.id,
+                    anyGenerating = uiState.generatingBillId != null,
+                    onDownloadPrintClick = {
+                      context.findActivity()?.let { activity -> onPrintClick(activity, pastBill) }
+                    },
+                    onShareClick = { onShareClick(context, pastBill) },
+                    onOpenPdfClick = { onOpenPdfClick(context, pastBill) },
+                  )
+                }
               }
             }
           }

@@ -12,9 +12,10 @@ object SessionStorage {
   private const val KEY_SESSION_JSON = "verified_session_json"
 
   fun load(context: Context): VerifiedCustomerSession? {
-    val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-    val raw = prefs.getString(KEY_SESSION_JSON, null) ?: return null
     return runCatching {
+      val appContext = context.applicationContext ?: context
+      val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+      val raw = prefs.getString(KEY_SESSION_JSON, null) ?: return null
       val json = JSONObject(raw)
       val channelKey = json.optString("channel")
       val channel = OtpChannel.entries.firstOrNull { it.apiKey == channelKey } ?: return null
@@ -30,19 +31,25 @@ object SessionStorage {
   }
 
   fun save(context: Context, session: VerifiedCustomerSession) {
-    val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-    val payload =
-      JSONObject().apply {
-        put("channel", session.channel.apiKey)
-        put("identifier", session.identifier.trim())
-        if (!session.customerId.isNullOrBlank()) put("customerId", session.customerId.trim())
-        if (!session.token.isNullOrBlank()) put("token", session.token.trim())
-      }
-    prefs.edit().putString(KEY_SESSION_JSON, payload.toString()).apply()
+    runCatching {
+      val appContext = context.applicationContext ?: context
+      val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+      val payload =
+        JSONObject().apply {
+          put("channel", session.channel.apiKey)
+          put("identifier", session.identifier.trim())
+          if (!session.customerId.isNullOrBlank()) put("customerId", session.customerId.trim())
+          if (!session.token.isNullOrBlank()) put("token", session.token.trim())
+        }
+      prefs.edit().putString(KEY_SESSION_JSON, payload.toString()).apply()
+    }
   }
 
   fun clear(context: Context) {
-    val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-    prefs.edit().remove(KEY_SESSION_JSON).apply()
+    runCatching {
+      val appContext = context.applicationContext ?: context
+      val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+      prefs.edit().remove(KEY_SESSION_JSON).apply()
+    }
   }
 }

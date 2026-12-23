@@ -400,7 +400,7 @@ private fun SupportTicketRow(
           color = statusColor.copy(alpha = 0.16f),
         ) {
           Text(
-            text = ticket.status.uppercase(Locale.getDefault()),
+            text = ticket.status.uppercase(Locale.ROOT),
             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
             color = statusColor,
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),

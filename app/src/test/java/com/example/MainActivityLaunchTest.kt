@@ -209,4 +209,27 @@ class ReferralAndUpdateDialogTest {
       com.example.data.NoticeAndUpdateRepository.parseGitHubReleaseJson("""{"tag_name":"v7","draft":true}""")
     )
   }
+
+  @Test
+  fun `notification helper safely skips alerts without crashing when notification permission is denied`() {
+    val context = ApplicationProvider.getApplicationContext<OneClickApplication>()
+    com.example.notifications.NotificationHelper.ensureHighPriorityChannel(context)
+    com.example.notifications.NotificationHelper.showUpdateAvailableNotification(
+      context = context,
+      versionLabel = "v6",
+      versionCode = 6,
+    )
+    com.example.notifications.NotificationHelper.showHighPriorityAlert(
+      context = context,
+      title = "Fiber Maintenance",
+      body = "Scheduled upgrade at 2 AM",
+      notificationKey = "test_notice_1",
+    )
+    com.example.notifications.NotificationHelper.showUpdateDownloadProgress(
+      context = context,
+      progressPercent = 50,
+      completed = false,
+    )
+    com.example.notifications.NotificationHelper.cancelUpdateDownloadNotification(context)
+  }
 }

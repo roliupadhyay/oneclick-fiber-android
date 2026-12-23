@@ -663,7 +663,7 @@ private fun ServiceRequestHistoryRow(
         color = statusColor.copy(alpha = 0.16f),
       ) {
         Text(
-          text = item.status.uppercase(Locale.getDefault()),
+          text = item.status.uppercase(Locale.ROOT),
           style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
           color = statusColor,
           modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),

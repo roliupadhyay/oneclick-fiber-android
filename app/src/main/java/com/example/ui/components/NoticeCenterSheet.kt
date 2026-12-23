@@ -211,7 +211,7 @@ private fun NoticeItemCard(
               color = accentColor.copy(alpha = 0.14f),
             ) {
               Text(
-                text = notice.category.uppercase(Locale.getDefault()),
+                text = notice.category.uppercase(Locale.ROOT),
                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                 color = accentColor,
                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),

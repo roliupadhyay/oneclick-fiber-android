@@ -9,9 +9,11 @@ import com.example.data.FiberPlanCatalog
 import com.example.data.PlanDuration
 import com.example.data.PlansAndPaymentsRepository
 import com.example.payment.PayUCheckoutClient
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -33,20 +35,24 @@ class FiberPlansViewModel(
 ) : ViewModel() {
 
   private var remotePlans: List<FiberPlan> = emptyList()
+  private val safeHandler = CoroutineExceptionHandler { _, _ -> }
 
   private val _uiState = MutableStateFlow(FiberPlansUiState())
   val uiState: StateFlow<FiberPlansUiState> = _uiState.asStateFlow()
 
   init {
-    viewModelScope.launch {
-      repository.observeRemotePlans().collect { incoming ->
-        remotePlans = incoming
-        _uiState.update { state ->
-          state.copy(
-            plans = FiberPlanCatalog.mergeWithRemote(state.selectedDuration, remotePlans)
-          )
+    viewModelScope.launch(safeHandler) {
+      repository
+        .observeRemotePlans()
+        .catch { emit(emptyList()) }
+        .collect { incoming ->
+          remotePlans = incoming
+          _uiState.update { state ->
+            state.copy(
+              plans = FiberPlanCatalog.mergeWithRemote(state.selectedDuration, remotePlans)
+            )
+          }
         }
-      }
     }
   }
 

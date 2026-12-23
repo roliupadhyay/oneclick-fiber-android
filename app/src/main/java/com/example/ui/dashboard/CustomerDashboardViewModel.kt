@@ -2,6 +2,7 @@ package com.example.ui.dashboard
 
 import android.app.Application
 import android.content.Context
+import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.auth.VerifiedCustomerSession
@@ -11,10 +12,12 @@ import com.example.data.PlanHealthStatus
 import com.example.data.PlansAndPaymentsRepository
 import com.example.firebase.FirebaseProvider
 import com.example.notifications.NotificationHelper
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -25,7 +28,7 @@ data class CustomerDashboardUiState(
 
 class CustomerDashboardViewModel(application: Application) : AndroidViewModel(application) {
 
-  private val firestoreDb = FirebaseProvider.firestoreOrNull(application)
+  private val firestoreDb = runCatching { FirebaseProvider.firestoreOrNull(application) }.getOrNull()
   private val accountRepository =
     CustomerAccountRepository(
       firestore = firestoreDb,
@@ -33,7 +36,11 @@ class CustomerDashboardViewModel(application: Application) : AndroidViewModel(ap
     )
 
   private val prefs =
-    application.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    runCatching { application.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE) }.getOrNull()
+  private val safeHandler = CoroutineExceptionHandler { _, throwable ->
+    Log.w("DashboardVM", "Recovered dashboard coroutine error: ${throwable.message}")
+    _uiState.update { it.copy(isLoadingSummary = false) }
+  }
 
   private val _uiState = MutableStateFlow(CustomerDashboardUiState())
   val uiState: StateFlow<CustomerDashboardUiState> = _uiState.asStateFlow()
@@ -53,11 +60,17 @@ class CustomerDashboardViewModel(application: Application) : AndroidViewModel(ap
     _uiState.update { it.copy(isLoadingSummary = true) }
 
     summaryJob =
-      viewModelScope.launch {
-        accountRepository.observeAccountSummary(session).collect { summary ->
-          _uiState.value = CustomerDashboardUiState(isLoadingSummary = false, summary = summary)
-          maybeSendExpiryReminder(summary)
-        }
+      viewModelScope.launch(safeHandler) {
+        accountRepository
+          .observeAccountSummary(session)
+          .catch { error ->
+            Log.w("DashboardVM", "Summary sync error: ${error.message}")
+            _uiState.update { it.copy(isLoadingSummary = false) }
+          }
+          .collect { summary ->
+            _uiState.value = CustomerDashboardUiState(isLoadingSummary = false, summary = summary)
+            maybeSendExpiryReminder(summary)
+          }
       }
   }
 
@@ -76,10 +89,10 @@ class CustomerDashboardViewModel(application: Application) : AndroidViewModel(ap
     }
 
     val dedupKey = "${summary.userId.ifBlank { summary.mobile }}_$expiryMillis"
-    val lastNotified = prefs.getString(KEY_LAST_EXPIRY_ALERT, null)
+    val lastNotified = runCatching { prefs?.getString(KEY_LAST_EXPIRY_ALERT, null) }.getOrNull()
     if (lastNotified == dedupKey) return
 
-    prefs.edit().putString(KEY_LAST_EXPIRY_ALERT, dedupKey).apply()
+    runCatching { prefs?.edit()?.putString(KEY_LAST_EXPIRY_ALERT, dedupKey)?.apply() }
     val body =
       when {
         daysLeft < 0 ->

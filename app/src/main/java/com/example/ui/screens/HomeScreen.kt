@@ -2,7 +2,9 @@ package com.example.ui.screens
 
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.graphics.BitmapFactory
 import android.net.Uri
+import androidx.annotation.DrawableRes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
@@ -69,6 +71,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -293,12 +297,26 @@ private fun BrandTopHeader(
         border = BorderStroke(1.dp, colorScheme.primary.copy(alpha = 0.4f)),
         modifier = Modifier.size(48.dp).testTag("brand_logo"),
       ) {
-        Image(
-          painter = painterResource(id = R.drawable.oneclick_fiber_icon_1797955260397),
-          contentDescription = stringResource(id = R.string.brand_logo_description),
-          contentScale = ContentScale.Crop,
-          modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(14.dp)),
-        )
+        val logoBitmap =
+          rememberSampledDrawableBitmap(
+            resId = R.drawable.oneclick_fiber_icon_1797955260397,
+            maxDimensionPx = 256,
+          )
+        if (logoBitmap != null) {
+          Image(
+            bitmap = logoBitmap,
+            contentDescription = stringResource(id = R.string.brand_logo_description),
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(14.dp)),
+          )
+        } else {
+          Image(
+            painter = painterResource(id = R.drawable.oneclick_fiber_icon_1797955260397),
+            contentDescription = stringResource(id = R.string.brand_logo_description),
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(14.dp)),
+          )
+        }
       }
 
       Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -513,13 +531,28 @@ private fun NewConnectionHeroCard(
     shadowElevation = 12.dp,
   ) {
     Box(modifier = Modifier.fillMaxWidth()) {
-      Image(
-        painter = painterResource(id = R.drawable.img_fiber_hero_bg_1797956522732),
-        contentDescription = stringResource(id = R.string.hero_bg_description),
-        contentScale = ContentScale.Crop,
-        alpha = 0.42f,
-        modifier = Modifier.matchParentSize(),
-      )
+      val heroBitmap =
+        rememberSampledDrawableBitmap(
+          resId = R.drawable.img_fiber_hero_bg_1797956522732,
+          maxDimensionPx = 960,
+        )
+      if (heroBitmap != null) {
+        Image(
+          bitmap = heroBitmap,
+          contentDescription = stringResource(id = R.string.hero_bg_description),
+          contentScale = ContentScale.Crop,
+          alpha = 0.42f,
+          modifier = Modifier.matchParentSize(),
+        )
+      } else {
+        Image(
+          painter = painterResource(id = R.drawable.img_fiber_hero_bg_1797956522732),
+          contentDescription = stringResource(id = R.string.hero_bg_description),
+          contentScale = ContentScale.Crop,
+          alpha = 0.42f,
+          modifier = Modifier.matchParentSize(),
+        )
+      }
 
       Box(
         modifier =
@@ -967,6 +1000,35 @@ private fun WhatsAppSupportCard(
         )
       }
     }
+  }
+}
+
+@Composable
+private fun rememberSampledDrawableBitmap(
+  @DrawableRes resId: Int,
+  maxDimensionPx: Int,
+): ImageBitmap? {
+  val context = LocalContext.current
+  return remember(resId, maxDimensionPx) {
+    runCatching {
+      val boundsOpts =
+        BitmapFactory.Options().apply {
+          inJustDecodeBounds = true
+          inScaled = false
+        }
+      BitmapFactory.decodeResource(context.resources, resId, boundsOpts)
+      var sampleSize = 1
+      val rawMax = maxOf(boundsOpts.outWidth, boundsOpts.outHeight)
+      while (rawMax > 0 && rawMax / sampleSize > maxDimensionPx) {
+        sampleSize *= 2
+      }
+      val decodeOpts =
+        BitmapFactory.Options().apply {
+          inSampleSize = sampleSize
+          inScaled = false
+        }
+      BitmapFactory.decodeResource(context.resources, resId, decodeOpts)?.asImageBitmap()
+    }.getOrNull()
   }
 }
 

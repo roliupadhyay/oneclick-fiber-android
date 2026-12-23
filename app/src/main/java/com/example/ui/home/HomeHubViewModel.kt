@@ -16,10 +16,13 @@ import com.example.update.ApkUpdateDownloader
 import com.example.update.InstallLaunchResult
 import com.example.update.UpdateDownloadState
 import com.google.firebase.messaging.FirebaseMessaging
+import kotlinx.coroutines.CoroutineExceptionHandler
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -35,10 +38,17 @@ data class HomeHubUiState(
 class HomeHubViewModel(application: Application) : AndroidViewModel(application) {
 
   private val prefs =
-    application.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-  private val firebaseReady = FirebaseProvider.ensureInitialized(application) != null
+    runCatching { application.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE) }.getOrNull()
+  private val firebaseReady =
+    runCatching { FirebaseProvider.ensureInitialized(application) != null }.getOrDefault(false)
   private val repository =
-    NoticeAndUpdateRepository(FirebaseProvider.firestoreOrNull(application))
+    NoticeAndUpdateRepository(
+      runCatching { FirebaseProvider.firestoreOrNull(application) }.getOrNull()
+    )
+
+  private val safeCoroutineHandler = CoroutineExceptionHandler { _, throwable ->
+    Log.w(TAG, "Recovered HomeHub coroutine error: ${throwable.message}")
+  }
 
   private val _uiState = MutableStateFlow(HomeHubUiState())
   val uiState: StateFlow<HomeHubUiState> = _uiState.asStateFlow()
@@ -48,7 +58,7 @@ class HomeHubViewModel(application: Application) : AndroidViewModel(application)
   private var downloadJob: Job? = null
 
   init {
-    NotificationHelper.ensureHighPriorityChannel(application)
+    runCatching { NotificationHelper.ensureHighPriorityChannel(application) }
     subscribeToCustomerTopic()
     observeLiveNotices()
     observeSerialUpdates()
@@ -56,87 +66,104 @@ class HomeHubViewModel(application: Application) : AndroidViewModel(application)
 
   private fun subscribeToCustomerTopic() {
     if (!firebaseReady) return
-    runCatching {
-      FirebaseMessaging.getInstance().subscribeToTopic(OneClickLinks.FCM_TOPIC_ALL_CUSTOMERS)
-    }.onFailure { error ->
-      Log.w(TAG, "FCM topic subscription skipped: ${error.message}")
+    viewModelScope.launch(Dispatchers.IO + safeCoroutineHandler) {
+      runCatching {
+        FirebaseMessaging.getInstance().subscribeToTopic(OneClickLinks.FCM_TOPIC_ALL_CUSTOMERS)
+      }.onFailure { error ->
+        Log.w(TAG, "FCM topic subscription skipped: ${error.message}")
+      }
     }
   }
 
   private fun observeLiveNotices() {
-    viewModelScope.launch {
-      repository.observeNotices().collect { notices ->
-        val seenIds = readStringSet(KEY_SEEN_NOTICE_IDS)
-        val notifiedIds = readStringSet(KEY_NOTIFIED_NOTICE_IDS).toMutableSet()
+    viewModelScope.launch(safeCoroutineHandler) {
+      repository
+        .observeNotices()
+        .catch { error ->
+          Log.w(TAG, "Notices listener error: ${error.message}")
+          emit(emptyList())
+        }
+        .collect { notices ->
+          val seenIds = readStringSet(KEY_SEEN_NOTICE_IDS)
+          val notifiedIds = readStringSet(KEY_NOTIFIED_NOTICE_IDS).toMutableSet()
 
-        if (!hasCompletedInitialNoticeSync) {
-          hasCompletedInitialNoticeSync = true
-          // Seed existing notices as already notified on cold start to prevent alert spam
-          notices.forEach { notifiedIds.add(it.id) }
-          saveStringSet(KEY_NOTIFIED_NOTICE_IDS, notifiedIds)
-        } else {
-          // Trigger high-priority lock-screen notification for every newly published notice
-          val newNotices = notices.filter { it.id.isNotBlank() && it.id !in notifiedIds }
-          newNotices.forEach { notice ->
-            NotificationHelper.showHighPriorityAlert(
-              context = getApplication(),
-              title = notice.title,
-              body = notice.body,
-              notificationKey = "notice_${notice.id}",
-            )
-            notifiedIds.add(notice.id)
-          }
-          if (newNotices.isNotEmpty()) {
+          if (!hasCompletedInitialNoticeSync) {
+            hasCompletedInitialNoticeSync = true
+            // Seed existing notices as already notified on cold start to prevent alert spam
+            notices.forEach { notifiedIds.add(it.id) }
             saveStringSet(KEY_NOTIFIED_NOTICE_IDS, notifiedIds)
-          }
-        }
-
-        val unreadCount =
-          if (_uiState.value.isNoticeSheetOpen) {
-            markAllNoticesSeen(notices)
-            0
           } else {
-            notices.count { it.id.isNotBlank() && it.id !in seenIds }
+            // Trigger high-priority lock-screen notification for every newly published notice
+            val newNotices = notices.filter { it.id.isNotBlank() && it.id !in notifiedIds }
+            newNotices.forEach { notice ->
+              NotificationHelper.showHighPriorityAlert(
+                context = getApplication(),
+                title = notice.title,
+                body = notice.body,
+                notificationKey = "notice_${notice.id}",
+              )
+              notifiedIds.add(notice.id)
+            }
+            if (newNotices.isNotEmpty()) {
+              saveStringSet(KEY_NOTIFIED_NOTICE_IDS, notifiedIds)
+            }
           }
 
-        _uiState.update { state ->
-          state.copy(
-            notices = notices,
-            unreadCount = unreadCount,
-          )
+          val unreadCount =
+            if (_uiState.value.isNoticeSheetOpen) {
+              markAllNoticesSeen(notices)
+              0
+            } else {
+              notices.count { it.id.isNotBlank() && it.id !in seenIds }
+            }
+
+          _uiState.update { state ->
+            state.copy(
+              notices = notices,
+              unreadCount = unreadCount,
+            )
+          }
         }
-      }
     }
   }
 
   private fun observeSerialUpdates() {
-    viewModelScope.launch {
-      repository.observeUpdateConfig().collect { config ->
-        val currentVersionCode = BuildConfig.VERSION_CODE
-        val isNewer = config != null && config.versionCode > currentVersionCode
+    viewModelScope.launch(safeCoroutineHandler) {
+      repository
+        .observeUpdateConfig()
+        .catch { error ->
+          Log.w(TAG, "Update config listener error: ${error.message}")
+          emit(null)
+        }
+        .collect { config ->
+          val currentVersionCode = BuildConfig.VERSION_CODE
+          val isNewer = config != null && config.versionCode > currentVersionCode
 
-        if (isNewer && config != null) {
-          val lastNotifiedVersion = prefs.getInt(KEY_NOTIFIED_UPDATE_VERSION_CODE, 0)
-          if (lastNotifiedVersion < config.versionCode) {
-            prefs.edit().putInt(KEY_NOTIFIED_UPDATE_VERSION_CODE, config.versionCode).apply()
-            val label = config.versionLabel.ifBlank { "Build ${config.versionCode}" }
-            NotificationHelper.showUpdateAvailableNotification(
-              context = getApplication(),
-              versionLabel = label,
-              versionCode = config.versionCode,
+          if (isNewer && config != null) {
+            val lastNotifiedVersion =
+              runCatching { prefs?.getInt(KEY_NOTIFIED_UPDATE_VERSION_CODE, 0) ?: 0 }.getOrDefault(0)
+            if (lastNotifiedVersion < config.versionCode) {
+              runCatching {
+                prefs?.edit()?.putInt(KEY_NOTIFIED_UPDATE_VERSION_CODE, config.versionCode)?.apply()
+              }
+              val label = config.versionLabel.ifBlank { "Build ${config.versionCode}" }
+              NotificationHelper.showUpdateAvailableNotification(
+                context = getApplication(),
+                versionLabel = label,
+                versionCode = config.versionCode,
+              )
+            }
+          }
+
+          _uiState.update { state ->
+            state.copy(
+              availableUpdate = if (isNewer) config else null,
+              isUpdateDialogVisible =
+                isNewer &&
+                  (state.isUpdateDialogVisible || config?.versionCode != dismissedUpdateVersionCode),
             )
           }
         }
-
-        _uiState.update { state ->
-          state.copy(
-            availableUpdate = if (isNewer) config else null,
-            isUpdateDialogVisible =
-              isNewer &&
-                (state.isUpdateDialogVisible || config?.versionCode != dismissedUpdateVersionCode),
-          )
-        }
-      }
     }
   }
 
@@ -275,13 +302,13 @@ class HomeHubViewModel(application: Application) : AndroidViewModel(application)
   }
 
   private fun readStringSet(key: String): Set<String> {
-    return prefs.getStringSet(key, emptySet())?.toSet().orEmpty()
+    return runCatching { prefs?.getStringSet(key, emptySet())?.toSet() }.getOrNull().orEmpty()
   }
 
   private fun saveStringSet(key: String, values: Set<String>) {
     // Keep SharedPreferences bounded to the most recent 200 notice IDs
     val bounded = if (values.size > 200) values.toList().takeLast(200).toSet() else values
-    prefs.edit().putStringSet(key, bounded).apply()
+    runCatching { prefs?.edit()?.putStringSet(key, bounded)?.apply() }
   }
 
   companion object {

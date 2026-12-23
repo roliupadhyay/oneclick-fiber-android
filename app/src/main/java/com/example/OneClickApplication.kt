@@ -7,7 +7,7 @@ import com.example.notifications.NotificationHelper
 class OneClickApplication : Application() {
   override fun onCreate() {
     super.onCreate()
-    FirebaseProvider.ensureInitialized(this)
-    NotificationHelper.ensureHighPriorityChannel(this)
+    runCatching { FirebaseProvider.ensureInitialized(this) }
+    runCatching { NotificationHelper.ensureHighPriorityChannel(this) }
   }
 }

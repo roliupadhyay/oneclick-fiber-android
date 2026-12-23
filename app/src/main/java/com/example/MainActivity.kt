@@ -1,6 +1,7 @@
 package com.example
 
 import android.Manifest
+import android.app.Application
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
@@ -66,6 +67,7 @@ import com.example.ui.screens.SupportTicketScreen
 import com.example.ui.support.SupportViewModel
 import com.example.ui.theme.OneClickFiberTheme
 import com.example.ui.tracker.InstallationTrackerViewModel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 private enum class AppScreen {
@@ -88,8 +90,8 @@ class MainActivity : ComponentActivity() {
 
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
-    FirebaseProvider.ensureInitialized(applicationContext)
-    NotificationHelper.ensureHighPriorityChannel(this)
+    runCatching { FirebaseProvider.ensureInitialized(applicationContext) }
+    runCatching { NotificationHelper.ensureHighPriorityChannel(this) }
     if (NotificationHelper.shouldOpenNotices(intent)) {
       openNoticesOnLaunch.value = true
     }
@@ -119,8 +121,9 @@ class MainActivity : ComponentActivity() {
         }
 
         val context = LocalContext.current
+        val appInstance = context.applicationContext as Application
         var activeSession by remember {
-          mutableStateOf(SessionStorage.load(context.applicationContext))
+          mutableStateOf(SessionStorage.load(appInstance))
         }
         var didPromptNotificationPermission by rememberSaveable { mutableStateOf(false) }
         val lifecycleOwner = LocalLifecycleOwner.current
@@ -130,25 +133,30 @@ class MainActivity : ComponentActivity() {
             contract = ActivityResultContracts.RequestPermission()
           ) { /* Gracefully continue regardless of grant or deny */ }
 
-        LaunchedEffect(lifecycleOwner) {
-          lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            if (
-              Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                !didPromptNotificationPermission &&
-                ContextCompat.checkSelfPermission(
-                  context,
-                  Manifest.permission.POST_NOTIFICATIONS,
-                ) != PackageManager.PERMISSION_GRANTED
-            ) {
-              didPromptNotificationPermission = true
-              runCatching {
-                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-              }
+        LaunchedEffect(Unit) {
+          if (
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+              !didPromptNotificationPermission &&
+              ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS,
+              ) != PackageManager.PERMISSION_GRANTED
+          ) {
+            delay(450L)
+            didPromptNotificationPermission = true
+            runCatching {
+              notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
             }
           }
         }
 
-        val homeHubViewModel: HomeHubViewModel = viewModel()
+        val homeHubViewModel: HomeHubViewModel =
+          viewModel(
+            factory =
+              viewModelFactory {
+                initializer { HomeHubViewModel(appInstance) }
+              }
+          )
         val homeHubState by homeHubViewModel.uiState.collectAsStateWithLifecycle()
 
         LaunchedEffect(lifecycleOwner) {
@@ -241,7 +249,13 @@ class MainActivity : ComponentActivity() {
           )
         val profileUiState by profileViewModel.uiState.collectAsStateWithLifecycle()
 
-        val dashboardViewModel: CustomerDashboardViewModel = viewModel()
+        val dashboardViewModel: CustomerDashboardViewModel =
+          viewModel(
+            factory =
+              viewModelFactory {
+                initializer { CustomerDashboardViewModel(appInstance) }
+              }
+          )
         val dashboardUiState by dashboardViewModel.uiState.collectAsStateWithLifecycle()
 
         val supportViewModel: SupportViewModel =
@@ -281,7 +295,13 @@ class MainActivity : ComponentActivity() {
           }
         }
 
-        val loginViewModel: CustomerLoginViewModel = viewModel()
+        val loginViewModel: CustomerLoginViewModel =
+          viewModel(
+            factory =
+              viewModelFactory {
+                initializer { CustomerLoginViewModel() }
+              }
+          )
         val loginUiState by loginViewModel.uiState.collectAsStateWithLifecycle()
 
         fun openPlans(

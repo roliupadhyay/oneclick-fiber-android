@@ -315,7 +315,7 @@ private fun TrackedBookingCard(
             else colorScheme.secondaryContainer,
         ) {
           Text(
-            text = booking.status.uppercase(Locale.getDefault()),
+            text = booking.status.uppercase(Locale.ROOT),
             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
             color =
               if (booking.currentStepIndex >= 3) VerificationSuccessEmerald
