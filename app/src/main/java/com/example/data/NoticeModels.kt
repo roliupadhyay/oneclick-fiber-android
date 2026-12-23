@@ -34,6 +34,8 @@ object OneClickLinks {
   const val SUPPORT_WHATSAPP_NUMBER = "917208749934"
   const val SUPPORT_WHATSAPP_DISPLAY = "+91 7208749934"
   const val FCM_TOPIC_ALL_CUSTOMERS = "all_customers"
+  const val GOOGLE_REVIEWS_URL = "https://share.google/aIKSZfDkHM8kPh8c7"
+  const val WEBSITE_URL = "https://oneclickinternetbroadbandservices.com"
   const val UPDATE_CONFIG_COLLECTION = "app_config"
   const val UPDATE_CONFIG_DOCUMENT = "customer_android_update"
   const val NOTICES_COLLECTION = "notices"

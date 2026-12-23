@@ -37,6 +37,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.AppNotice
@@ -71,6 +72,7 @@ fun NoticeCenterSheet(
         horizontalArrangement = Arrangement.SpaceBetween,
       ) {
         Row(
+          modifier = Modifier.weight(1f).padding(end = 8.dp),
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -194,6 +196,7 @@ private fun NoticeItemCard(
         horizontalArrangement = Arrangement.SpaceBetween,
       ) {
         Row(
+          modifier = Modifier.weight(1f).padding(end = 8.dp),
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
@@ -214,6 +217,8 @@ private fun NoticeItemCard(
                 text = notice.category.uppercase(Locale.ROOT),
                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                 color = accentColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
               )
             }

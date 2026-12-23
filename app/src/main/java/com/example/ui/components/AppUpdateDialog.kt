@@ -187,6 +187,7 @@ fun AppUpdateDialog(
                     },
                   style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
                   color = VerificationSuccessEmerald,
+                  modifier = Modifier.weight(1f),
                 )
               }
             }

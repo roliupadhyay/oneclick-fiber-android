@@ -342,4 +342,28 @@
     <string name="gcm_defaultSenderId">946474977733</string>
     <string name="google_storage_bucket">oneclick-internet.firebasestorage.app</string>
     <string name="firestore_database_id">(default)</string>
+
+    <!-- Website-Synced Home Sections: Google Reviews, Neighbor Rewards & Red LOS Self-Check -->
+    <string name="google_reviews_rating_text">4.8 ★ out of 5</string>
+    <string name="google_reviews_subtitle">Verified Google Reviews • OneClick Internet Broadband Services (Kalyan)</string>
+    <string name="google_reviews_write_button">⭐ Write a Review on Google</string>
+    <string name="google_reviews_read_all_button">Read All Google Reviews</string>
+
+    <string name="neighbor_rewards_badge">NEIGHBOR REWARDS • 421306</string>
+    <string name="neighbor_rewards_title">Refer a Neighbor &amp; Get 1 Month FREE Internet!</string>
+    <string name="neighbor_rewards_subtitle">Invite friends in Ulhasnagar, Vitthalwadi &amp; Kalyan East to join OneClick Fiber. Once their connection activates, you get 1 Full Month Free credited automatically!</string>
+    <string name="neighbor_rewards_whatsapp_button">📲 Share on WhatsApp (English + मराठी / हिंदी)</string>
+    <string name="neighbor_rewards_trilingual_message">Switch to OneClick Fiber Broadband (50–500 Mbps True FTTH in Kalyan East, Ulhasnagar &amp; Vitthalwadi)! Book @ ₹300/- using my Referral Code: %1$s\n\nमराठी: तुमच्या घरी सुपरफास्ट OneClick Fiber कनेक्शन @ ₹300/- मध्ये बुक करा! रेफरल कोड: %1$s वापरा आणि मला 1 महिना मोफत इंटरनेट मिळवा!\n\nहिंदी: अपने घर सुपरफास्ट OneClick Fiber कनेक्शन @ ₹300/- में बुक करें! मेरा रेफरल कोड: %1$s इस्तेमाल करें!\n\nBook Now: https://oneclickinternetbroadbandservices.com</string>
+
+    <string name="self_check_title">Fix No Internet / Red LOS Light</string>
+    <string name="self_check_subtitle">Run this 2-step quick check before dispatching our local fiber technician</string>
+    <string name="self_check_step1_title">Step 1 — Check Router Power</string>
+    <string name="self_check_step1_body">Switch router OFF for 30 sec, then ON. Check if Power &amp; PON lights turn steady.</string>
+    <string name="self_check_step2_title">Step 2 — Check Fiber Patch Cord</string>
+    <string name="self_check_step2_body">Gently verify the yellow/blue fiber cable behind router isn\'t loose or sharply bent.</string>
+    <string name="self_check_btn_red_los">Red LOS Light Blinking</string>
+    <string name="self_check_btn_no_internet">No Internet / Slow Wi-Fi</string>
+    <string name="self_check_ticket_dialog_title">Live Complaint Ticket Raised</string>
+    <string name="self_check_ticket_dialog_alert_note">Instant lock-screen alert dispatched to OneClick AdminSync &amp; our local Kalyan East fiber team.</string>
+    <string name="self_check_ticket_otp_note">Share this 4-digit Safe Closure OTP with our technician ONLY after your connection is restored.</string>
 </resources>

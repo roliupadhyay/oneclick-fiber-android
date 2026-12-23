@@ -230,6 +230,7 @@ fun IptvPlansScreen(
                       text = uiState.checkoutMessage,
                       style = MaterialTheme.typography.bodyMedium,
                       color = colorScheme.onSurface,
+                      modifier = Modifier.weight(1f),
                     )
                   }
                   OutlinedButton(
@@ -248,7 +249,11 @@ fun IptvPlansScreen(
                       modifier = Modifier.size(18.dp),
                     )
                     Spacer(modifier = Modifier.size(8.dp))
-                    Text(stringResource(id = R.string.receipt_cta_button))
+                    Text(
+                      text = stringResource(id = R.string.receipt_cta_button),
+                      maxLines = 1,
+                      overflow = TextOverflow.Ellipsis,
+                    )
                   }
                 }
               }
@@ -278,6 +283,7 @@ fun IptvPlansScreen(
                     text = uiState.checkoutError,
                     style = MaterialTheme.typography.bodyMedium,
                     color = colorScheme.onSurface,
+                    modifier = Modifier.weight(1f),
                   )
                 }
               }
@@ -345,37 +351,36 @@ private fun IptvPlanCard(
           horizontalArrangement = Arrangement.SpaceBetween,
           verticalAlignment = Alignment.CenterVertically,
         ) {
-          Column(modifier = Modifier.weight(1f)) {
-            Row(
-              verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-              Text(
-                text = plan.title,
-                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                color = Color.White,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-              )
-              if (plan.isBestValue) {
-                Surface(
-                  shape = RoundedCornerShape(16.dp),
-                  color = GoldAmber,
-                ) {
-                  Text(
-                    text = "BEST VALUE",
-                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
-                    color = Color.Black,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                  )
-                }
+          Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+            if (plan.isBestValue) {
+              Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = GoldAmber,
+                modifier = Modifier.padding(bottom = 4.dp),
+              ) {
+                Text(
+                  text = "BEST VALUE",
+                  style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                  color = Color.Black,
+                  maxLines = 1,
+                  modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                )
               }
             }
+            Text(
+              text = plan.title,
+              style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+              color = Color.White,
+              maxLines = 2,
+              overflow = TextOverflow.Ellipsis,
+            )
             Spacer(modifier = Modifier.height(2.dp))
             Text(
               text = plan.subtitle,
               style = MaterialTheme.typography.bodySmall,
               color = Color.White.copy(alpha = 0.9f),
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
             )
           }
 
@@ -384,11 +389,13 @@ private fun IptvPlanCard(
               text = "₹${plan.priceInr}",
               style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.ExtraBold),
               color = Color.White,
+              maxLines = 1,
             )
             Text(
               text = plan.validityLabel,
               style = MaterialTheme.typography.labelSmall,
               color = Color.White.copy(alpha = 0.9f),
+              maxLines = 1,
             )
           }
         }
@@ -411,19 +418,20 @@ private fun IptvPlanCard(
 
         HorizontalDivider(color = colorScheme.outline.copy(alpha = 0.3f))
 
-        // Dual Action Buttons (Primary Orange #EA580C and Secondary Outlined)
-        Row(
+        // Full-width Action Buttons for zero text clipping across all screen widths
+        Column(
           modifier = Modifier.fillMaxWidth(),
-          horizontalArrangement = Arrangement.spacedBy(10.dp),
+          verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-          // Primary Orange Pay / Renew Now Button
+          // Primary Orange Activate IPTV Button
           Button(
             onClick = onPayClick,
             enabled = !isPaying && canPay,
             shape = MaterialTheme.shapes.medium,
             colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFEA580C)),
+            contentPadding = PaddingValues(horizontal = 12.dp),
             modifier = Modifier
-              .weight(1f)
+              .fillMaxWidth()
               .height(48.dp)
               .testTag("iptv_pay_${plan.id}"),
           ) {
@@ -441,8 +449,8 @@ private fun IptvPlanCard(
               )
               Spacer(modifier = Modifier.width(6.dp))
               Text(
-                text = "Pay / Renew ₹${plan.priceInr} →",
-                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                text = "Activate IPTV ₹${plan.priceInr} →",
+                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
               )
@@ -455,14 +463,15 @@ private fun IptvPlanCard(
             shape = MaterialTheme.shapes.medium,
             border = BorderStroke(1.5.dp, plan.headerColor),
             colors = ButtonDefaults.outlinedButtonColors(contentColor = plan.headerColor),
+            contentPadding = PaddingValues(horizontal = 12.dp),
             modifier = Modifier
-              .weight(1f)
+              .fillMaxWidth()
               .height(48.dp)
               .testTag("iptv_book_${plan.id}"),
           ) {
             Text(
-              text = "Book @ ₹300 →",
-              style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+              text = "Book Connection @ ₹300 →",
+              style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
               maxLines = 1,
               overflow = TextOverflow.Ellipsis,
             )

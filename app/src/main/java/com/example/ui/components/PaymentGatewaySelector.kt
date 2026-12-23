@@ -76,6 +76,7 @@ fun PaymentGatewaySelector(
         horizontalArrangement = Arrangement.SpaceBetween,
       ) {
         Row(
+          modifier = Modifier.weight(1f).padding(end = 8.dp),
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
@@ -90,6 +91,7 @@ fun PaymentGatewaySelector(
             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
             color = colorScheme.onSurface,
             maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
           )
         }
         Surface(
@@ -217,6 +219,7 @@ private fun GatewayOptionRow(
               color = colorScheme.onSurface,
               maxLines = 1,
               overflow = TextOverflow.Ellipsis,
+              modifier = Modifier.weight(1f, fill = false),
             )
             Surface(
               shape = RoundedCornerShape(50),

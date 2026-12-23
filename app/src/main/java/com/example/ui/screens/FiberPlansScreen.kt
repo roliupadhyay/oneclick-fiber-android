@@ -7,6 +7,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -72,8 +74,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
-import com.example.data.ComboPlan
-import com.example.data.ComboPlanCatalog
 import com.example.data.FiberPlan
 import com.example.data.FiberPlanCatalog
 import com.example.data.IptvPlan
@@ -88,7 +88,7 @@ import com.example.ui.theme.RoyalBluePrimary
 import com.example.ui.theme.VerificationErrorRed
 import com.example.ui.theme.VerificationSuccessEmerald
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun FiberPlansScreen(
   uiState: FiberPlansUiState,
@@ -99,7 +99,6 @@ fun FiberPlansScreen(
   onSubscriberIdentifierChange: (String) -> Unit,
   onPayPlanClick: (FiberPlan, PlanDuration) -> Unit,
   onPayIptvClick: (IptvPlan) -> Unit,
-  onPayComboClick: (ComboPlan) -> Unit,
   onBookConnectionWithPlan: (Int, PlanDuration) -> Unit,
   onOpenReceiptLookup: (String?) -> Unit,
   onVerificationMethodSelected: (String) -> Unit = {},
@@ -129,9 +128,6 @@ fun FiberPlansScreen(
   }
   val iptvPlans = remember(uiState.iptvPlans) {
     if (uiState.iptvPlans.isNotEmpty()) uiState.iptvPlans else IptvPlanCatalog.plans
-  }
-  val comboPlans = remember(uiState.comboPlans) {
-    if (uiState.comboPlans.isNotEmpty()) uiState.comboPlans else ComboPlanCatalog.comboPlans
   }
 
   Scaffold(
@@ -184,18 +180,20 @@ fun FiberPlansScreen(
               overflow = TextOverflow.Ellipsis,
             )
             Text(
-              text = "Official Tariff Cards • 100% True Fiber & Bundles • All-Inclusive",
+              text = "Only Internet Fiber & Standalone One IPTV Packs",
               style = MaterialTheme.typography.labelSmall,
               color = RoyalBluePrimary,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
             )
           }
         }
 
         HorizontalDivider(color = colorScheme.outline.copy(alpha = 0.7f))
 
-        // Plans Screen — 3 Dedicated Category Tabs (Only Internet | IPTV & OTT | Fiber + IPTV Combo)
+        // Plans Screen — Strictly 2 Dedicated Category Tabs (Only Internet Plans | One IPTV & OTT)
         TabRow(
-          selectedTabIndex = uiState.selectedTab,
+          selectedTabIndex = uiState.selectedTab.coerceIn(0, 1),
           containerColor = colorScheme.surface,
           contentColor = RoyalBluePrimary,
           modifier = Modifier.fillMaxWidth().testTag("plans_category_tab_row"),
@@ -205,11 +203,12 @@ fun FiberPlansScreen(
             onClick = { onTabSelected(0) },
             text = {
               Text(
-                text = "Only Internet",
+                text = "Only Internet Plans",
                 style = MaterialTheme.typography.labelMedium.copy(
                   fontWeight = if (uiState.selectedTab == 0) FontWeight.Bold else FontWeight.Medium
                 ),
                 maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
               )
             },
             modifier = Modifier.testTag("tab_only_internet"),
@@ -219,28 +218,15 @@ fun FiberPlansScreen(
             onClick = { onTabSelected(1) },
             text = {
               Text(
-                text = "IPTV & OTT",
+                text = "One IPTV & OTT",
                 style = MaterialTheme.typography.labelMedium.copy(
                   fontWeight = if (uiState.selectedTab == 1) FontWeight.Bold else FontWeight.Medium
                 ),
                 maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
               )
             },
             modifier = Modifier.testTag("tab_iptv_ott"),
-          )
-          Tab(
-            selected = uiState.selectedTab == 2,
-            onClick = { onTabSelected(2) },
-            text = {
-              Text(
-                text = "Combo Plans",
-                style = MaterialTheme.typography.labelMedium.copy(
-                  fontWeight = if (uiState.selectedTab == 2) FontWeight.Bold else FontWeight.Medium
-                ),
-                maxLines = 1,
-              )
-            },
-            modifier = Modifier.testTag("tab_combo_plans"),
           )
         }
 
@@ -440,9 +426,14 @@ fun FiberPlansScreen(
                           onClick = onSendOtp,
                           shape = MaterialTheme.shapes.medium,
                           colors = ButtonDefaults.buttonColors(containerColor = RoyalBluePrimary),
+                          contentPadding = PaddingValues(horizontal = 12.dp),
                           modifier = Modifier.fillMaxWidth().height(48.dp),
                         ) {
-                          Text("Send OTP (MSG91 Widget 366c69424836343433313337)")
+                          Text(
+                            text = "Send 4–6 Digit OTP (MSG91)",
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                          )
                         }
                       } else {
                         OutlinedTextField(
@@ -507,6 +498,7 @@ fun FiberPlansScreen(
                       text = uiState.checkoutMessage,
                       style = MaterialTheme.typography.bodyMedium,
                       color = colorScheme.onSurface,
+                      modifier = Modifier.weight(1f),
                     )
                   }
                   OutlinedButton(
@@ -518,7 +510,11 @@ fun FiberPlansScreen(
                   ) {
                     Icon(imageVector = Icons.Rounded.ReceiptLong, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.size(8.dp))
-                    Text(stringResource(id = R.string.receipt_cta_button))
+                    Text(
+                      text = stringResource(id = R.string.receipt_cta_button),
+                      maxLines = 1,
+                      overflow = TextOverflow.Ellipsis,
+                    )
                   }
                 }
               }
@@ -548,6 +544,7 @@ fun FiberPlansScreen(
                     text = uiState.checkoutError,
                     style = MaterialTheme.typography.bodyMedium,
                     color = colorScheme.onSurface,
+                    modifier = Modifier.weight(1f),
                   )
                 }
               }
@@ -566,10 +563,10 @@ fun FiberPlansScreen(
 
           val canPay = uiState.selectedGateway != null
 
-          // Render Plans based on Active Tab
-          when (uiState.selectedTab) {
+          // Render Plans based on Active Tab (Strictly 2 Categories)
+          when (uiState.selectedTab.coerceIn(0, 1)) {
             0 -> {
-              // Tab 1: Only Internet (Pure FTTH Fiber Plans)
+              // Tab 1: Only Internet Plans (Pure FTTH Fiber Plans)
               item {
                 Row(
                   verticalAlignment = Alignment.CenterVertically,
@@ -577,9 +574,12 @@ fun FiberPlansScreen(
                 ) {
                   Icon(imageVector = Icons.Rounded.Speed, contentDescription = null, tint = RoyalBluePrimary, modifier = Modifier.size(22.dp))
                   Text(
-                    text = "Pure FTTH High-Speed Fiber Internet",
+                    text = "Only Internet • Pure FTTH Fiber Plans",
                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                     color = colorScheme.onSurface,
+                    modifier = Modifier.weight(1f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                   )
                 }
               }
@@ -603,8 +603,8 @@ fun FiberPlansScreen(
               }
             }
 
-            1 -> {
-              // Tab 2: IPTV & OTT (Standalone One IPTV & OTT Packs)
+            else -> {
+              // Tab 2: One IPTV & OTT (Strictly 5 Standalone Packs)
               item {
                 Row(
                   verticalAlignment = Alignment.CenterVertically,
@@ -615,6 +615,9 @@ fun FiberPlansScreen(
                     text = "Standalone One IPTV & OTT Packs",
                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                     color = colorScheme.onSurface,
+                    modifier = Modifier.weight(1f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                   )
                 }
               }
@@ -625,34 +628,7 @@ fun FiberPlansScreen(
                   isPaying = uiState.payingPlanId == plan.id,
                   canPay = canPay,
                   onPayClick = { onPayIptvClick(plan) },
-                  onBookConnectionClick = { onBookConnectionWithPlan(100, PlanDuration.DAYS_30) },
-                )
-              }
-            }
-
-            else -> {
-              // Tab 3: Combo Plans (Fiber Internet + One IPTV Bundle Plans)
-              item {
-                Row(
-                  verticalAlignment = Alignment.CenterVertically,
-                  horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                  Icon(imageVector = Icons.Rounded.Bolt, contentDescription = null, tint = RoyalBluePrimary, modifier = Modifier.size(22.dp))
-                  Text(
-                    text = "High-Speed Fiber + One IPTV Bundles",
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                    color = colorScheme.onSurface,
-                  )
-                }
-              }
-
-              items(comboPlans, key = { it.id }) { combo ->
-                ComboPlanCard(
-                  combo = combo,
-                  isPaying = uiState.payingPlanId == combo.id,
-                  canPay = canPay,
-                  onRenewComboClick = { onPayComboClick(combo) },
-                  onBookComboClick = { onBookConnectionWithPlan(combo.speedMbps, PlanDuration.DAYS_30) },
+                  onBookConnectionClick = { onBookConnectionWithPlan(0, PlanDuration.DAYS_30) },
                 )
               }
             }
@@ -663,6 +639,7 @@ fun FiberPlansScreen(
   }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun FiberPlanCard(
   plan: FiberPlan,
@@ -698,26 +675,30 @@ fun FiberPlanCard(
           horizontalArrangement = Arrangement.SpaceBetween,
           verticalAlignment = Alignment.CenterVertically,
         ) {
-          Column(modifier = Modifier.weight(1f)) {
-            Row(
-              verticalAlignment = Alignment.CenterVertically,
+          Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+            FlowRow(
               horizontalArrangement = Arrangement.spacedBy(8.dp),
+              verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
               Text(
                 text = "${plan.speedMbps} Mbps",
                 style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
                 color = Color.White,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
               )
               if (plan.isPopular) {
                 Surface(
                   shape = RoundedCornerShape(16.dp),
                   color = Color.White.copy(alpha = 0.25f),
+                  modifier = Modifier.align(Alignment.CenterVertically),
                 ) {
                   Text(
-                    text = "MOST POPULAR",
+                    text = "POPULAR",
                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                     color = Color.White,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                    maxLines = 1,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                   )
                 }
               }
@@ -727,6 +708,8 @@ fun FiberPlanCard(
               text = plan.subtitle,
               style = MaterialTheme.typography.bodyMedium,
               color = Color.White.copy(alpha = 0.9f),
+              maxLines = 2,
+              overflow = TextOverflow.Ellipsis,
             )
           }
 
@@ -735,11 +718,13 @@ fun FiberPlanCard(
               text = "₹${selectedRateOption.priceInr}",
               style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
               color = Color.White,
+              maxLines = 1,
             )
             Text(
               text = selectedRateOption.monthlyRateText,
               style = MaterialTheme.typography.labelMedium,
               color = Color.White.copy(alpha = 0.9f),
+              maxLines = 1,
             )
           }
         }
@@ -749,9 +734,10 @@ fun FiberPlanCard(
         modifier = Modifier.padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
       ) {
-        Row(
+        FlowRow(
           modifier = Modifier.fillMaxWidth(),
-          horizontalArrangement = Arrangement.SpaceBetween,
+          horizontalArrangement = Arrangement.spacedBy(12.dp),
+          verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
           plan.perks.forEach { perk ->
             Text(
@@ -791,6 +777,7 @@ fun FiberPlanCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
               ) {
                 Row(
+                  modifier = Modifier.weight(1f).padding(end = 8.dp),
                   verticalAlignment = Alignment.CenterVertically,
                   horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
@@ -845,16 +832,17 @@ fun FiberPlanCard(
 
         Spacer(modifier = Modifier.height(2.dp))
 
-        Row(
+        Column(
           modifier = Modifier.fillMaxWidth(),
-          horizontalArrangement = Arrangement.spacedBy(10.dp),
+          verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
           Button(
             onClick = { onRenewPayClick(selectedDuration) },
             enabled = !isPaying && canPay,
             shape = MaterialTheme.shapes.medium,
             colors = ButtonDefaults.buttonColors(containerColor = plan.headerColor),
-            modifier = Modifier.weight(1f).height(48.dp).testTag("renew_pay_${plan.speedMbps}_${selectedDuration.days}"),
+            contentPadding = PaddingValues(horizontal = 12.dp),
+            modifier = Modifier.fillMaxWidth().height(48.dp).testTag("renew_pay_${plan.speedMbps}_${selectedDuration.days}"),
           ) {
             if (isPaying) {
               CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = Color.White)
@@ -862,9 +850,10 @@ fun FiberPlanCard(
               Icon(imageVector = Icons.Rounded.Payment, contentDescription = null, modifier = Modifier.size(16.dp))
               Spacer(modifier = Modifier.width(6.dp))
               Text(
-                text = "Renew / Pay ₹${selectedRateOption.priceInr}",
-                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                text = "Renew / Pay ₹${selectedRateOption.priceInr} →",
+                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                 maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
               )
             }
           }
@@ -874,12 +863,14 @@ fun FiberPlanCard(
             shape = MaterialTheme.shapes.medium,
             border = BorderStroke(1.5.dp, plan.headerColor),
             colors = ButtonDefaults.outlinedButtonColors(contentColor = plan.headerColor),
-            modifier = Modifier.weight(1f).height(48.dp).testTag("book_connection_${plan.speedMbps}_${selectedDuration.days}"),
+            contentPadding = PaddingValues(horizontal = 12.dp),
+            modifier = Modifier.fillMaxWidth().height(48.dp).testTag("book_connection_${plan.speedMbps}_${selectedDuration.days}"),
           ) {
             Text(
-              text = "Book @ ₹300 →",
-              style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+              text = "Book Connection @ ₹300 →",
+              style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
               maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
             )
           }
         }
@@ -888,6 +879,7 @@ fun FiberPlanCard(
   }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun IptvPlanCard(
   plan: IptvPlan,
@@ -906,7 +898,7 @@ private fun IptvPlanCard(
       color = if (plan.isBestValue) GoldAmber else colorScheme.outline.copy(alpha = 0.4f)
     ),
     shadowElevation = if (plan.isBestValue) 6.dp else 2.dp,
-    modifier = Modifier.fillMaxWidth(),
+    modifier = Modifier.fillMaxWidth().testTag("iptv_card_${plan.id}"),
   ) {
     Column(modifier = Modifier.fillMaxWidth()) {
       Box(
@@ -920,37 +912,36 @@ private fun IptvPlanCard(
           horizontalArrangement = Arrangement.SpaceBetween,
           verticalAlignment = Alignment.CenterVertically,
         ) {
-          Column(modifier = Modifier.weight(1f)) {
-            Row(
-              verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-              Text(
-                text = plan.title,
-                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                color = Color.White,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-              )
-              if (plan.isBestValue) {
-                Surface(
-                  shape = RoundedCornerShape(16.dp),
-                  color = GoldAmber,
-                ) {
-                  Text(
-                    text = "BEST VALUE",
-                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
-                    color = Color.Black,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                  )
-                }
+          Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+            if (plan.isBestValue) {
+              Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = GoldAmber,
+                modifier = Modifier.padding(bottom = 4.dp),
+              ) {
+                Text(
+                  text = "BEST VALUE",
+                  style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                  color = Color.Black,
+                  maxLines = 1,
+                  modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                )
               }
             }
+            Text(
+              text = plan.title,
+              style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+              color = Color.White,
+              maxLines = 2,
+              overflow = TextOverflow.Ellipsis,
+            )
             Spacer(modifier = Modifier.height(2.dp))
             Text(
               text = plan.subtitle,
               style = MaterialTheme.typography.bodySmall,
               color = Color.White.copy(alpha = 0.9f),
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
             )
           }
 
@@ -959,11 +950,13 @@ private fun IptvPlanCard(
               text = "₹${plan.priceInr}",
               style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.ExtraBold),
               color = Color.White,
+              maxLines = 1,
             )
             Text(
               text = plan.validityLabel,
               style = MaterialTheme.typography.labelSmall,
               color = Color.White.copy(alpha = 0.9f),
+              maxLines = 1,
             )
           }
         }
@@ -985,16 +978,17 @@ private fun IptvPlanCard(
 
         HorizontalDivider(color = colorScheme.outline.copy(alpha = 0.3f))
 
-        Row(
+        Column(
           modifier = Modifier.fillMaxWidth(),
-          horizontalArrangement = Arrangement.spacedBy(10.dp),
+          verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
           Button(
             onClick = onPayClick,
             enabled = !isPaying && canPay,
             shape = MaterialTheme.shapes.medium,
             colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFEA580C)),
-            modifier = Modifier.weight(1f).height(48.dp).testTag("iptv_pay_${plan.id}"),
+            contentPadding = PaddingValues(horizontal = 12.dp),
+            modifier = Modifier.fillMaxWidth().height(48.dp).testTag("iptv_pay_${plan.id}"),
           ) {
             if (isPaying) {
               CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = Color.White)
@@ -1002,8 +996,8 @@ private fun IptvPlanCard(
               Icon(imageVector = Icons.Rounded.Payment, contentDescription = null, modifier = Modifier.size(16.dp))
               Spacer(modifier = Modifier.width(6.dp))
               Text(
-                text = "Pay / Renew ₹${plan.priceInr} →",
-                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                text = "Activate IPTV ₹${plan.priceInr} →",
+                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
               )
@@ -1015,155 +1009,12 @@ private fun IptvPlanCard(
             shape = MaterialTheme.shapes.medium,
             border = BorderStroke(1.5.dp, plan.headerColor),
             colors = ButtonDefaults.outlinedButtonColors(contentColor = plan.headerColor),
-            modifier = Modifier.weight(1f).height(48.dp).testTag("iptv_book_${plan.id}"),
+            contentPadding = PaddingValues(horizontal = 12.dp),
+            modifier = Modifier.fillMaxWidth().height(48.dp).testTag("iptv_book_${plan.id}"),
           ) {
             Text(
-              text = "Book @ ₹300 →",
-              style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-              maxLines = 1,
-              overflow = TextOverflow.Ellipsis,
-            )
-          }
-        }
-      }
-    }
-  }
-}
-
-@Composable
-private fun ComboPlanCard(
-  combo: ComboPlan,
-  isPaying: Boolean,
-  canPay: Boolean = true,
-  onRenewComboClick: () -> Unit,
-  onBookComboClick: () -> Unit,
-) {
-  val colorScheme = MaterialTheme.colorScheme
-
-  Surface(
-    shape = MaterialTheme.shapes.large,
-    color = colorScheme.surface,
-    border = BorderStroke(
-      width = if (combo.isPopular) 2.dp else 1.dp,
-      color = if (combo.isPopular) combo.headerColor else colorScheme.outline.copy(alpha = 0.4f)
-    ),
-    shadowElevation = if (combo.isPopular) 6.dp else 2.dp,
-    modifier = Modifier.fillMaxWidth().testTag("combo_card_${combo.speedMbps}"),
-  ) {
-    Column(modifier = Modifier.fillMaxWidth()) {
-      Box(
-        modifier = Modifier
-          .fillMaxWidth()
-          .background(combo.headerColor)
-          .padding(horizontal = 16.dp, vertical = 14.dp),
-      ) {
-        Row(
-          modifier = Modifier.fillMaxWidth(),
-          horizontalArrangement = Arrangement.SpaceBetween,
-          verticalAlignment = Alignment.CenterVertically,
-        ) {
-          Column(modifier = Modifier.weight(1f)) {
-            Row(
-              verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-              Text(
-                text = combo.title,
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                color = Color.White,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-              )
-              if (combo.isPopular) {
-                Surface(
-                  shape = RoundedCornerShape(16.dp),
-                  color = GoldAmber,
-                ) {
-                  Text(
-                    text = "BEST COMBO",
-                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
-                    color = Color.Black,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                  )
-                }
-              }
-            }
-            Spacer(modifier = Modifier.height(2.dp))
-            Text(
-              text = combo.subtitle,
-              style = MaterialTheme.typography.bodySmall,
-              color = Color.White.copy(alpha = 0.9f),
-            )
-          }
-
-          Column(horizontalAlignment = Alignment.End) {
-            Text(
-              text = "₹${combo.priceInr}",
-              style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.ExtraBold),
-              color = Color.White,
-            )
-            Text(
-              text = combo.validityLabel,
-              style = MaterialTheme.typography.labelSmall,
-              color = Color.White.copy(alpha = 0.9f),
-            )
-          }
-        }
-      }
-
-      Column(
-        modifier = Modifier.padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
-      ) {
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-          combo.perks.forEach { perk ->
-            Text(
-              text = perk,
-              style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
-              color = colorScheme.onSurfaceVariant,
-            )
-          }
-        }
-
-        HorizontalDivider(color = colorScheme.outline.copy(alpha = 0.3f))
-
-        Row(
-          modifier = Modifier.fillMaxWidth(),
-          horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-          Button(
-            onClick = onRenewComboClick,
-            enabled = !isPaying && canPay,
-            shape = MaterialTheme.shapes.medium,
-            colors = ButtonDefaults.buttonColors(containerColor = combo.headerColor),
-            contentPadding = PaddingValues(horizontal = 8.dp),
-            modifier = Modifier.weight(1f).height(48.dp).testTag("combo_pay_${combo.id}"),
-          ) {
-            if (isPaying) {
-              CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = Color.White)
-            } else {
-              Icon(imageVector = Icons.Rounded.Payment, contentDescription = null, modifier = Modifier.size(15.dp))
-              Spacer(modifier = Modifier.width(4.dp))
-              Text(
-                text = "Renew Combo ₹${combo.priceInr}",
-                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-              )
-            }
-          }
-
-          OutlinedButton(
-            onClick = onBookComboClick,
-            shape = MaterialTheme.shapes.medium,
-            border = BorderStroke(1.5.dp, combo.headerColor),
-            colors = ButtonDefaults.outlinedButtonColors(contentColor = combo.headerColor),
-            contentPadding = PaddingValues(horizontal = 8.dp),
-            modifier = Modifier.weight(1f).height(48.dp).testTag("combo_book_${combo.id}"),
-          ) {
-            Text(
-              text = "Book Combo @ ₹300",
-              style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+              text = "Book Connection @ ₹300 →",
+              style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
               maxLines = 1,
               overflow = TextOverflow.Ellipsis,
             )

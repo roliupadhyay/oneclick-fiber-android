@@ -100,6 +100,15 @@ import com.example.auth.VerifiedCustomerSession
 import com.example.data.AppNotice
 import com.example.data.AppUpdateConfig
 import com.example.data.OneClickLinks
+import com.example.data.SupportTicketCreatedResult
+import com.example.ui.components.AnimatedBookNowHeroCard
+import com.example.ui.components.GoogleReviewsSectionCard
+import com.example.ui.components.INSTANT_CAT_NO_INTERNET
+import com.example.ui.components.INSTANT_CAT_RED_LOS
+import com.example.ui.components.InstantComplaintTicketDialog
+import com.example.ui.components.NeighborRewardsSectionCard
+import com.example.ui.components.RedLosSelfCheckCard
+import com.example.ui.components.SmartPromoCarousel
 import com.example.ui.theme.GoldAmber
 import com.example.ui.theme.OneClickFiberTheme
 import com.example.ui.theme.RoyalBluePrimary
@@ -121,12 +130,20 @@ fun OneClickHomeScreen(
   onFiberPlansClick: () -> Unit = {},
   onOpenInternetPlansClick: () -> Unit = onFiberPlansClick,
   onOpenIptvPlansClick: () -> Unit = onFiberPlansClick,
-  onOpenComboPlansClick: () -> Unit = onFiberPlansClick,
   onRenewPlanClick: () -> Unit = {},
   onViewReceiptClick: () -> Unit = {},
   onTrackConnectionClick: () -> Unit = {},
   onWifiRadarClick: () -> Unit = {},
   onSupportClick: () -> Unit = {},
+  customerDisplayName: String = "",
+  referralCode: String = "OCF-KLYNE",
+  onShareReferralWhatsApp: (channel: String) -> Unit = {},
+  submittingComplaintCategory: String? = null,
+  instantTicketResult: Pair<String, SupportTicketCreatedResult>? = null,
+  instantTicketError: String? = null,
+  onInstantComplaintClick: (category: String, priority: String, description: String) -> Unit = { _, _, _ -> },
+  onDismissInstantTicketDialog: () -> Unit = {},
+  onConsumeInstantTicketError: () -> Unit = {},
   modifier: Modifier = Modifier,
 ) {
   val context = LocalContext.current
@@ -139,6 +156,13 @@ fun OneClickHomeScreen(
 
   var contentVisible by remember { mutableStateOf(false) }
   LaunchedEffect(Unit) { contentVisible = true }
+
+  LaunchedEffect(instantTicketError) {
+    val err = instantTicketError ?: return@LaunchedEffect
+    snackbarHostState.currentSnackbarData?.dismiss()
+    snackbarHostState.showSnackbar(message = err, duration = SnackbarDuration.Long)
+    onConsumeInstantTicketError()
+  }
 
   val colorScheme = MaterialTheme.colorScheme
 
@@ -176,6 +200,7 @@ fun OneClickHomeScreen(
           versionName = versionName,
           unreadNoticeCount = unreadNoticeCount,
           activeSession = activeSession,
+          customerDisplayName = customerDisplayName,
           onBellClick = onBellClick,
           onProfileClick = { if (activeSession != null) onOpenDashboardClick() else onCustomerLoginClick?.invoke() },
         )
@@ -212,48 +237,43 @@ fun OneClickHomeScreen(
               )
             }
 
-            // MyJio-Style 2 Side-by-Side Hero Cards (Book @ ₹300 & Customer Login)
-            Row(
-              modifier = Modifier.fillMaxWidth(),
-              horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-              MyJioHeroCard(
-                title = "Book @ ₹300/-",
-                subtitle = "New Fiber Connection",
-                badgeText = "Offer",
-                badgeColor = GoldAmber,
-                containerColor = colorScheme.surface,
-                modifier = Modifier.weight(1f),
-                onClick = {
-                  if (onBookNowClick != null) onBookNowClick()
-                  else {
-                    scope.launch {
-                      snackbarHostState.currentSnackbarData?.dismiss()
-                      snackbarHostState.showSnackbar(message = bookingNotice, duration = SnackbarDuration.Short)
-                    }
+            // MyJio-Style Animated "New Connection Book Now ₹300/-" Hero Card
+            AnimatedBookNowHeroCard(
+              onBookNowClick = {
+                if (onBookNowClick != null) onBookNowClick()
+                else {
+                  scope.launch {
+                    snackbarHostState.currentSnackbarData?.dismiss()
+                    snackbarHostState.showSnackbar(message = bookingNotice, duration = SnackbarDuration.Short)
                   }
-                },
-              )
+                }
+              },
+            )
 
-              MyJioHeroCard(
-                title = if (activeSession != null) "My Account" else "Customer Login",
-                subtitle = if (activeSession != null) "Active Member" else "OTP Bills & Plans",
-                badgeText = if (activeSession != null) "Verified" else "Secure",
-                badgeColor = VerificationSuccessEmerald,
-                containerColor = colorScheme.surface,
-                modifier = Modifier.weight(1f),
-                onClick = {
-                  if (activeSession != null) onOpenDashboardClick()
-                  else if (onCustomerLoginClick != null) onCustomerLoginClick()
-                  else {
-                    scope.launch {
-                      snackbarHostState.currentSnackbarData?.dismiss()
-                      snackbarHostState.showSnackbar(message = loginNotice, duration = SnackbarDuration.Short)
-                    }
+            // Auto-Sliding Smart Promo Carousel (HorizontalPager + expanding pill dots)
+            SmartPromoCarousel(
+              onBookClick = {
+                if (onBookNowClick != null) onBookNowClick()
+              },
+              onInternetPlansClick = onOpenInternetPlansClick,
+              onIptvPlansClick = onOpenIptvPlansClick,
+            )
+
+            // Compact Verified Member / Customer Login Action Strip
+            MyJioAccountStripCard(
+              activeSession = activeSession,
+              customerDisplayName = customerDisplayName,
+              onClick = {
+                if (activeSession != null) onOpenDashboardClick()
+                else if (onCustomerLoginClick != null) onCustomerLoginClick()
+                else {
+                  scope.launch {
+                    snackbarHostState.currentSnackbarData?.dismiss()
+                    snackbarHostState.showSnackbar(message = loginNotice, duration = SnackbarDuration.Short)
                   }
-                },
-              )
-            }
+                }
+              },
+            )
 
             // 4-Column Compact Quick Grid (White Rounded Tiles with Colored Icons)
             MyJioQuickGridSection(
@@ -278,18 +298,61 @@ fun OneClickHomeScreen(
               },
             )
 
-            // 3 Separate Plan Entry Cards / Tiles
-            ThreePlanCategoriesSection(
+            // 2 Clean Plan Category Cards (Only Internet Plans & One IPTV & OTT)
+            TwoPlanCategoriesSection(
               onInternetPlansClick = onOpenInternetPlansClick,
               onIptvPlansClick = onOpenIptvPlansClick,
-              onComboPlansClick = onOpenComboPlansClick,
             )
 
             // Royal Blue Offer Banner Card
             RoyalBlueOfferBanner(onViewPlansClick = onFiberPlansClick)
 
-            CommunityAndSocialCard()
+            // Section 3: "Fix No Internet / Red LOS Light" 2-Step Self-Check & Instant Ticket Card
+            RedLosSelfCheckCard(
+              isSubmittingCategory = submittingComplaintCategory,
+              onRedLosClick = {
+                onInstantComplaintClick(
+                  INSTANT_CAT_RED_LOS,
+                  "Urgent",
+                  "Customer completed 2-step router self-check (Power & Fiber Patch Cord). Red LOS light is blinking.",
+                )
+              },
+              onNoInternetClick = {
+                onInstantComplaintClick(
+                  INSTANT_CAT_NO_INTERNET,
+                  "High",
+                  "Customer completed 2-step router self-check (Power & Fiber Patch Cord). Reporting No Internet / Slow Wi-Fi.",
+                )
+              },
+            )
+
+            // Section 2: Neighbor Rewards Card (Dark-Green / Gold Gradient + Trilingual WhatsApp Share)
+            NeighborRewardsSectionCard(
+              referralCode = referralCode,
+              onShareWhatsAppLogged = onShareReferralWhatsApp,
+              onOpenError = { message ->
+                scope.launch {
+                  snackbarHostState.currentSnackbarData?.dismiss()
+                  snackbarHostState.showSnackbar(message = message, duration = SnackbarDuration.Short)
+                }
+              },
+            )
+
+            // Section 1: Customer Reviews & Google Ratings Card (4.8 ★ out of 5)
+            GoogleReviewsSectionCard()
           }
+        }
+
+        instantTicketResult?.let { (category, created) ->
+          InstantComplaintTicketDialog(
+            category = category,
+            ticketResult = created,
+            onOpenSupportClick = {
+              onDismissInstantTicketDialog()
+              onSupportClick()
+            },
+            onDismiss = onDismissInstantTicketDialog,
+          )
         }
 
         var selectedPolicy by remember { mutableStateOf<Pair<String, String>?>(null) }
@@ -336,11 +399,19 @@ private fun BrandTopHeader(
   versionName: String,
   unreadNoticeCount: Int,
   activeSession: VerifiedCustomerSession?,
+  customerDisplayName: String = "",
   onBellClick: () -> Unit,
   onProfileClick: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
   val colorScheme = MaterialTheme.colorScheme
+  val greetingText =
+    when {
+      activeSession == null -> "Welcome to OneClick Fiber"
+      customerDisplayName.isNotBlank() -> "Welcome back, $customerDisplayName"
+      else -> "Welcome back, ${activeSession.identifier.take(18)}"
+    }
+
   Row(
     modifier = modifier.fillMaxWidth().testTag("brand_header"),
     verticalAlignment = Alignment.CenterVertically,
@@ -364,16 +435,21 @@ private fun BrandTopHeader(
         )
       }
 
-      Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+      Column(
+        modifier = Modifier.weight(1f),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+      ) {
         Text(
-          text = "ONECLICK INTERNET BROADBAND SERVICES",
+          text = "ONECLICK INTERNET BROADBAND SERVICES • Fiber Broadband",
           style = MaterialTheme.typography.titleSmall.copy(
             fontWeight = FontWeight.ExtraBold,
-            lineHeight = 15.sp,
+            fontSize = 12.sp,
+            lineHeight = 14.5.sp,
           ),
           color = colorScheme.onBackground,
           maxLines = 2,
           overflow = TextOverflow.Ellipsis,
+          softWrap = true,
           modifier = Modifier.testTag("brand_title"),
         )
         Row(
@@ -381,17 +457,21 @@ private fun BrandTopHeader(
           horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
           Icon(
-            imageVector = Icons.Rounded.LocationOn,
+            imageVector = if (activeSession != null) Icons.Rounded.VerifiedUser else Icons.Rounded.LocationOn,
             contentDescription = null,
-            tint = RoyalBluePrimary,
+            tint = if (activeSession != null) VerificationSuccessEmerald else RoyalBluePrimary,
             modifier = Modifier.size(12.dp),
           )
           Text(
-            text = "Fiber Broadband • Kalyan East • PIN 421306",
-            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
-            color = colorScheme.onSurfaceVariant,
+            text = greetingText,
+            style = MaterialTheme.typography.labelSmall.copy(
+              fontWeight = FontWeight.Bold,
+              color = if (activeSession != null) VerificationSuccessEmerald else RoyalBluePrimary,
+            ),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
+            softWrap = true,
+            modifier = Modifier.testTag("header_greeting_text"),
           )
         }
       }
@@ -458,69 +538,99 @@ private fun BrandTopHeader(
 }
 
 @Composable
-private fun MyJioHeroCard(
-  title: String,
-  subtitle: String,
-  badgeText: String,
-  badgeColor: Color,
-  containerColor: Color,
+private fun MyJioAccountStripCard(
+  activeSession: VerifiedCustomerSession?,
+  customerDisplayName: String,
   onClick: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
   val colorScheme = MaterialTheme.colorScheme
+  val isLoggedIn = activeSession != null
+  val accentColor = if (isLoggedIn) VerificationSuccessEmerald else RoyalBluePrimary
 
   Surface(
     onClick = onClick,
     shape = MaterialTheme.shapes.large,
-    color = containerColor,
-    border = BorderStroke(1.dp, colorScheme.outline),
+    color = colorScheme.surface,
+    border = BorderStroke(1.dp, accentColor.copy(alpha = 0.35f)),
     shadowElevation = 2.dp,
-    modifier = modifier.testTag("myjio_hero_card_${title.take(4)}"),
+    modifier = modifier.fillMaxWidth().testTag("myjio_account_strip_card"),
   ) {
-    Column(
-      modifier = Modifier.fillMaxWidth().padding(16.dp),
-      verticalArrangement = Arrangement.spacedBy(10.dp),
+    Row(
+      modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.SpaceBetween,
     ) {
       Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
+        modifier = Modifier.weight(1f).padding(end = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
       ) {
         Surface(
-          shape = RoundedCornerShape(50),
-          color = badgeColor.copy(alpha = 0.15f),
+          shape = RoundedCornerShape(12.dp),
+          color = accentColor.copy(alpha = 0.14f),
+          modifier = Modifier.size(42.dp),
+        ) {
+          Box(contentAlignment = Alignment.Center) {
+            Icon(
+              imageVector = if (isLoggedIn) Icons.Rounded.VerifiedUser else Icons.Rounded.Person,
+              contentDescription = null,
+              tint = accentColor,
+              modifier = Modifier.size(22.dp),
+            )
+          }
+        }
+        Column(
+          modifier = Modifier.weight(1f),
+          verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
           Text(
-            text = badgeText,
-            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-            color = badgeColor,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+            text =
+              if (isLoggedIn) {
+                customerDisplayName.ifBlank { "My OneClick Account" }
+              } else {
+                "Customer Login (OTP)"
+              },
+            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+            color = colorScheme.onSurface,
             maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+          )
+          Text(
+            text =
+              if (isLoggedIn) "Active Member • Manage Plan, Bills & Support"
+              else "View PDF bills, active validity & renew online",
+            style = MaterialTheme.typography.bodySmall,
+            color = colorScheme.onSurfaceVariant,
+            softWrap = true,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
           )
         }
-        Icon(
-          imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
-          contentDescription = null,
-          tint = RoyalBluePrimary,
-          modifier = Modifier.size(16.dp),
-        )
       }
 
-      Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text(
-          text = title,
-          style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-          color = colorScheme.onSurface,
-          maxLines = 1,
-          overflow = TextOverflow.Ellipsis,
-        )
-        Text(
-          text = subtitle,
-          style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
-          color = colorScheme.onSurfaceVariant,
-          maxLines = 1,
-          overflow = TextOverflow.Ellipsis,
-        )
+      Surface(
+        shape = RoundedCornerShape(50),
+        color = accentColor.copy(alpha = 0.14f),
+      ) {
+        Row(
+          modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+          Text(
+            text = if (isLoggedIn) "Open" else "Login",
+            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+            color = accentColor,
+            maxLines = 1,
+          )
+          Icon(
+            imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+            contentDescription = null,
+            tint = accentColor,
+            modifier = Modifier.size(14.dp),
+          )
+        }
       }
     }
   }
@@ -1035,10 +1145,9 @@ private fun LegalPolicyDialog(
 }
 
 @Composable
-private fun ThreePlanCategoriesSection(
+private fun TwoPlanCategoriesSection(
   onInternetPlansClick: () -> Unit,
   onIptvPlansClick: () -> Unit,
-  onComboPlansClick: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
   val colorScheme = MaterialTheme.colorScheme
@@ -1055,35 +1164,29 @@ private fun ThreePlanCategoriesSection(
       verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
       Text(
-        text = "Explore Our 3 Plan Categories",
+        text = "Choose Your Plan Category",
         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
         color = colorScheme.onSurface,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
       )
 
       Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         PlanCategoryEntryCard(
-          title = "🌐 Internet Plans",
-          subtitle = "Only High-Speed Fiber",
+          title = "🌐 Only Internet Plans",
+          subtitle = "High-Speed FTTH Fiber • 50–500 Mbps",
           icon = Icons.Rounded.Wifi,
           accentColor = RoyalBluePrimary,
           onClick = onInternetPlansClick,
           testTag = "card_internet_plans",
         )
         PlanCategoryEntryCard(
-          title = "📺 IPTV & OTT",
-          subtitle = "Live TV & OTT Packs",
+          title = "📺 One IPTV & OTT",
+          subtitle = "5 Standalone Live TV & OTT Packs",
           icon = Icons.Rounded.Tv,
-          accentColor = Color(0xFF059669), // Emerald
+          accentColor = Color(0xFF059669),
           onClick = onIptvPlansClick,
           testTag = "card_iptv_plans",
-        )
-        PlanCategoryEntryCard(
-          title = "🎁 Combo Plans",
-          subtitle = "Fiber + IPTV Bundles",
-          icon = Icons.Rounded.CardGiftcard,
-          accentColor = Color(0xFFEA580C), // Orange
-          onClick = onComboPlansClick,
-          testTag = "card_combo_plans",
         )
       }
     }
@@ -1113,6 +1216,7 @@ private fun PlanCategoryEntryCard(
       horizontalArrangement = Arrangement.SpaceBetween,
     ) {
       Row(
+        modifier = Modifier.weight(1f).padding(end = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
       ) {

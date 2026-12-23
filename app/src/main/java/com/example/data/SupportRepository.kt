@@ -30,6 +30,8 @@ object SupportCategories {
 data class SupportTicketCreatedResult(
   val ticketNo: String,
   val completionOtp: String,
+  val trackId: String = "",
+  val invoiceNo: String = "",
 )
 
 class SupportRepository(
@@ -91,12 +93,116 @@ class SupportRepository(
         SupportTicketCreatedResult(
           ticketNo = ticketNo.ifBlank { ref.id },
           completionOtp = completionOtp,
+          trackId = trackId,
+          invoiceNo = invoiceNo,
         )
       )
     } catch (e: CancellationException) {
       throw e
     } catch (e: Exception) {
       handleFirestoreError(e, OperationType.CREATE, TICKETS_COLLECTION)
+      Result.failure(e)
+    }
+  }
+
+  /**
+   * 1-tap instant complaint ticket from the Home Screen 2-step Self-Check card.
+   * Writes directly to `(default)` Firestore `tickets` collection (project `oneclick-internet`)
+   * with `COMP/XXXXX` Track ID, 4-digit Safe Closure OTP, and `AdminSync` lock-screen alert flags.
+   */
+  suspend fun createInstantComplaintTicket(
+    session: VerifiedCustomerSession?,
+    customerName: String,
+    userId: String,
+    mobile: String,
+    email: String,
+    category: String,
+    description: String,
+    priority: String = "High",
+  ): Result<SupportTicketCreatedResult> {
+    val db =
+      firestore ?: return Result.failure(IllegalStateException("Firestore service is unavailable."))
+    val cleanMobile =
+      mobile.filter(Char::isDigit).takeLast(10).ifBlank {
+        if (session != null && session.channel != OtpChannel.EMAIL) {
+          session.identifier.filter(Char::isDigit).takeLast(10)
+        } else {
+          ""
+        }
+      }
+    val cleanEmail =
+      email.trim().ifBlank {
+        if (session?.channel == OtpChannel.EMAIL) session.identifier.trim() else ""
+      }
+    val cleanUserId = userId.trim().ifBlank { session?.customerId?.trim().orEmpty() }
+    val resolvedName =
+      customerName.trim().ifBlank {
+        cleanUserId.ifBlank {
+          cleanMobile.takeIf { it.isNotBlank() }?.let { "Subscriber $it" } ?: "OneClick Subscriber"
+        }
+      }
+    val ticketNo = "TKT-${System.currentTimeMillis().toString().takeLast(6)}-${Random.nextInt(100, 999)}"
+    val trackId = TrackingAndInvoiceHelper.generateTrackId(TrackingAndInvoiceHelper.PREFIX_COMP)
+    val invoiceNo = TrackingAndInvoiceHelper.generateInvoiceNo()
+    val completionOtp = TechnicianTrackingHelper.generateCompletionOtp()
+
+    val alertTitle = "🚨 $priority Complaint: $category ($trackId)"
+    val alertBody =
+      "$resolvedName${if (cleanMobile.isNotBlank()) " • $cleanMobile" else ""} reported $category. Safe Closure OTP: $completionOtp"
+
+    return try {
+      val payload =
+        hashMapOf<String, Any>(
+          "ticketNo" to ticketNo,
+          "trackId" to trackId,
+          "invoiceNo" to invoiceNo,
+          "category" to category.trim(),
+          "issueType" to category.trim(),
+          "description" to description.trim(),
+          "priority" to priority,
+          "customerName" to resolvedName,
+          "userId" to cleanUserId,
+          "mobile" to cleanMobile,
+          "email" to cleanEmail,
+          "status" to "Open",
+          "technicianStatus" to ConnectionBooking.STATUS_AWAITING_TECHNICIAN,
+          "completionOtp" to completionOtp,
+          "safeClosureOtp" to completionOtp,
+          "notifyAdmin" to true,
+          "adminAlertSent" to true,
+          "alertTarget" to "AdminSync",
+          "alertType" to "LOCK_SCREEN_ALERT",
+          "alertTitle" to alertTitle,
+          "alertBody" to alertBody,
+          "source" to KycDocumentTypes.APP_SOURCE,
+          "selfCheckCompleted" to true,
+          "timestamp" to FieldValue.serverTimestamp(),
+          "createdAt" to FieldValue.serverTimestamp(),
+        )
+      val ref = db.collection(LEGACY_TICKETS_COLLECTION).add(payload).await()
+
+      activityRepository?.logActivity(
+        type = TYPE_SUPPORT_TICKET,
+        customerName = resolvedName,
+        userId = cleanUserId,
+        mobile = cleanMobile,
+        email = cleanEmail,
+        details = "[ADMINSYNC ALERT] $trackId ($category) • Safe Closure OTP: $completionOtp • ${description.trim().take(120)}",
+        status = "Open",
+      )
+
+      Result.success(
+        SupportTicketCreatedResult(
+          ticketNo = ticketNo.ifBlank { ref.id },
+          completionOtp = completionOtp,
+          trackId = trackId,
+          invoiceNo = invoiceNo,
+        )
+      )
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      handleFirestoreError(e, OperationType.CREATE, LEGACY_TICKETS_COLLECTION)
       Result.failure(e)
     }
   }

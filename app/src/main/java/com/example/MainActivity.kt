@@ -55,6 +55,7 @@ import com.example.data.BookingRepository
 import com.example.data.OneClickLinks
 import com.example.data.PlansAndPaymentsRepository
 import com.example.data.SupportRepository
+import com.example.data.SupportTicketCreatedResult
 import com.example.firebase.FirebaseProvider
 import com.example.notifications.NotificationHealthWorker
 import com.example.notifications.NotificationHelper
@@ -254,6 +255,11 @@ class MainActivity : ComponentActivity() {
             .observePaymentGateways()
             .collectAsStateWithLifecycle(initialValue = PaymentGatewaysConfig())
         val appScope = rememberCoroutineScope()
+        var submittingComplaintCategory by remember { mutableStateOf<String?>(null) }
+        var instantTicketResult by remember {
+          mutableStateOf<Pair<String, SupportTicketCreatedResult>?>(null)
+        }
+        var instantTicketError by remember { mutableStateOf<String?>(null) }
 
         val bookingViewModel: BookingViewModel =
           viewModel(
@@ -678,7 +684,6 @@ class MainActivity : ComponentActivity() {
                     onSubscriberIdentifierChange = plansViewModel::onSubscriberIdentifierChange,
                     onPayPlanClick = { plan, duration -> plansViewModel.startPayUCheckout(context, plan, duration) },
                     onPayIptvClick = { plan -> plansViewModel.startIptvPayUCheckout(context, plan) },
-                    onPayComboClick = { combo -> plansViewModel.startComboPayUCheckout(context, combo) },
                     onBookConnectionWithPlan = { _, _ ->
                       bookingViewModel.resetForm()
                       setCurrentScreen(AppScreen.BOOKING)
@@ -829,7 +834,6 @@ class MainActivity : ComponentActivity() {
                     onFiberPlansClick = { openPlans(isRenewal = false, from = AppScreen.HOME, initialTab = 0) },
                     onOpenInternetPlansClick = { openPlans(isRenewal = false, from = AppScreen.HOME, initialTab = 0) },
                     onOpenIptvPlansClick = { openPlans(isRenewal = false, from = AppScreen.HOME, initialTab = 1) },
-                    onOpenComboPlansClick = { openPlans(isRenewal = false, from = AppScreen.HOME, initialTab = 2) },
                     onRenewPlanClick = { openPlans(isRenewal = true, from = AppScreen.HOME, initialTab = 0) },
                     onViewReceiptClick = { openViewBill(AppScreen.HOME) },
                     onTrackConnectionClick = { openTracker(AppScreen.HOME) },
@@ -838,6 +842,85 @@ class MainActivity : ComponentActivity() {
                       setCurrentScreen(AppScreen.WIFI_RADAR)
                     },
                     onSupportClick = { openSupport(AppScreen.HOME) },
+                    customerDisplayName = dashboardUiState.summary.customerName,
+                    referralCode = dashboardUiState.summary.referralCode,
+                    onShareReferralWhatsApp = { channel ->
+                      val session = activeSession
+                      val summary = dashboardUiState.summary
+                      appScope.launch {
+                        activityRepository.logActivity(
+                          type = SupportRepository.TYPE_REFERRAL_SHARED,
+                          customerName = summary.customerName.ifBlank { "Guest Referrer" },
+                          userId = summary.userId.ifBlank { session?.customerId.orEmpty() },
+                          mobile =
+                            if (session != null && session.channel != OtpChannel.EMAIL) {
+                              session.identifier
+                            } else {
+                              summary.mobile
+                            },
+                          email =
+                            if (session?.channel == OtpChannel.EMAIL) session.identifier
+                            else summary.email,
+                          details =
+                            "Shared Neighbor Rewards referral code ${summary.referralCode} via $channel (${OneClickLinks.WEBSITE_URL})",
+                          status = "Logged",
+                        )
+                      }
+                    },
+                    submittingComplaintCategory = submittingComplaintCategory,
+                    instantTicketResult = instantTicketResult,
+                    instantTicketError = instantTicketError,
+                    onInstantComplaintClick = { category, priority, description ->
+                      if (submittingComplaintCategory == null) {
+                        submittingComplaintCategory = category
+                        val session = activeSession
+                        val summary = dashboardUiState.summary
+                        appScope.launch {
+                          supportRepository
+                            .createInstantComplaintTicket(
+                              session = session,
+                              customerName = summary.customerName,
+                              userId = summary.userId.ifBlank { session?.customerId.orEmpty() },
+                              mobile =
+                                summary.mobile.ifBlank {
+                                  if (session != null && session.channel != OtpChannel.EMAIL) {
+                                    session.identifier
+                                  } else {
+                                    ""
+                                  }
+                                },
+                              email =
+                                summary.email.ifBlank {
+                                  if (session?.channel == OtpChannel.EMAIL) session.identifier
+                                  else ""
+                                },
+                              category = category,
+                              description = description,
+                              priority = priority,
+                            )
+                            .onSuccess { created ->
+                              submittingComplaintCategory = null
+                              instantTicketResult = category to created
+                              NotificationHelper.showHighPriorityAlert(
+                                context = appInstance,
+                                title = "Ticket Raised: ${created.trackId}",
+                                body =
+                                  "$category • Safe Closure OTP: ${created.completionOtp} • Alert sent to AdminSync.",
+                                notificationKey = "instant_ticket_${created.trackId}",
+                                wakeScreen = false,
+                              )
+                            }
+                            .onFailure { error ->
+                              submittingComplaintCategory = null
+                              instantTicketError =
+                                error.localizedMessage
+                                  ?: "Could not submit complaint ticket right now. Please try again."
+                            }
+                        }
+                      }
+                    },
+                    onDismissInstantTicketDialog = { instantTicketResult = null },
+                    onConsumeInstantTicketError = { instantTicketError = null },
                   )
                 }
               }
