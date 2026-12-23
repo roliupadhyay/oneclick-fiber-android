@@ -311,4 +311,23 @@
     <string name="tech_tracker_step_3_ticket">3. Resolved</string>
     <string name="safe_otp_title">🔐 Safe Completion OTP: %1$s</string>
     <string name="safe_otp_subtitle">Share this 4-digit OTP with the OneClick technician ONLY after your fiber &amp; Wi-Fi speed are working properly.</string>
+
+    <!-- Community, Google Review, Instagram & Legal Policies -->
+    <string name="home_community_title">Community &amp; Feedback</string>
+    <string name="home_community_subtitle">Share your experience &amp; stay connected</string>
+    <string name="home_rate_google_button">⭐ Rate Us on Google</string>
+    <string name="home_follow_insta_button">📸 Follow on Instagram</string>
+    <string name="footer_terms_link">Terms &amp; Conditions</string>
+    <string name="footer_refund_link">No Refund Policy</string>
+    <string name="footer_privacy_link">Privacy Policy</string>
+    <string name="footer_registered_address">OneClick Internet Broadband Services, Kalyan East, Maharashtra - 421306</string>
+
+    <string name="policy_dialog_close">Close</string>
+    <string name="policy_terms_title">Terms &amp; Conditions</string>
+    <string name="policy_refund_title">Strict No Refund Policy</string>
+    <string name="policy_privacy_title">Privacy Policy</string>
+
+    <string name="policy_terms_content">1. Service Area: OneClick Fiber provides high-speed FTTH broadband and IPTV services exclusively in Kalyan East, Maharashtra (PIN 421306).\n\n2. Fair Usage Policy (FUP): Unlimited plans are subject to network integrity and residential fair usage guidelines.\n\n3. ONT Router Care: Customer premises equipment (ONT/ONU router) remains the property of OneClick Internet Broadband Services unless purchased outright.\n\n4. Account Security: Customers are responsible for maintaining account security via OTP authentication.</string>
+    <string name="policy_refund_content">1. New Connection Booking (₹300/-): Once the new fiber connection booking is placed and site survey or fiber installation (Connection Done) is completed, the ₹300/- booking and installation fee is 100% Non-Refundable.\n\n2. Plan Renewal / Recharge: Once any broadband or IPTV plan renewal payment (30, 180, 365, or 730 days) is processed and activated on the customer User ID, no refund, cancellation, or transfer will be issued under any circumstances.\n\n3. Failed / Duplicate Transaction: Only in case of an auto-debited failed transaction where validity was not added, verified refunds (if any) are settled back to the original payment source within 5–7 business days.</string>
+    <string name="policy_privacy_content">1. Data Collection: We collect only necessary customer details (Name, Mobile, WhatsApp, Service Address, KYC ID) required for fiber installation and billing.\n\n2. No Third-Party Sharing: Your personal data and mobile number are never sold or shared with external third-party advertisers.\n\n3. Security: All transactions and session verifications are securely encrypted.</string>
 </resources>

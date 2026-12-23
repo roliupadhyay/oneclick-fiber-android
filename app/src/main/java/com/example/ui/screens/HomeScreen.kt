@@ -47,6 +47,7 @@ import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.TrackChanges
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material.icons.rounded.Wifi
+import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -79,6 +80,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -267,7 +269,29 @@ fun OneClickHomeScreen(
                 }
               }
             )
+
+            CommunityAndSocialCard()
           }
+        }
+
+        var selectedPolicy by remember { mutableStateOf<Pair<String, String>?>(null) }
+        LegalPolicyFooterSection(
+          onOpenPolicy = { title, resKey -> selectedPolicy = title to resKey }
+        )
+
+        selectedPolicy?.let { (title, resKey) ->
+          val contentText = stringResource(
+            id = when (resKey) {
+              "policy_refund_content" -> R.string.policy_refund_content
+              "policy_privacy_content" -> R.string.policy_privacy_content
+              else -> R.string.policy_terms_content
+            }
+          )
+          LegalPolicyDialog(
+            title = title,
+            content = contentText,
+            onDismiss = { selectedPolicy = null },
+          )
         }
 
         Text(
@@ -1110,6 +1134,211 @@ private fun WhatsAppSupportCard(
       }
     }
   }
+}
+
+@Composable
+private fun CommunityAndSocialCard(
+  modifier: Modifier = Modifier,
+) {
+  val context = LocalContext.current
+  val colorScheme = MaterialTheme.colorScheme
+
+  Surface(
+    modifier = modifier.fillMaxWidth().testTag("community_social_card"),
+    shape = MaterialTheme.shapes.large,
+    color = colorScheme.surface,
+    border = BorderStroke(1.dp, colorScheme.primary.copy(alpha = 0.4f)),
+    tonalElevation = 2.dp,
+  ) {
+    Column(
+      modifier = Modifier.fillMaxWidth().padding(20.dp),
+      verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+      ) {
+        Surface(
+          shape = RoundedCornerShape(14.dp),
+          color = colorScheme.primaryContainer,
+          border = BorderStroke(1.dp, colorScheme.primary.copy(alpha = 0.35f)),
+          modifier = Modifier.size(44.dp),
+        ) {
+          Box(contentAlignment = Alignment.Center) {
+            Icon(
+              imageVector = Icons.Rounded.Star,
+              contentDescription = null,
+              tint = colorScheme.primary,
+              modifier = Modifier.size(22.dp),
+            )
+          }
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+          Text(
+            text = stringResource(id = R.string.home_community_title),
+            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+            color = colorScheme.onSurface,
+          )
+          Text(
+            text = stringResource(id = R.string.home_community_subtitle),
+            style = MaterialTheme.typography.bodySmall,
+            color = colorScheme.onSurfaceVariant,
+          )
+        }
+      }
+
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+      ) {
+        Button(
+          onClick = {
+            runCatching {
+              val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://share.google/aIKSZfDkHM8kPh8c7"))
+              context.startActivity(intent)
+            }
+          },
+          shape = MaterialTheme.shapes.medium,
+          colors = ButtonDefaults.buttonColors(
+            containerColor = colorScheme.secondary,
+            contentColor = colorScheme.onSecondary,
+          ),
+          contentPadding = PaddingValues(horizontal = 8.dp),
+          modifier = Modifier.weight(1f).height(48.dp).testTag("rate_google_button"),
+        ) {
+          Text(
+            text = stringResource(id = R.string.home_rate_google_button),
+            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+          )
+        }
+
+        OutlinedButton(
+          onClick = {
+            runCatching {
+              val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://www.instagram.com/oneclickinternetbroadband/"))
+              context.startActivity(intent)
+            }
+          },
+          shape = MaterialTheme.shapes.medium,
+          border = BorderStroke(1.25.dp, colorScheme.primary.copy(alpha = 0.75f)),
+          colors = ButtonDefaults.outlinedButtonColors(
+            containerColor = colorScheme.primaryContainer.copy(alpha = 0.25f),
+            contentColor = colorScheme.primary,
+          ),
+          contentPadding = PaddingValues(horizontal = 8.dp),
+          modifier = Modifier.weight(1f).height(48.dp).testTag("follow_insta_button"),
+        ) {
+          Text(
+            text = stringResource(id = R.string.home_follow_insta_button),
+            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+          )
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun LegalPolicyFooterSection(
+  onOpenPolicy: (String, String) -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  val colorScheme = MaterialTheme.colorScheme
+  Column(
+    modifier = modifier.fillMaxWidth().padding(vertical = 8.dp),
+    horizontalAlignment = Alignment.CenterHorizontally,
+    verticalArrangement = Arrangement.spacedBy(8.dp),
+  ) {
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      horizontalArrangement = Arrangement.Center,
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      Text(
+        text = stringResource(id = R.string.footer_terms_link),
+        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+        color = colorScheme.primary,
+        modifier = Modifier
+          .clickable { onOpenPolicy("Terms & Conditions", "policy_terms_content") }
+          .padding(horizontal = 6.dp, vertical = 4.dp)
+          .testTag("footer_terms_link"),
+      )
+      Text(text = " • ", color = colorScheme.onSurfaceVariant)
+      Text(
+        text = stringResource(id = R.string.footer_refund_link),
+        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+        color = colorScheme.primary,
+        modifier = Modifier
+          .clickable { onOpenPolicy("Strict No Refund Policy", "policy_refund_content") }
+          .padding(horizontal = 6.dp, vertical = 4.dp)
+          .testTag("footer_refund_link"),
+      )
+      Text(text = " • ", color = colorScheme.onSurfaceVariant)
+      Text(
+        text = stringResource(id = R.string.footer_privacy_link),
+        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+        color = colorScheme.primary,
+        modifier = Modifier
+          .clickable { onOpenPolicy("Privacy Policy", "policy_privacy_content") }
+          .padding(horizontal = 6.dp, vertical = 4.dp)
+          .testTag("footer_privacy_link"),
+      )
+    }
+
+    Text(
+      text = stringResource(id = R.string.footer_registered_address),
+      style = MaterialTheme.typography.labelSmall,
+      color = colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+      textAlign = TextAlign.Center,
+      modifier = Modifier.testTag("footer_address"),
+    )
+  }
+}
+
+@Composable
+private fun LegalPolicyDialog(
+  title: String,
+  content: String,
+  onDismiss: () -> Unit,
+) {
+  val colorScheme = MaterialTheme.colorScheme
+  androidx.compose.material3.AlertDialog(
+    onDismissRequest = onDismiss,
+    title = {
+      Text(
+        text = title,
+        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+        color = colorScheme.onSurface,
+      )
+    },
+    text = {
+      Column(
+        modifier = Modifier.verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
+        Text(
+          text = content,
+          style = MaterialTheme.typography.bodyMedium,
+          color = colorScheme.onSurfaceVariant,
+        )
+      }
+    },
+    confirmButton = {
+      Button(
+        onClick = onDismiss,
+        colors = ButtonDefaults.buttonColors(containerColor = colorScheme.primary),
+      ) {
+        Text(stringResource(id = R.string.policy_dialog_close))
+      }
+    },
+    containerColor = colorScheme.surface,
+    shape = MaterialTheme.shapes.large,
+    modifier = Modifier.testTag("legal_policy_dialog"),
+  )
 }
 
 @Composable
