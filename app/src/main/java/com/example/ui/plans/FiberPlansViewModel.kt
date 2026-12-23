@@ -4,8 +4,12 @@ import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.ActivityAndServiceRepository
+import com.example.data.ComboPlan
+import com.example.data.ComboPlanCatalog
 import com.example.data.FiberPlan
 import com.example.data.FiberPlanCatalog
+import com.example.data.IptvPlan
+import com.example.data.IptvPlanCatalog
 import com.example.data.PlanDuration
 import com.example.data.PlansAndPaymentsRepository
 import com.example.data.TrackingAndInvoiceHelper
@@ -18,9 +22,13 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 data class FiberPlansUiState(
+  val selectedTab: Int = 0, // 0: Only Internet, 1: IPTV & OTT, 2: Combo Plans
   val selectedDuration: PlanDuration = PlanDuration.DAYS_30,
   val selectedSpeedMbps: Int = 100,
   val plans: List<FiberPlan> = FiberPlanCatalog.getCompletePlans(),
+  val iptvPlans: List<IptvPlan> = IptvPlanCatalog.plans,
+  val comboPlans: List<ComboPlan> = ComboPlanCatalog.comboPlans,
+  val selectedIptvCategory: String = "Live TV HD Channels",
   val subscriberIdentifier: String = "",
   val identifierError: String? = null,
   val payingPlanId: String? = null,
@@ -45,10 +53,15 @@ class FiberPlansViewModel(
   private val _uiState = MutableStateFlow(FiberPlansUiState())
   val uiState: StateFlow<FiberPlansUiState> = _uiState.asStateFlow()
 
+  fun selectTab(tabIndex: Int) {
+    _uiState.update { it.copy(selectedTab = tabIndex.coerceIn(0, 2), checkoutError = null, checkoutMessage = null) }
+  }
+
   fun configureMode(
     isRenewal: Boolean,
     prefillIdentifier: String,
     preselectDays: Int? = null,
+    initialTab: Int = 0,
   ) {
     _uiState.update { state ->
       val nextId =
@@ -62,6 +75,7 @@ class FiberPlansViewModel(
           ?: state.selectedDuration
       val autoVerified = isRenewal && nextId.isNotBlank()
       state.copy(
+        selectedTab = initialTab.coerceIn(0, 2),
         isRenewalMode = isRenewal,
         selectedDuration = nextDuration,
         subscriberIdentifier = nextId,
@@ -117,10 +131,6 @@ class FiberPlansViewModel(
     }
   }
 
-  fun selectSpeed(speedMbps: Int) {
-    _uiState.update { it.copy(selectedSpeedMbps = speedMbps, checkoutError = null, checkoutMessage = null) }
-  }
-
   fun selectDuration(duration: PlanDuration) {
     _uiState.update { state ->
       state.copy(
@@ -129,6 +139,10 @@ class FiberPlansViewModel(
         checkoutMessage = null,
       )
     }
+  }
+
+  fun selectIptvCategory(category: String) {
+    _uiState.update { it.copy(selectedIptvCategory = category) }
   }
 
   fun startPayUCheckout(
@@ -140,12 +154,6 @@ class FiberPlansViewModel(
     val price = rateOption.priceInr
     val current = _uiState.value
     val identifier = current.subscriberIdentifier.trim()
-    if (current.isRenewalMode && !current.isVerified && identifier.length < 4) {
-      _uiState.update {
-        it.copy(identifierError = "Please verify your account or enter your User ID / Mobile.")
-      }
-      return
-    }
 
     val digitsOnly = identifier.filter(Char::isDigit).takeLast(10)
     val maybeMobile =
@@ -241,6 +249,172 @@ class FiberPlansViewModel(
                 error.message?.takeIf(String::isNotBlank)
                   ?: "Unable to connect to PayU checkout service.",
             )
+          }
+        }
+    }
+  }
+
+  fun startIptvPayUCheckout(
+    context: Context,
+    plan: IptvPlan,
+  ) {
+    val price = plan.priceInr
+    val current = _uiState.value
+    val identifier = current.subscriberIdentifier.trim()
+    val digitsOnly = identifier.filter(Char::isDigit).takeLast(10)
+    val maybeMobile = if (digitsOnly.length == 10) digitsOnly else null
+    val maybeEmail = if (identifier.contains("@")) identifier else null
+    val txnId = "OCF-IPTV-${System.currentTimeMillis()}-${(1000..9999).random()}"
+    val trackId = TrackingAndInvoiceHelper.generateTrackId(TrackingAndInvoiceHelper.PREFIX_RENEW)
+    val invoiceNo = TrackingAndInvoiceHelper.generateInvoiceNo()
+
+    _uiState.update { it.copy(payingPlanId = plan.id, checkoutError = null, checkoutMessage = null, lastTxnId = txnId) }
+
+    viewModelScope.launch(safeHandler) {
+      if (current.isRenewalMode) {
+        runCatching {
+          repository.recordRenewalPayment(
+            txnId = txnId,
+            trackId = trackId,
+            invoiceNo = invoiceNo,
+            customerName = current.verifiedCustomerName.ifBlank { identifier.ifBlank { "IPTV Subscriber" } },
+            userId = identifier.ifBlank { maybeMobile ?: "ocf_iptv_customer" },
+            mobile = maybeMobile.orEmpty(),
+            email = maybeEmail.orEmpty(),
+            planName = plan.title,
+            planPackage = plan.validityLabel,
+            speedMbps = 0,
+            validityDays = 30,
+            amount = price.toDouble(),
+            paymentMethod = "PayU UPI",
+          )
+        }
+      }
+
+      val result =
+        PayUCheckoutClient.createPlanCheckoutSession(
+          txnId = txnId,
+          amount = price,
+          productInfo = "${plan.title} - ${plan.validityLabel}",
+          customerIdentifier = identifier.ifBlank { "IPTV Customer" },
+          mobile = maybeMobile,
+          email = maybeEmail,
+          planId = plan.id,
+          speedMbps = 0,
+          validityDays = 30,
+          isRenewal = current.isRenewalMode,
+        )
+
+      result
+        .onSuccess { session ->
+          activityRepository?.let { activityRepo ->
+            launch {
+              activityRepo.logActivity(
+                type = ActivityAndServiceRepository.TYPE_PLAN_RENEWAL,
+                customerName = identifier,
+                userId = identifier,
+                mobile = maybeMobile.orEmpty(),
+                email = maybeEmail.orEmpty(),
+                details = "${plan.title} (${plan.validityLabel}) ₹$price • TrackID: $trackId • Invoice: $invoiceNo • Txn: $txnId",
+                status = "Initiated",
+              )
+            }
+          }
+          val launched = PayUCheckoutClient.launchInCustomTab(context, session.checkoutUrl)
+          _uiState.update {
+            it.copy(
+              payingPlanId = null,
+              checkoutMessage = if (launched) "PayU checkout opened for ${plan.title} (₹$price). Track ID: $trackId" else null,
+              checkoutError = if (launched) null else "Could not open browser for PayU checkout.",
+            )
+          }
+        }
+        .onFailure { error ->
+          _uiState.update {
+            it.copy(payingPlanId = null, checkoutError = error.message ?: "Unable to connect to PayU checkout service.")
+          }
+        }
+    }
+  }
+
+  fun startComboPayUCheckout(
+    context: Context,
+    plan: ComboPlan,
+  ) {
+    val price = plan.priceInr
+    val current = _uiState.value
+    val identifier = current.subscriberIdentifier.trim()
+    val digitsOnly = identifier.filter(Char::isDigit).takeLast(10)
+    val maybeMobile = if (digitsOnly.length == 10) digitsOnly else null
+    val maybeEmail = if (identifier.contains("@")) identifier else null
+    val txnId = "OCF-CMB-${System.currentTimeMillis()}-${(1000..9999).random()}"
+    val trackId = TrackingAndInvoiceHelper.generateTrackId(TrackingAndInvoiceHelper.PREFIX_RENEW)
+    val invoiceNo = TrackingAndInvoiceHelper.generateInvoiceNo()
+
+    _uiState.update { it.copy(payingPlanId = plan.id, checkoutError = null, checkoutMessage = null, lastTxnId = txnId) }
+
+    viewModelScope.launch(safeHandler) {
+      if (current.isRenewalMode) {
+        runCatching {
+          repository.recordRenewalPayment(
+            txnId = txnId,
+            trackId = trackId,
+            invoiceNo = invoiceNo,
+            customerName = current.verifiedCustomerName.ifBlank { identifier.ifBlank { "Combo Subscriber" } },
+            userId = identifier.ifBlank { maybeMobile ?: "ocf_combo_customer" },
+            mobile = maybeMobile.orEmpty(),
+            email = maybeEmail.orEmpty(),
+            planName = plan.title,
+            planPackage = plan.validityLabel,
+            speedMbps = plan.speedMbps,
+            validityDays = 30,
+            amount = price.toDouble(),
+            paymentMethod = "PayU UPI",
+          )
+        }
+      }
+
+      val result =
+        PayUCheckoutClient.createPlanCheckoutSession(
+          txnId = txnId,
+          amount = price,
+          productInfo = "${plan.title} - ${plan.validityLabel}",
+          customerIdentifier = identifier.ifBlank { "Combo Customer" },
+          mobile = maybeMobile,
+          email = maybeEmail,
+          planId = plan.id,
+          speedMbps = plan.speedMbps,
+          validityDays = 30,
+          isRenewal = current.isRenewalMode,
+        )
+
+      result
+        .onSuccess { session ->
+          activityRepository?.let { activityRepo ->
+            launch {
+              activityRepo.logActivity(
+                type = ActivityAndServiceRepository.TYPE_PLAN_RENEWAL,
+                customerName = identifier,
+                userId = identifier,
+                mobile = maybeMobile.orEmpty(),
+                email = maybeEmail.orEmpty(),
+                details = "${plan.title} (${plan.validityLabel}) ₹$price • TrackID: $trackId • Invoice: $invoiceNo • Txn: $txnId",
+                status = "Initiated",
+              )
+            }
+          }
+          val launched = PayUCheckoutClient.launchInCustomTab(context, session.checkoutUrl)
+          _uiState.update {
+            it.copy(
+              payingPlanId = null,
+              checkoutMessage = if (launched) "PayU checkout opened for ${plan.title} (₹$price). Track ID: $trackId" else null,
+              checkoutError = if (launched) null else "Could not open browser for PayU checkout.",
+            )
+          }
+        }
+        .onFailure { error ->
+          _uiState.update {
+            it.copy(payingPlanId = null, checkoutError = error.message ?: "Unable to connect to PayU checkout service.")
           }
         }
     }

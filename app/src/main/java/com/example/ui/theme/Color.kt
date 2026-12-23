@@ -2,26 +2,34 @@ package com.example.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-// Option 1 — Modern Dark Mode palette for OneClick Fiber
-val ObsidianBackground = Color(0xFF090D16)
-val DeepNavyGradientStart = Color(0xFF0D1526)
-val SlateSurface = Color(0xFF111827)
-val SlateSurfaceElevated = Color(0xFF162033)
-val SlateBorder = Color(0xFF1E293B)
+// MyJio-Inspired Light Mode Palette for OneClick Fiber
+val MyJioBackground = Color(0xFFF3F7FF)
+val MyJioSurfaceWhite = Color(0xFFFFFFFF)
+val MyJioSurfaceVariant = Color(0xFFF8FAFC)
+val MyJioBorderSubtle = Color(0xFFE2E8F0)
 
-val ElectricCyan = Color(0xFF00E5FF)
-val ElectricCyanMuted = Color(0xFF00B8D4)
-val ElectricCyanContainer = Color(0xFF072B36)
-val OnElectricCyanContainer = Color(0xFFA5F3FC)
+val RoyalBluePrimary = Color(0xFF0A2885)
+val VibrantBlue = Color(0xFF1D4ED8)
+val LightBlueContainer = Color(0xFFEFF6FF)
 
-val AmberGold = Color(0xFFFFB300)
+val DarkSlateText = Color(0xFF0F172A)
+val MutedSubtitle = Color(0xFF475569)
+val MutedGreyText = Color(0xFF64748B)
+
+val GoldAmber = Color(0xFFF59E0B)
+val GoldAmberContainer = Color(0xFFFEF3C7)
+val OnGoldAmber = Color(0xFF78350F)
+
+// Aliases for compatibility with other components
+val AmberGold = GoldAmber
 val AmberGoldLight = Color(0xFFFFCA28)
-val AmberGoldContainer = Color(0xFF332300)
-val OnAmberGold = Color(0xFF090D16)
+val AmberGoldContainer = GoldAmberContainer
+val OnAmberGold = OnGoldAmber
 
-val TextPrimary = Color(0xFFF8FAFC)
-val TextSecondary = Color(0xFF94A3B8)
-val TextTertiary = Color(0xFF64748B)
+val ElectricCyan = VibrantBlue
+val ElectricCyanMuted = Color(0xFF00B8D4)
+val ElectricCyanContainer = LightBlueContainer
+val OnElectricCyanContainer = RoyalBluePrimary
 
 val VerificationErrorRed = Color(0xFFEF4444)
 val VerificationSuccessEmerald = Color(0xFF10B981)
@@ -31,6 +39,6 @@ val ReceiptPaperSubtle = Color(0xFFF8FAFC)
 val ReceiptPaperBorder = Color(0xFFCBD5E1)
 val ReceiptInkDark = Color(0xFF0F172A)
 val ReceiptInkMuted = Color(0xFF475569)
-val ReceiptHeaderNavy = Color(0xFF0B192C)
+val ReceiptHeaderNavy = Color(0xFF0A2885)
 val ReceiptPaidBg = Color(0xFFDCFCE7)
 val ReceiptPaidInk = Color(0xFF166534)

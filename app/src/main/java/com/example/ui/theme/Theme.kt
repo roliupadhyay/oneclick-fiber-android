@@ -3,40 +3,35 @@ package com.example.ui.theme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
-import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.unit.dp
 
-private val OneClickDarkColorScheme =
-  darkColorScheme(
-    primary = ElectricCyan,
-    onPrimary = ObsidianBackground,
-    primaryContainer = ElectricCyanContainer,
-    onPrimaryContainer = OnElectricCyanContainer,
-    secondary = AmberGold,
-    onSecondary = OnAmberGold,
-    secondaryContainer = AmberGoldContainer,
-    onSecondaryContainer = AmberGoldLight,
-    tertiary = AmberGoldLight,
-    onTertiary = OnAmberGold,
-    background = ObsidianBackground,
-    onBackground = TextPrimary,
-    surface = SlateSurface,
-    onSurface = TextPrimary,
-    surfaceVariant = SlateSurfaceElevated,
-    onSurfaceVariant = TextSecondary,
-    outline = SlateBorder,
-    outlineVariant = SlateBorder,
-    surfaceContainerLowest = ObsidianBackground,
-    surfaceContainerLow = SlateSurface,
-    surfaceContainer = SlateSurface,
-    surfaceContainerHigh = SlateSurfaceElevated,
-    surfaceContainerHighest = SlateBorder,
+private val MyJioLightColorScheme =
+  lightColorScheme(
+    primary = RoyalBluePrimary,
+    onPrimary = MyJioSurfaceWhite,
+    primaryContainer = LightBlueContainer,
+    onPrimaryContainer = RoyalBluePrimary,
+    secondary = VibrantBlue,
+    onSecondary = MyJioSurfaceWhite,
+    secondaryContainer = LightBlueContainer,
+    onSecondaryContainer = RoyalBluePrimary,
+    tertiary = GoldAmber,
+    onTertiary = OnGoldAmber,
+    background = MyJioBackground,
+    onBackground = DarkSlateText,
+    surface = MyJioSurfaceWhite,
+    onSurface = DarkSlateText,
+    surfaceVariant = MyJioSurfaceVariant,
+    onSurfaceVariant = MutedSubtitle,
+    outline = MyJioBorderSubtle,
+    outlineVariant = MyJioBorderSubtle,
   )
 
 private val OneClickShapes =
   Shapes(
-    small = RoundedCornerShape(10.dp),
+    small = RoundedCornerShape(12.dp),
     medium = RoundedCornerShape(16.dp),
     large = RoundedCornerShape(24.dp),
     extraLarge = RoundedCornerShape(28.dp),
@@ -45,7 +40,7 @@ private val OneClickShapes =
 @Composable
 fun OneClickFiberTheme(content: @Composable () -> Unit) {
   MaterialTheme(
-    colorScheme = OneClickDarkColorScheme,
+    colorScheme = MyJioLightColorScheme,
     typography = OneClickTypography,
     shapes = OneClickShapes,
     content = content,

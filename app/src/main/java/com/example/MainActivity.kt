@@ -18,6 +18,9 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -25,6 +28,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
@@ -46,8 +50,10 @@ import com.example.firebase.FirebaseProvider
 import com.example.notifications.NotificationHelper
 import com.example.ui.auth.CustomerLoginViewModel
 import com.example.ui.booking.BookingViewModel
+import com.example.ui.components.AppBottomTab
 import com.example.ui.components.AppUpdateDialog
 import com.example.ui.components.NoticeCenterSheet
+import com.example.ui.components.OneClickBottomNavigationBar
 import com.example.ui.dashboard.CustomerDashboardViewModel
 import com.example.ui.home.HomeHubViewModel
 import com.example.ui.plans.FiberPlansViewModel
@@ -74,12 +80,8 @@ import com.example.widget.OneClickExpiryWidgetProvider
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-private enum class AppScreen {
+enum class AppScreen {
   HOME,
-  BOOKING,
-  LOGIN,
-  DASHBOARD,
-  PROFILE,
   PLANS,
   RENEW,
   VIEW_BILL,
@@ -87,6 +89,11 @@ private enum class AppScreen {
   TRACKER,
   HELP_REFER,
   WIFI_RADAR,
+  DASHBOARD,
+  LOGIN,
+  PROFILE,
+  BOOKING,
+  CONFIRM,
 }
 
 class MainActivity : ComponentActivity() {
@@ -300,7 +307,6 @@ class MainActivity : ComponentActivity() {
           }
         }
 
-        // Keep account, bill, profile & ticket listeners synchronized with verified login state
         LaunchedEffect(activeSession) {
           receiptViewModel.bindSession(activeSession)
           profileViewModel.bindSession(activeSession)
@@ -421,325 +427,332 @@ class MainActivity : ComponentActivity() {
             else -> "HOME"
           }
 
-        AnimatedContent(
-          targetState = targetKey,
-          transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(180)) },
-          label = "app_screen_transition",
-        ) { target ->
-          when (target) {
-            "SUPPORT" -> {
-              SupportTicketScreen(
-                uiState = supportUiState,
-                onBackClick = {
-                  setCurrentScreen(
-                    if (previousScreen == AppScreen.LOGIN || previousScreen == AppScreen.SUPPORT) {
-                      AppScreen.DASHBOARD
-                    } else {
-                      previousScreen
+        val currentTab = when (currentScreen) {
+          AppScreen.PLANS -> AppBottomTab.PLANS
+          AppScreen.RENEW -> AppBottomTab.RENEW
+          AppScreen.SUPPORT -> AppBottomTab.SUPPORT
+          AppScreen.DASHBOARD, AppScreen.LOGIN, AppScreen.PROFILE -> AppBottomTab.ACCOUNT
+          else -> AppBottomTab.HOME
+        }
+
+        androidx.compose.material3.Scaffold(
+          bottomBar = {
+            OneClickBottomNavigationBar(
+              currentTab = currentTab,
+              onTabSelected = { tab ->
+                when (tab) {
+                  AppBottomTab.HOME -> setCurrentScreen(AppScreen.HOME)
+                  AppBottomTab.PLANS -> openPlans(isRenewal = false, from = currentScreen)
+                  AppBottomTab.RENEW -> openPlans(isRenewal = true, from = currentScreen)
+                  AppBottomTab.SUPPORT -> openSupport(currentScreen)
+                  AppBottomTab.ACCOUNT -> {
+                    if (activeSession != null) setCurrentScreen(AppScreen.DASHBOARD)
+                    else {
+                      loginViewModel.resetAll()
+                      setCurrentScreen(AppScreen.LOGIN)
                     }
+                  }
+                }
+              }
+            )
+          }
+        ) { innerPadding ->
+          Box(modifier = Modifier.padding(innerPadding).fillMaxSize()) {
+            AnimatedContent(
+              targetState = targetKey,
+              transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(180)) },
+              label = "app_screen_transition",
+            ) { target ->
+              when (target) {
+                "SUPPORT" -> {
+                  SupportTicketScreen(
+                    uiState = supportUiState,
+                    onBackClick = {
+                      setCurrentScreen(
+                        if (previousScreen == AppScreen.LOGIN || previousScreen == AppScreen.SUPPORT) {
+                          AppScreen.DASHBOARD
+                        } else {
+                          previousScreen
+                        }
+                      )
+                    },
+                    onCategorySelected = supportViewModel::selectCategory,
+                    onNameChange = supportViewModel::onNameChange,
+                    onMobileChange = supportViewModel::onMobileChange,
+                    onDescriptionChange = supportViewModel::onDescriptionChange,
+                    onSubmitClick = supportViewModel::submitTicket,
                   )
-                },
-                onCategorySelected = supportViewModel::selectCategory,
-                onNameChange = supportViewModel::onNameChange,
-                onMobileChange = supportViewModel::onMobileChange,
-                onDescriptionChange = supportViewModel::onDescriptionChange,
-                onSubmitClick = supportViewModel::submitTicket,
-              )
-            }
+                }
 
-            "WIFI_RADAR" -> {
-              WifiRadarScreen(
-                uiState = wifiRadarUiState,
-                onStartMonitoring = wifiRadarViewModel::startMonitoring,
-                onStopMonitoring = wifiRadarViewModel::stopMonitoring,
-                onRefreshNow = wifiRadarViewModel::refreshImmediately,
-                onBackClick = {
-                  setCurrentScreen(
-                    if (previousScreen == AppScreen.WIFI_RADAR) AppScreen.HOME else previousScreen
+                "WIFI_RADAR" -> {
+                  WifiRadarScreen(
+                    uiState = wifiRadarUiState,
+                    onStartMonitoring = wifiRadarViewModel::startMonitoring,
+                    onStopMonitoring = wifiRadarViewModel::stopMonitoring,
+                    onRefreshNow = wifiRadarViewModel::refreshImmediately,
+                    onBackClick = {
+                      setCurrentScreen(
+                        if (previousScreen == AppScreen.WIFI_RADAR) AppScreen.HOME else previousScreen
+                      )
+                    },
                   )
-                },
-              )
-            }
+                }
 
-            "TRACKER" -> {
-              InstallationTrackerScreen(
-                uiState = trackerUiState,
-                onBackClick = {
-                  setCurrentScreen(
-                    if (previousScreen == AppScreen.TRACKER) AppScreen.HOME else previousScreen
+                "TRACKER" -> {
+                  InstallationTrackerScreen(
+                    uiState = trackerUiState,
+                    onBackClick = {
+                      setCurrentScreen(
+                        if (previousScreen == AppScreen.TRACKER) AppScreen.HOME else previousScreen
+                      )
+                    },
+                    onSearchQueryChange = trackerViewModel::onSearchQueryChange,
+                    onSearchClick = { trackerViewModel.search(activeSession) },
                   )
-                },
-                onSearchQueryChange = trackerViewModel::onSearchQueryChange,
-                onSearchClick = { trackerViewModel.search(activeSession) },
-              )
-            }
+                }
 
-            "HELP_REFER" -> {
-              val summary = dashboardUiState.summary
-              RouterHelpAndReferralScreen(
-                referralCode = summary.referralCode,
-                onBackClick = {
-                  setCurrentScreen(
-                    if (previousScreen == AppScreen.HELP_REFER) AppScreen.HOME else previousScreen
+                "HELP_REFER" -> {
+                  val summary = dashboardUiState.summary
+                  RouterHelpAndReferralScreen(
+                    referralCode = summary.referralCode,
+                    onBackClick = {
+                      setCurrentScreen(
+                        if (previousScreen == AppScreen.HELP_REFER) AppScreen.HOME else previousScreen
+                      )
+                    },
+                    onReferralShared = { channel ->
+                      val session = activeSession
+                      if (session != null) {
+                        appScope.launch {
+                          activityRepository.logActivity(
+                            type = "REFERRAL_SHARED",
+                            customerName = summary.customerName,
+                            userId = summary.userId.ifBlank { session.customerId.orEmpty() },
+                            mobile =
+                              if (session.channel != OtpChannel.EMAIL) session.identifier
+                              else summary.mobile,
+                            email = if (session.channel == OtpChannel.EMAIL) session.identifier else "",
+                            details = "Shared referral code ${summary.referralCode} via $channel",
+                            status = "Logged",
+                          )
+                        }
+                      }
+                    },
+                    onRaiseSupportTicketClick = { openSupport(AppScreen.HELP_REFER) },
                   )
-                },
-                onReferralShared = { channel ->
+                }
+
+                "PROFILE" -> {
                   val session = activeSession
                   if (session != null) {
-                    appScope.launch {
-                      activityRepository.logActivity(
-                        type = "REFERRAL_SHARED",
-                        customerName = summary.customerName,
-                        userId = summary.userId.ifBlank { session.customerId.orEmpty() },
-                        mobile =
-                          if (session.channel != OtpChannel.EMAIL) session.identifier
-                          else summary.mobile,
-                        email = if (session.channel == OtpChannel.EMAIL) session.identifier else "",
-                        details = "Shared referral code ${summary.referralCode} via $channel",
-                        status = "Logged",
-                      )
-                    }
-                  }
-                },
-                onRaiseSupportTicketClick = { openSupport(AppScreen.HELP_REFER) },
-              )
-            }
-
-            "PROFILE" -> {
-              val session = activeSession
-              if (session != null) {
-                CustomerProfileScreen(
-                  uiState = profileUiState,
-                  onBackClick = { setCurrentScreen(AppScreen.DASHBOARD) },
-                  onNameChange = profileViewModel::onNameChange,
-                  onMobileChange = profileViewModel::onMobileChange,
-                  onMobileFocusChange = profileViewModel::onMobileFocusChange,
-                  onEmailChange = profileViewModel::onEmailChange,
-                  onEmailFocusChange = profileViewModel::onEmailFocusChange,
-                  onUserIdChange = profileViewModel::onUserIdChange,
-                  onCurrentAddressChange = profileViewModel::onCurrentAddressChange,
-                  onSaveProfile = profileViewModel::saveProfile,
-                  onNewAreaSelected = profileViewModel::onNewAreaSelected,
-                  onNewBuildingChange = profileViewModel::onNewBuildingChange,
-                  onNewFlatNoChange = profileViewModel::onNewFlatNoChange,
-                  onSubmitAddressUpdate = profileViewModel::submitAddressUpdate,
-                  onWifiPasswordChange = profileViewModel::onWifiPasswordChange,
-                  onWifiPasswordFocusChange = profileViewModel::onWifiPasswordFocusChange,
-                  onSubmitWifiPasswordChange = profileViewModel::submitWifiPasswordChange,
-                  onMacRemarkChange = profileViewModel::onMacRemarkChange,
-                  onSubmitMacReset = profileViewModel::submitMacReset,
-                )
-              }
-            }
-
-            "VIEW_BILL" -> {
-              val session = activeSession
-              if (session != null) {
-                ReceiptScreen(
-                  session = session,
-                  uiState = receiptUiState,
-                  onBackClick = {
-                    setCurrentScreen(
-                      if (previousScreen == AppScreen.LOGIN || previousScreen == AppScreen.VIEW_BILL) {
-                        AppScreen.DASHBOARD
-                      } else {
-                        previousScreen
-                      }
+                    CustomerProfileScreen(
+                      uiState = profileUiState,
+                      onBackClick = { setCurrentScreen(AppScreen.DASHBOARD) },
+                      onNameChange = profileViewModel::onNameChange,
+                      onMobileChange = profileViewModel::onMobileChange,
+                      onMobileFocusChange = profileViewModel::onMobileFocusChange,
+                      onEmailChange = profileViewModel::onEmailChange,
+                      onEmailFocusChange = profileViewModel::onEmailFocusChange,
+                      onUserIdChange = profileViewModel::onUserIdChange,
+                      onCurrentAddressChange = profileViewModel::onCurrentAddressChange,
+                      onSaveProfile = profileViewModel::saveProfile,
+                      onNewAreaSelected = profileViewModel::onNewAreaSelected,
+                      onNewBuildingChange = profileViewModel::onNewBuildingChange,
+                      onNewFlatNoChange = profileViewModel::onNewFlatNoChange,
+                      onSubmitAddressUpdate = profileViewModel::submitAddressUpdate,
+                      onWifiPasswordChange = profileViewModel::onWifiPasswordChange,
+                      onWifiPasswordFocusChange = profileViewModel::onWifiPasswordFocusChange,
+                      onSubmitWifiPasswordChange = profileViewModel::submitWifiPasswordChange,
+                      onMacRemarkChange = profileViewModel::onMacRemarkChange,
+                      onSubmitMacReset = profileViewModel::submitMacReset,
                     )
-                  },
-                  onPrintClick = { activity, bill ->
-                    receiptViewModel.downloadAndPrintBill(activity, bill)
-                  },
-                  onShareClick = { ctx, bill -> receiptViewModel.shareBillPdf(ctx, bill) },
-                  onOpenPdfClick = { ctx, bill -> receiptViewModel.openBillPdf(ctx, bill) },
-                )
-              }
-            }
-
-            "PLANS" -> {
-              FiberPlansScreen(
-                uiState = plansUiState,
-                onBackClick = { setCurrentScreen(previousScreen) },
-                onDurationSelected = plansViewModel::selectDuration,
-                onSubscriberIdentifierChange = plansViewModel::onSubscriberIdentifierChange,
-                onPayPlanClick = { plan, duration -> plansViewModel.startPayUCheckout(context, plan, duration) },
-                onBookConnectionWithPlan = { speed, duration ->
-                  bookingViewModel.resetForm()
-                  setCurrentScreen(AppScreen.BOOKING)
-                },
-                onOpenReceiptLookup = { _ -> openViewBill(currentScreen) },
-              )
-            }
-
-            "DASHBOARD" -> {
-              val session = activeSession
-              if (session != null) {
-                CustomerDashboardScreen(
-                  session = session,
-                  firestoreDatabaseId = FirebaseProvider.DEFAULT_DATABASE_ID,
-                  dashboardState = dashboardUiState,
-                  onBookNewConnectionClick = {
-                    bookingViewModel.resetForm()
-                    setCurrentScreen(AppScreen.BOOKING)
-                  },
-                  onFiberPlansClick = { openPlans(isRenewal = false, from = AppScreen.DASHBOARD) },
-                  onRenewPlanClick = { openPlans(isRenewal = true, from = AppScreen.DASHBOARD) },
-                  onRenewSamePlanClick = { summary ->
-                    openPlans(
-                      isRenewal = true,
-                      from = AppScreen.DASHBOARD,
-                      prefillOverride = summary.userId.ifBlank { session.identifier },
-                      preselectDays = summary.validityDays.takeIf { it > 0 },
-                    )
-                  },
-                  onViewReceiptClick = { openViewBill(AppScreen.DASHBOARD) },
-                  onProfileClick = {
-                    profileViewModel.bindSession(session)
-                    setCurrentScreen(AppScreen.PROFILE)
-                  },
-                  onSupportClick = { openSupport(AppScreen.DASHBOARD) },
-                  onTrackBookingClick = { openTracker(AppScreen.DASHBOARD) },
-                  onHelpAndReferClick = { openHelpAndRefer(AppScreen.DASHBOARD) },
-                  onLogoutClick = {
-                    pendingPostLoginScreenName = null
-                    SessionStorage.clear(context.applicationContext)
-                    activeSession = null
-                    receiptViewModel.clearSession()
-                    profileViewModel.clearSession()
-                    dashboardViewModel.clearSession()
-                    supportViewModel.clearSession()
-                    loginViewModel.resetAll()
-                    setCurrentScreen(AppScreen.HOME)
-                  },
-                )
-              }
-            }
-
-            "LOGIN" -> {
-              CustomerLoginScreen(
-                uiState = loginUiState,
-                onBackClick = {
-                  pendingPostLoginScreenName = null
-                  setCurrentScreen(AppScreen.HOME)
-                },
-                onChannelSelect = loginViewModel::selectChannel,
-                onIdentifierChange = loginViewModel::onIdentifierChange,
-                onIdentifierFocusChange = loginViewModel::onIdentifierFocusChange,
-                onSendOtp = loginViewModel::sendOtp,
-                onResendOtp = loginViewModel::resendOtp,
-                onOtpChange = loginViewModel::onOtpChange,
-                onOtpFocusChange = loginViewModel::onOtpFocusChange,
-                onVerifyOtp = {
-                  loginViewModel.verifyOtp { session ->
-                    SessionStorage.save(context.applicationContext, session)
-                    activeSession = session
-                    receiptViewModel.bindSession(session)
-                    profileViewModel.bindSession(session)
-                    dashboardViewModel.bindSession(session)
-                    supportViewModel.bindSession(session)
-                    appScope.launch {
-                      activityRepository.logActivity(
-                        type = ActivityAndServiceRepository.TYPE_OTP_LOGIN,
-                        userId = session.customerId.orEmpty(),
-                        mobile = if (session.channel != OtpChannel.EMAIL) session.identifier else "",
-                        email = if (session.channel == OtpChannel.EMAIL) session.identifier else "",
-                        details = "Logged in via ${session.channel.label}",
-                        status = "Verified",
-                      )
-                    }
-                    when (pendingPostLoginScreenName) {
-                      AppScreen.VIEW_BILL.name -> {
-                        pendingPostLoginScreenName = null
-                        setPreviousScreen(AppScreen.DASHBOARD)
-                        setCurrentScreen(AppScreen.VIEW_BILL)
-                      }
-                      AppScreen.SUPPORT.name -> {
-                        pendingPostLoginScreenName = null
-                        setPreviousScreen(AppScreen.DASHBOARD)
-                        setCurrentScreen(AppScreen.SUPPORT)
-                      }
-                      else -> {
-                        pendingPostLoginScreenName = null
-                        setCurrentScreen(AppScreen.DASHBOARD)
-                      }
-                    }
                   }
-                },
-                onEditIdentifier = loginViewModel::editIdentifier,
-              )
-            }
+                }
 
-            "CONFIRM" -> {
-              val confirmation = bookingUiState.confirmation
-              if (confirmation != null) {
-                BookingConfirmationScreen(
-                  confirmation = confirmation,
-                  isRetryingPayment = bookingUiState.isRetryingPayment,
-                  onRetryPayUClick = { bookingViewModel.retryPayUCheckout(context) },
-                  onViewReceiptClick = { openViewBill(AppScreen.BOOKING) },
-                  onDoneHomeClick = {
-                    bookingViewModel.resetForm()
-                    setCurrentScreen(AppScreen.HOME)
-                  },
-                )
+                "VIEW_BILL" -> {
+                  val session = activeSession
+                  if (session != null) {
+                    ReceiptScreen(
+                      session = session,
+                      uiState = receiptUiState,
+                      onBackClick = {
+                        setCurrentScreen(
+                          if (previousScreen == AppScreen.LOGIN || previousScreen == AppScreen.VIEW_BILL) {
+                            AppScreen.DASHBOARD
+                          } else {
+                            previousScreen
+                          }
+                        )
+                      },
+                      onPrintClick = { activity, bill ->
+                        receiptViewModel.downloadAndPrintBill(activity, bill)
+                      },
+                      onShareClick = { ctx, bill -> receiptViewModel.shareBillPdf(ctx, bill) },
+                      onOpenPdfClick = { ctx, bill -> receiptViewModel.openBillPdf(ctx, bill) },
+                    )
+                  }
+                }
+
+                "PLANS" -> {
+                  FiberPlansScreen(
+                    uiState = plansUiState,
+                    onBackClick = { setCurrentScreen(previousScreen) },
+                    onDurationSelected = plansViewModel::selectDuration,
+                    onSubscriberIdentifierChange = plansViewModel::onSubscriberIdentifierChange,
+                    onPayPlanClick = { plan, duration -> plansViewModel.startPayUCheckout(context, plan, duration) },
+                    onBookConnectionWithPlan = { speed, duration ->
+                      bookingViewModel.resetForm()
+                      setCurrentScreen(AppScreen.BOOKING)
+                    },
+                    onOpenReceiptLookup = { _ -> openViewBill(currentScreen) },
+                  )
+                }
+
+                "DASHBOARD" -> {
+                  val session = activeSession
+                  if (session != null) {
+                    CustomerDashboardScreen(
+                      session = session,
+                      firestoreDatabaseId = FirebaseProvider.DEFAULT_DATABASE_ID,
+                      dashboardState = dashboardUiState,
+                      onBookNewConnectionClick = {
+                        bookingViewModel.resetForm()
+                        setCurrentScreen(AppScreen.BOOKING)
+                      },
+                      onFiberPlansClick = { openPlans(isRenewal = false, from = AppScreen.DASHBOARD) },
+                      onRenewPlanClick = { openPlans(isRenewal = true, from = AppScreen.DASHBOARD) },
+                      onRenewSamePlanClick = { summary ->
+                        openPlans(
+                          isRenewal = true,
+                          from = AppScreen.DASHBOARD,
+                          prefillOverride = summary.userId.ifBlank { session.identifier },
+                          preselectDays = summary.validityDays.takeIf { it > 0 },
+                        )
+                      },
+                      onViewReceiptClick = { openViewBill(AppScreen.DASHBOARD) },
+                      onProfileClick = {
+                        profileViewModel.bindSession(session)
+                        setCurrentScreen(AppScreen.PROFILE)
+                      },
+                      onSupportClick = { openSupport(AppScreen.DASHBOARD) },
+                      onTrackBookingClick = { openTracker(AppScreen.DASHBOARD) },
+                      onHelpAndReferClick = { openHelpAndRefer(AppScreen.DASHBOARD) },
+                      onLogoutClick = {
+                        pendingPostLoginScreenName = null
+                        activeSession = null
+                        runCatching { SessionStorage.clear(appInstance) }
+                        loginViewModel.resetAll()
+                        setCurrentScreen(AppScreen.HOME)
+                      },
+                    )
+                  }
+                }
+
+                "LOGIN" -> {
+                  CustomerLoginScreen(
+                    uiState = loginUiState,
+                    onBackClick = { setCurrentScreen(previousScreen) },
+                    onChannelSelect = loginViewModel::selectChannel,
+                    onIdentifierChange = loginViewModel::onIdentifierChange,
+                    onIdentifierFocusChange = {},
+                    onSendOtp = loginViewModel::sendOtp,
+                    onResendOtp = loginViewModel::resendOtp,
+                    onOtpChange = loginViewModel::onOtpChange,
+                    onOtpFocusChange = {},
+                    onVerifyOtp = {
+                      loginViewModel.verifyOtp { session ->
+                        activeSession = session
+                        runCatching { SessionStorage.save(appInstance, session) }
+                        val postLogin = pendingPostLoginScreenName
+                        pendingPostLoginScreenName = null
+                        if (postLogin != null) {
+                          runCatching {
+                            val targetEnum = AppScreen.valueOf(postLogin)
+                            setCurrentScreen(targetEnum)
+                          }.onFailure { setCurrentScreen(AppScreen.DASHBOARD) }
+                        } else {
+                          setCurrentScreen(AppScreen.DASHBOARD)
+                        }
+                      }
+                    },
+                    onEditIdentifier = loginViewModel::resetAll,
+                  )
+                }
+
+                "CONFIRM" -> {
+                  val confirmation = bookingUiState.confirmation
+                  if (confirmation != null) {
+                    BookingConfirmationScreen(
+                      confirmation = confirmation,
+                      isRetryingPayment = bookingUiState.isRetryingPayment,
+                      onRetryPayUClick = { bookingViewModel.retryPayUCheckout(context) },
+                      onDoneHomeClick = {
+                        bookingViewModel.resetForm()
+                        setCurrentScreen(AppScreen.HOME)
+                      },
+                      onViewReceiptClick = { openViewBill(AppScreen.HOME) },
+                    )
+                  }
+                }
+
+                "BOOKING" -> {
+                  BookingScreen(
+                    uiState = bookingUiState,
+                    onBackClick = { setCurrentScreen(AppScreen.HOME) },
+                    onFullNameChange = bookingViewModel::onFullNameChange,
+                    onMobileChange = bookingViewModel::onMobileChange,
+                    onMobileFocusChange = bookingViewModel::onMobileFocusChange,
+                    onWhatsappChange = bookingViewModel::onWhatsappChange,
+                    onWhatsappFocusChange = bookingViewModel::onWhatsappFocusChange,
+                    onSameAsMobileToggle = bookingViewModel::onSameAsMobileToggle,
+                    onEmailChange = bookingViewModel::onEmailChange,
+                    onEmailFocusChange = bookingViewModel::onEmailFocusChange,
+                    onAreaSelected = bookingViewModel::onAreaSelected,
+                    onBuildingQueryChange = bookingViewModel::onBuildingQueryChange,
+                    onBuildingSelected = bookingViewModel::onBuildingSelected,
+                    onFlatNoChange = bookingViewModel::onFlatNoChange,
+                    onDocumentTypeSelected = bookingViewModel::onDocumentTypeSelected,
+                    onShowAtInstallationToggle = bookingViewModel::onShowAtInstallationToggle,
+                    onKycDocumentPicked = { uri -> bookingViewModel.onKycDocumentPicked(context, uri) },
+                    onClearKycFile = bookingViewModel::onClearKycFile,
+                    onSyncPartialLead = { bookingViewModel.syncPartialLead(context) },
+                    onDetectLocation = { bookingViewModel.detectLocation(context) },
+                    onGpsPermissionDenied = bookingViewModel::onGpsPermissionDenied,
+                    onSubmitBooking = { bookingViewModel.submitBookingAndPay(context) },
+                  )
+                }
+
+                else -> {
+                  OneClickHomeScreen(
+                    versionName = BuildConfig.VERSION_NAME,
+                    notices = homeHubState.notices,
+                    unreadNoticeCount = homeHubState.unreadCount,
+                    activeSession = activeSession,
+                    availableUpdate = homeHubState.availableUpdate,
+                    onUpdateBannerClick = homeHubViewModel::openUpdateDialog,
+                    onBellClick = homeHubViewModel::openNoticeSheet,
+                    onBookNowClick = {
+                      bookingViewModel.resetForm()
+                      setCurrentScreen(AppScreen.BOOKING)
+                    },
+                    onCustomerLoginClick = {
+                      pendingPostLoginScreenName = null
+                      loginViewModel.resetAll()
+                      setCurrentScreen(AppScreen.LOGIN)
+                    },
+                    onOpenDashboardClick = { setCurrentScreen(AppScreen.DASHBOARD) },
+                    onFiberPlansClick = { openPlans(isRenewal = false, from = AppScreen.HOME) },
+                    onRenewPlanClick = { openPlans(isRenewal = true, from = AppScreen.HOME) },
+                    onViewReceiptClick = { openViewBill(AppScreen.HOME) },
+                    onTrackConnectionClick = { openTracker(AppScreen.HOME) },
+                    onWifiRadarClick = {
+                      setPreviousScreen(AppScreen.HOME)
+                      setCurrentScreen(AppScreen.WIFI_RADAR)
+                    },
+                    onSupportClick = { openSupport(AppScreen.HOME) },
+                  )
+                }
               }
-            }
-
-            "BOOKING" -> {
-              BookingScreen(
-                uiState = bookingUiState,
-                onBackClick = { setCurrentScreen(AppScreen.HOME) },
-                onFullNameChange = bookingViewModel::onFullNameChange,
-                onMobileChange = bookingViewModel::onMobileChange,
-                onMobileFocusChange = bookingViewModel::onMobileFocusChange,
-                onWhatsappChange = bookingViewModel::onWhatsappChange,
-                onWhatsappFocusChange = bookingViewModel::onWhatsappFocusChange,
-                onSameAsMobileToggle = bookingViewModel::onSameAsMobileToggle,
-                onEmailChange = bookingViewModel::onEmailChange,
-                onEmailFocusChange = bookingViewModel::onEmailFocusChange,
-                onAreaSelected = bookingViewModel::onAreaSelected,
-                onBuildingQueryChange = bookingViewModel::onBuildingQueryChange,
-                onBuildingSelected = bookingViewModel::onBuildingSelected,
-                onFlatNoChange = bookingViewModel::onFlatNoChange,
-                onDocumentTypeSelected = bookingViewModel::onDocumentTypeSelected,
-                onShowAtInstallationToggle = bookingViewModel::onShowAtInstallationToggle,
-                onKycDocumentPicked = { uri -> bookingViewModel.onKycDocumentPicked(context, uri) },
-                onClearKycFile = bookingViewModel::onClearKycFile,
-                onSyncPartialLead = { bookingViewModel.syncPartialLead(context) },
-                onDetectLocation = { bookingViewModel.detectLocation(context) },
-                onGpsPermissionDenied = bookingViewModel::onGpsPermissionDenied,
-                onSubmitBooking = { bookingViewModel.submitBookingAndPay(context) },
-              )
-            }
-
-            else -> {
-              OneClickHomeScreen(
-                versionName = BuildConfig.VERSION_NAME,
-                notices = homeHubState.notices,
-                unreadNoticeCount = homeHubState.unreadCount,
-                activeSession = activeSession,
-                availableUpdate = homeHubState.availableUpdate,
-                onUpdateBannerClick = homeHubViewModel::openUpdateDialog,
-                onBellClick = homeHubViewModel::openNoticeSheet,
-                onBookNowClick = {
-                  bookingViewModel.resetForm()
-                  setCurrentScreen(AppScreen.BOOKING)
-                },
-                onCustomerLoginClick = {
-                  pendingPostLoginScreenName = null
-                  loginViewModel.resetAll()
-                  setCurrentScreen(AppScreen.LOGIN)
-                },
-                onOpenDashboardClick = { setCurrentScreen(AppScreen.DASHBOARD) },
-                onFiberPlansClick = { openPlans(isRenewal = false, from = AppScreen.HOME) },
-                onRenewPlanClick = { openPlans(isRenewal = true, from = AppScreen.HOME) },
-                onViewReceiptClick = { openViewBill(AppScreen.HOME) },
-                onTrackConnectionClick = { openTracker(AppScreen.HOME) },
-                onWifiRadarClick = {
-                  setPreviousScreen(AppScreen.HOME)
-                  setCurrentScreen(AppScreen.WIFI_RADAR)
-                },
-              )
             }
           }
         }
