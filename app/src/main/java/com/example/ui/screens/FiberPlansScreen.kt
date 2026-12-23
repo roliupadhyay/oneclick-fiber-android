@@ -1112,16 +1112,17 @@ private fun ComboPlanCard(
             enabled = !isPaying,
             shape = MaterialTheme.shapes.medium,
             colors = ButtonDefaults.buttonColors(containerColor = combo.headerColor),
+            contentPadding = PaddingValues(horizontal = 8.dp),
             modifier = Modifier.weight(1f).height(48.dp).testTag("combo_pay_${combo.id}"),
           ) {
             if (isPaying) {
               CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = Color.White)
             } else {
-              Icon(imageVector = Icons.Rounded.Payment, contentDescription = null, modifier = Modifier.size(16.dp))
-              Spacer(modifier = Modifier.width(6.dp))
+              Icon(imageVector = Icons.Rounded.Payment, contentDescription = null, modifier = Modifier.size(15.dp))
+              Spacer(modifier = Modifier.width(4.dp))
               Text(
                 text = "Renew Combo ₹${combo.priceInr}",
-                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
               )
@@ -1133,11 +1134,12 @@ private fun ComboPlanCard(
             shape = MaterialTheme.shapes.medium,
             border = BorderStroke(1.5.dp, combo.headerColor),
             colors = ButtonDefaults.outlinedButtonColors(contentColor = combo.headerColor),
+            contentPadding = PaddingValues(horizontal = 8.dp),
             modifier = Modifier.weight(1f).height(48.dp).testTag("combo_book_${combo.id}"),
           ) {
             Text(
-              text = "Book @ ₹300 →",
-              style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+              text = "Book Combo @ ₹300",
+              style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
               maxLines = 1,
               overflow = TextOverflow.Ellipsis,
             )

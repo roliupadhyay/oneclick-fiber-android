@@ -86,8 +86,8 @@ jobs:
               NEXT_INDEX=1
             fi
           fi
-          if [ "$NEXT_INDEX" -lt 7 ]; then
-            NEXT_INDEX=7
+          if [ "$NEXT_INDEX" -lt 9 ]; then
+            NEXT_INDEX=9
           fi
           echo "next_index=$NEXT_INDEX" >> "$GITHUB_OUTPUT"
           echo "Next build version: v$NEXT_INDEX (versionCode=$NEXT_INDEX)"

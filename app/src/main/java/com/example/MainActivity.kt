@@ -339,6 +339,7 @@ class MainActivity : ComponentActivity() {
           from: AppScreen,
           prefillOverride: String? = null,
           preselectDays: Int? = null,
+          initialTab: Int = 0,
         ) {
           setPreviousScreen(from)
           val identifier =
@@ -348,6 +349,7 @@ class MainActivity : ComponentActivity() {
             isRenewal = isRenewal,
             prefillIdentifier = identifier,
             preselectDays = preselectDays,
+            initialTab = initialTab,
           )
           setCurrentScreen(if (isRenewal) AppScreen.RENEW else AppScreen.PLANS)
         }
@@ -597,10 +599,14 @@ class MainActivity : ComponentActivity() {
                   FiberPlansScreen(
                     uiState = plansUiState,
                     onBackClick = { setCurrentScreen(previousScreen) },
+                    onTabSelected = plansViewModel::selectTab,
                     onDurationSelected = plansViewModel::selectDuration,
+                    onIptvCategorySelected = plansViewModel::selectIptvCategory,
                     onSubscriberIdentifierChange = plansViewModel::onSubscriberIdentifierChange,
                     onPayPlanClick = { plan, duration -> plansViewModel.startPayUCheckout(context, plan, duration) },
-                    onBookConnectionWithPlan = { speed, duration ->
+                    onPayIptvClick = { plan -> plansViewModel.startIptvPayUCheckout(context, plan) },
+                    onPayComboClick = { combo -> plansViewModel.startComboPayUCheckout(context, combo) },
+                    onBookConnectionWithPlan = { _, _ ->
                       bookingViewModel.resetForm()
                       setCurrentScreen(AppScreen.BOOKING)
                     },
@@ -741,8 +747,11 @@ class MainActivity : ComponentActivity() {
                       setCurrentScreen(AppScreen.LOGIN)
                     },
                     onOpenDashboardClick = { setCurrentScreen(AppScreen.DASHBOARD) },
-                    onFiberPlansClick = { openPlans(isRenewal = false, from = AppScreen.HOME) },
-                    onRenewPlanClick = { openPlans(isRenewal = true, from = AppScreen.HOME) },
+                    onFiberPlansClick = { openPlans(isRenewal = false, from = AppScreen.HOME, initialTab = 0) },
+                    onOpenInternetPlansClick = { openPlans(isRenewal = false, from = AppScreen.HOME, initialTab = 0) },
+                    onOpenIptvPlansClick = { openPlans(isRenewal = false, from = AppScreen.HOME, initialTab = 1) },
+                    onOpenComboPlansClick = { openPlans(isRenewal = false, from = AppScreen.HOME, initialTab = 2) },
+                    onRenewPlanClick = { openPlans(isRenewal = true, from = AppScreen.HOME, initialTab = 0) },
                     onViewReceiptClick = { openViewBill(AppScreen.HOME) },
                     onTrackConnectionClick = { openTracker(AppScreen.HOME) },
                     onWifiRadarClick = {

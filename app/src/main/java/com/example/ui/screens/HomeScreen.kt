@@ -41,6 +41,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.Chat
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Campaign
+import androidx.compose.material.icons.rounded.CardGiftcard
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Person
@@ -255,7 +256,8 @@ fun OneClickHomeScreen(
 
             // 4-Column Compact Quick Grid (White Rounded Tiles with Colored Icons)
             MyJioQuickGridSection(
-              onPlansClick = onFiberPlansClick,
+              onPlansClick = onOpenInternetPlansClick,
+              onIptvClick = onOpenIptvPlansClick,
               onRenewClick = onRenewPlanClick,
               onViewBillClick = onViewReceiptClick,
               onWifiRadarClick = onWifiRadarClick,
@@ -365,10 +367,13 @@ private fun BrandTopHeader(
 
       Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Text(
-          text = "OneClick Fiber",
-          style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+          text = "ONECLICK INTERNET BROADBAND SERVICES",
+          style = MaterialTheme.typography.titleSmall.copy(
+            fontWeight = FontWeight.ExtraBold,
+            lineHeight = 15.sp,
+          ),
           color = colorScheme.onBackground,
-          maxLines = 1,
+          maxLines = 2,
           overflow = TextOverflow.Ellipsis,
           modifier = Modifier.testTag("brand_title"),
         )
@@ -383,7 +388,7 @@ private fun BrandTopHeader(
             modifier = Modifier.size(12.dp),
           )
           Text(
-            text = "Kalyan East • 421306",
+            text = "Fiber Broadband • Kalyan East • PIN 421306",
             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
             color = colorScheme.onSurfaceVariant,
             maxLines = 1,
@@ -525,6 +530,7 @@ private fun MyJioHeroCard(
 @Composable
 private fun MyJioQuickGridSection(
   onPlansClick: () -> Unit,
+  onIptvClick: () -> Unit,
   onRenewClick: () -> Unit,
   onViewBillClick: () -> Unit,
   onWifiRadarClick: () -> Unit,
@@ -569,7 +575,7 @@ private fun MyJioQuickGridSection(
         horizontalArrangement = Arrangement.SpaceBetween,
       ) {
         QuickGridTile(label = "Complaint", icon = Icons.Rounded.SupportAgent, tint = Color(0xFFDC2626), onClick = onSupportClick, modifier = Modifier.weight(1f))
-        QuickGridTile(label = "IPTV & OTT", icon = Icons.Rounded.Tv, tint = Color(0xFF059669), onClick = onPlansClick, modifier = Modifier.weight(1f))
+        QuickGridTile(label = "IPTV & OTT", icon = Icons.Rounded.Tv, tint = Color(0xFF059669), onClick = onIptvClick, modifier = Modifier.weight(1f))
         QuickGridTile(label = "Track ID", icon = Icons.Rounded.TrackChanges, tint = Color(0xFFD97706), onClick = onTrackClick, modifier = Modifier.weight(1f))
         QuickGridTile(label = "WhatsApp", icon = Icons.AutoMirrored.Rounded.Chat, tint = VerificationSuccessEmerald, onClick = onWhatsAppClick, modifier = Modifier.weight(1f))
       }
@@ -1059,6 +1065,7 @@ private fun ThreePlanCategoriesSection(
         PlanCategoryEntryCard(
           title = "🌐 Internet Plans",
           subtitle = "Only High-Speed Fiber",
+          icon = Icons.Rounded.Wifi,
           accentColor = RoyalBluePrimary,
           onClick = onInternetPlansClick,
           testTag = "card_internet_plans",
@@ -1066,6 +1073,7 @@ private fun ThreePlanCategoriesSection(
         PlanCategoryEntryCard(
           title = "📺 IPTV & OTT",
           subtitle = "Live TV & OTT Packs",
+          icon = Icons.Rounded.Tv,
           accentColor = Color(0xFF059669), // Emerald
           onClick = onIptvPlansClick,
           testTag = "card_iptv_plans",
@@ -1073,6 +1081,7 @@ private fun ThreePlanCategoriesSection(
         PlanCategoryEntryCard(
           title = "🎁 Combo Plans",
           subtitle = "Fiber + IPTV Bundles",
+          icon = Icons.Rounded.CardGiftcard,
           accentColor = Color(0xFFEA580C), // Orange
           onClick = onComboPlansClick,
           testTag = "card_combo_plans",
@@ -1086,6 +1095,7 @@ private fun ThreePlanCategoriesSection(
 private fun PlanCategoryEntryCard(
   title: String,
   subtitle: String,
+  icon: androidx.compose.ui.graphics.vector.ImageVector,
   accentColor: Color,
   onClick: () -> Unit,
   testTag: String,
@@ -1115,7 +1125,7 @@ private fun PlanCategoryEntryCard(
           contentAlignment = Alignment.Center,
         ) {
           Icon(
-            imageVector = Icons.Rounded.Speed,
+            imageVector = icon,
             contentDescription = null,
             tint = accentColor,
             modifier = Modifier.size(20.dp),

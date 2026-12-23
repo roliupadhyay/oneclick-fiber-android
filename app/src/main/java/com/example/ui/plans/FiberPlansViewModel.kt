@@ -53,6 +53,16 @@ class FiberPlansViewModel(
   private val _uiState = MutableStateFlow(FiberPlansUiState())
   val uiState: StateFlow<FiberPlansUiState> = _uiState.asStateFlow()
 
+  init {
+    viewModelScope.launch(safeHandler) {
+      repository.observeComboPlans().collect { liveCombos ->
+        if (liveCombos.isNotEmpty()) {
+          _uiState.update { it.copy(comboPlans = liveCombos) }
+        }
+      }
+    }
+  }
+
   fun selectTab(tabIndex: Int) {
     _uiState.update { it.copy(selectedTab = tabIndex.coerceIn(0, 2), checkoutError = null, checkoutMessage = null) }
   }
