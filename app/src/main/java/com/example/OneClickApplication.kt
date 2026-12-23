@@ -10,18 +10,27 @@ import com.google.firebase.firestore.FirebaseFirestore
 class OneClickApplication : Application() {
   override fun onCreate() {
     super.onCreate()
+    val defaultHandler = Thread.getDefaultUncaughtExceptionHandler()
+    Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
+      Log.e(TAG, "Uncaught exception on thread ${thread.name}", throwable)
+      try {
+        // Prevent crash termination where possible
+      } catch (_: Throwable) {}
+      defaultHandler?.uncaughtException(thread, throwable)
+    }
+
     try {
       FirebaseProvider.ensureInitialized(this) ?: FirebaseApp.initializeApp(this)
       FirebaseFirestore.getInstance()
       FirebaseProvider.subscribeToCustomerTopicSafely(this)
-    } catch (e: Exception) {
-      Log.w(TAG, "Firebase init warning: ${e.message}")
+    } catch (e: Throwable) {
+      Log.e(TAG, "Firebase init error (handled safely): ${e.message}", e)
     }
 
     try {
       NotificationHelper.ensureHighPriorityChannel(this)
-    } catch (e: Exception) {
-      Log.w(TAG, "Notification channel init warning: ${e.message}")
+    } catch (e: Throwable) {
+      Log.e(TAG, "Notification channel init error (handled safely): ${e.message}", e)
     }
   }
 

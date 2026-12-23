@@ -17,7 +17,7 @@ android {
     minSdk = 24
     targetSdk = 37
     val appVersionCode =
-      project.findProperty("APP_VERSION_CODE")?.toString()?.toIntOrNull() ?: 1
+      project.findProperty("APP_VERSION_CODE")?.toString()?.toIntOrNull() ?: 7
     val appVersionName =
       project.findProperty("APP_VERSION_NAME")?.toString()?.takeIf { it.isNotBlank() }
         ?: "v$appVersionCode"
