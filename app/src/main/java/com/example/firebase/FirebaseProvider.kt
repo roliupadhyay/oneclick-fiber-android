@@ -108,23 +108,75 @@ object FirebaseProvider {
     }.getOrDefault(false)
   }
 
+  private const val TOPICS_PREFS = "oneclick_fcm_topics_prefs"
+  private const val KEY_LAST_USER_TOPIC = "last_user_topic"
+
+  private fun sanitizeCustomerTopic(rawUserId: String?): String? {
+    val clean =
+      rawUserId
+        ?.trim()
+        ?.lowercase()
+        ?.replace(Regex("[^a-z0-9._-]"), "_")
+        ?.trim('_')
+        ?.take(60)
+        .orEmpty()
+    return if (clean.isBlank()) null else "customer_$clean"
+  }
+
   fun subscribeToCustomerTopicSafely(context: Context, forceRetry: Boolean = false) {
+    syncCustomerTopics(context = context, userId = null, forceRetry = forceRetry)
+  }
+
+  /**
+   * Automatically subscribes to `"all_customers"` and, when logged in, `"customer_{userId}"`.
+   * Unsubscribes any previous user-specific topic on account switch or logout.
+   */
+  fun syncCustomerTopics(
+    context: Context,
+    userId: String?,
+    forceRetry: Boolean = false,
+  ) {
     val appContext = context.applicationContext ?: context
-    if (!forceRetry && topicSubscriptionAttempted) return
     val firebaseApp = ensureInitialized(appContext) ?: return
     if (!isPlayServicesAvailable(appContext)) {
-      Log.w(TAG, "Play Services unavailable; skipping FCM topic subscription for ${firebaseApp.options.projectId}")
+      Log.w(TAG, "Play Services unavailable; skipping FCM topic sync for ${firebaseApp.options.projectId}")
       return
     }
-    topicSubscriptionAttempted = true
-    try {
-      FirebaseMessaging.getInstance()
-        .subscribeToTopic(OneClickLinks.FCM_TOPIC_ALL_CUSTOMERS)
-        .addOnFailureListener { error ->
-          Log.w(TAG, "FCM topic subscription skipped: ${error.message}")
-        }
-    } catch (e: Throwable) {
-      Log.w(TAG, "FCM topic subscription unavailable: ${e.message}")
+
+    val messaging = runCatching { FirebaseMessaging.getInstance() }.getOrNull() ?: return
+    val prefs = runCatching { appContext.getSharedPreferences(TOPICS_PREFS, Context.MODE_PRIVATE) }.getOrNull()
+
+    if (forceRetry || !topicSubscriptionAttempted) {
+      topicSubscriptionAttempted = true
+      runCatching {
+        messaging
+          .subscribeToTopic(OneClickLinks.FCM_TOPIC_ALL_CUSTOMERS)
+          .addOnFailureListener { error ->
+            Log.w(TAG, "FCM all_customers subscription skipped: ${error.message}")
+          }
+      }
+    }
+
+    val targetUserTopic = sanitizeCustomerTopic(userId)
+    val lastUserTopic = runCatching { prefs?.getString(KEY_LAST_USER_TOPIC, null) }.getOrNull()
+
+    if (!lastUserTopic.isNullOrBlank() && lastUserTopic != targetUserTopic) {
+      runCatching { messaging.unsubscribeFromTopic(lastUserTopic) }
+    }
+
+    if (targetUserTopic != null && (forceRetry || targetUserTopic != lastUserTopic)) {
+      runCatching {
+        messaging
+          .subscribeToTopic(targetUserTopic)
+          .addOnSuccessListener {
+            runCatching { prefs?.edit()?.putString(KEY_LAST_USER_TOPIC, targetUserTopic)?.apply() }
+          }
+          .addOnFailureListener { error ->
+            Log.w(TAG, "FCM $targetUserTopic subscription skipped: ${error.message}")
+          }
+      }
+    } else if (targetUserTopic == null && lastUserTopic != null) {
+      runCatching { prefs?.edit()?.remove(KEY_LAST_USER_TOPIC)?.apply() }
     }
   }
 

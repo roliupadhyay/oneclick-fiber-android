@@ -114,6 +114,10 @@
     <!-- Step 4: Push Notifications, Notice Center, Update Checker & WhatsApp Support -->
     <string name="notification_channel_name">OneClick Fiber Alerts</string>
     <string name="notification_channel_description">Service announcements, maintenance notices, and outage alerts for OneClick Fiber customers.</string>
+    <string name="battery_opt_dialog_title">Keep Lock-Screen Alerts Active</string>
+    <string name="battery_opt_dialog_body">Allow unrestricted background battery usage for OneClick Fiber so outage notices, renewal reminders, and payment alerts pop up instantly even when the app is closed.</string>
+    <string name="battery_opt_allow_button">Allow Unrestricted</string>
+    <string name="battery_opt_later_button">Not Now</string>
     <string name="notices_bell_description">Open Notice Center</string>
     <string name="notices_sheet_title">Notice Center</string>
     <string name="notices_sheet_subtitle">Live announcements &amp; service alerts</string>

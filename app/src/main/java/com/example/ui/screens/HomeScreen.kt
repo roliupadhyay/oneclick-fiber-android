@@ -85,6 +85,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -352,17 +353,15 @@ private fun BrandTopHeader(
     ) {
       Surface(
         shape = RoundedCornerShape(12.dp),
-        color = RoyalBluePrimary,
+        color = Color(0xFF0A2885),
         modifier = Modifier.size(44.dp).testTag("brand_logo"),
       ) {
-        Box(contentAlignment = Alignment.Center) {
-          Icon(
-            imageVector = Icons.Rounded.Bolt,
-            contentDescription = null,
-            tint = Color.White,
-            modifier = Modifier.size(24.dp),
-          )
-        }
+        Image(
+          painter = painterResource(id = R.drawable.oneclick_brand_logo),
+          contentDescription = stringResource(id = R.string.brand_logo_description),
+          contentScale = ContentScale.Crop,
+          modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(12.dp)),
+        )
       }
 
       Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {

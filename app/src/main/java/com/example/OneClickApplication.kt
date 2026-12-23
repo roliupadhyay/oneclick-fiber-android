@@ -32,6 +32,16 @@ class OneClickApplication : Application() {
     } catch (e: Throwable) {
       Log.e(TAG, "Notification channel init error (handled safely): ${e.message}", e)
     }
+
+    try {
+      val savedSession = runCatching { com.example.auth.SessionStorage.load(this) }.getOrNull()
+      val userId =
+        savedSession?.customerId?.takeIf { it.isNotBlank() } ?: savedSession?.identifier
+      FirebaseProvider.syncCustomerTopics(this, userId = userId)
+      com.example.notifications.NotificationHealthWorker.schedulePeriodicHealthCheck(this)
+    } catch (e: Throwable) {
+      Log.e(TAG, "Background notification scheduler error (handled safely): ${e.message}", e)
+    }
   }
 
   companion object {

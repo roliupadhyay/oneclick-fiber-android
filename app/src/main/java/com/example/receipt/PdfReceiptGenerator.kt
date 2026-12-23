@@ -4,9 +4,12 @@ import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.pdf.PdfDocument
@@ -19,6 +22,7 @@ import android.print.PrintDocumentAdapter
 import android.print.PrintDocumentInfo
 import android.print.PrintManager
 import androidx.core.content.FileProvider
+import com.example.R
 import com.example.data.PaymentRecord
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -68,7 +72,7 @@ object PdfReceiptGenerator {
         try {
           val pageInfo = PdfDocument.PageInfo.Builder(A4_WIDTH_POINTS, A4_HEIGHT_POINTS, 1).create()
           val page = document.startPage(pageInfo)
-          drawA4CorporateInvoice(page.canvas, payment)
+          drawA4CorporateInvoice(context, page.canvas, payment)
           document.finishPage(page)
 
           FileOutputStream(pdfFile).use { output -> document.writeTo(output) }
@@ -80,7 +84,7 @@ object PdfReceiptGenerator {
       }
     }
 
-  private fun drawA4CorporateInvoice(canvas: Canvas, payment: PaymentRecord) {
+  private fun drawA4CorporateInvoice(context: Context, canvas: Canvas, payment: PaymentRecord) {
     // Pure white #FFFFFF A4 canvas
     canvas.drawColor(COLOR_BG_WHITE)
 
@@ -112,46 +116,88 @@ object PdfReceiptGenerator {
     val headerRect = RectF(margin, headerTop, rightX, headerTop + headerHeight)
     canvas.drawRoundRect(headerRect, 8f, 8f, brandBluePaint)
 
+    // Official Full-Bleed Royal Blue OneClick Fiber Logo (center-cropped rounded square)
+    val logoSize = 48f
+    val logoLeft = margin + 12f
+    val logoTop = headerTop + (headerHeight - logoSize) / 2f
+    val logoRect = RectF(logoLeft, logoTop, logoLeft + logoSize, logoTop + logoSize)
+    runCatching {
+      val logoBitmap = BitmapFactory.decodeResource(context.resources, R.drawable.oneclick_brand_logo)
+      if (logoBitmap != null) {
+        val bw = logoBitmap.width
+        val bh = logoBitmap.height
+        val cropSide = minOf(bw, bh)
+        val srcLeft = (bw - cropSide) / 2
+        val srcTop = (bh - cropSide) / 2
+        val srcRect = Rect(srcLeft, srcTop, srcLeft + cropSide, srcTop + cropSide)
+
+        canvas.save()
+        val clipPath = Path().apply { addRoundRect(logoRect, 9f, 9f, Path.Direction.CW) }
+        canvas.clipPath(clipPath)
+        canvas.drawBitmap(
+          logoBitmap,
+          srcRect,
+          logoRect,
+          Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG),
+        )
+        canvas.restore()
+
+        canvas.drawRoundRect(
+          logoRect,
+          9f,
+          9f,
+          Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb(110, 255, 255, 255)
+            style = Paint.Style.STROKE
+            strokeWidth = 1f
+          },
+        )
+        logoBitmap.recycle()
+      }
+    }
+
+    val textLeft = logoRect.right + 10f
+
     val orgTitlePaint =
       Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = COLOR_BG_WHITE
-        textSize = 15f
+        textSize = 12.2f
         typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
       }
     val orgTaglinePaint =
       Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = COLOR_HEADER_SUBTEXT
-        textSize = 9.4f
+        textSize = 9.0f
         typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
       }
     val orgContactPaint =
       Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = COLOR_BG_WHITE
-        textSize = 9.2f
+        textSize = 8.0f
         typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
       }
 
     canvas.drawText(
       "ONECLICK INTERNET BROADBAND SERVICES",
-      margin + 16f,
-      headerTop + 26f,
+      textLeft,
+      headerTop + 28f,
       orgTitlePaint,
     )
     canvas.drawText(
       "High-Speed FTTH Fiber & IPTV Services",
-      margin + 16f,
-      headerTop + 44f,
+      textLeft,
+      headerTop + 46f,
       orgTaglinePaint,
     )
     canvas.drawText(
       "Kalyan East, Maharashtra - 421306",
-      margin + 16f,
-      headerTop + 60f,
+      textLeft,
+      headerTop + 62f,
       orgTaglinePaint,
     )
     canvas.drawText(
       "Helpline: +91 7208749934  •  www.oneclickinternetbroadbandservices.com",
-      margin + 16f,
+      textLeft,
       headerTop + 80f,
       orgContactPaint,
     )

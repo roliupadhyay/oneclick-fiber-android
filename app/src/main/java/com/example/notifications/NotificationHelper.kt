@@ -10,7 +10,10 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.AudioAttributes
 import android.media.RingtoneManager
+import android.net.Uri
 import android.os.Build
+import android.os.PowerManager
+import android.provider.Settings
 import android.util.Log
 import androidx.core.app.ActivityCompat
 import androidx.core.app.NotificationCompat
@@ -21,10 +24,13 @@ import com.example.R
 
 object NotificationHelper {
   private const val TAG = "NotificationHelper"
-  const val CHANNEL_ID_HIGH_ALERTS = "oneclick_notices_high"
+  const val CHANNEL_ID_HIGH_ALERTS = "oneclick_alerts_urgent_v2"
+  const val CHANNEL_ID_LEGACY_NOTICES = "oneclick_notices_high"
   private const val EXTRA_OPEN_NOTICES = "extra_open_notices"
   private const val EXTRA_OPEN_UPDATE = "extra_open_update"
   private const val UPDATE_DOWNLOAD_NOTIFICATION_ID = 74002
+  private const val WAKE_LOCK_TIMEOUT_MS = 5_000L
+  private val HEAVY_VIBRATION_PATTERN = longArrayOf(0L, 400L, 180L, 400L, 180L, 400L)
 
   fun ensureHighPriorityChannel(context: Context) {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
@@ -37,28 +43,30 @@ object NotificationHelper {
       val audioAttributes =
         AudioAttributes.Builder()
           .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-          .setUsage(AudioAttributes.USAGE_NOTIFICATION_EVENT)
+          .setUsage(AudioAttributes.USAGE_NOTIFICATION_COMMUNICATION_INSTANT)
           .build()
 
-      val channel =
-        NotificationChannel(
-            CHANNEL_ID_HIGH_ALERTS,
-            context.getString(R.string.notification_channel_name),
-            NotificationManager.IMPORTANCE_HIGH,
-          )
-          .apply {
-            description = context.getString(R.string.notification_channel_description)
-            enableVibration(true)
-            vibrationPattern = longArrayOf(0L, 250L, 120L, 250L)
-            if (soundUri != null) {
-              setSound(soundUri, audioAttributes)
+      listOf(CHANNEL_ID_HIGH_ALERTS, CHANNEL_ID_LEGACY_NOTICES).forEach { channelId ->
+        val channel =
+          NotificationChannel(
+              channelId,
+              context.getString(R.string.notification_channel_name),
+              NotificationManager.IMPORTANCE_HIGH,
+            )
+            .apply {
+              description = context.getString(R.string.notification_channel_description)
+              enableVibration(true)
+              vibrationPattern = HEAVY_VIBRATION_PATTERN
+              if (soundUri != null) {
+                setSound(soundUri, audioAttributes)
+              }
+              lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+              enableLights(true)
+              setShowBadge(true)
             }
-            lockscreenVisibility = Notification.VISIBILITY_PUBLIC
-            enableLights(true)
-            setShowBadge(true)
-          }
 
-      notificationManager.createNotificationChannel(channel)
+        notificationManager.createNotificationChannel(channel)
+      }
     }.onFailure { error ->
       Log.w(TAG, "Unable to create notification channel: ${error.message}")
     }
@@ -75,11 +83,67 @@ object NotificationHelper {
     }.getOrDefault(false)
   }
 
+  fun isIgnoringBatteryOptimizations(context: Context): Boolean {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return true
+    return runCatching {
+      val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+      pm?.isIgnoringBatteryOptimizations(context.packageName) ?: true
+    }.getOrDefault(true)
+  }
+
+  fun requestIgnoreBatteryOptimizations(context: Context): Boolean {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return true
+    return runCatching {
+      val directIntent =
+        Intent(
+            Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+            Uri.parse("package:${context.packageName}"),
+          )
+          .apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+      context.startActivity(directIntent)
+      true
+    }.getOrElse {
+      runCatching {
+        val fallback =
+          Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+          }
+        context.startActivity(fallback)
+        true
+      }.getOrDefault(false)
+    }
+  }
+
+  @Suppress("DEPRECATION")
+  private fun wakeScreenBriefly(context: Context) {
+    runCatching {
+      val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return
+      val wakeLock =
+        pm.newWakeLock(
+          PowerManager.SCREEN_BRIGHT_WAKE_LOCK or
+            PowerManager.ACQUIRE_CAUSES_WAKEUP or
+            PowerManager.ON_AFTER_RELEASE,
+          "oneclick:notification_wakeup",
+        )
+      wakeLock.setReferenceCounted(false)
+      wakeLock.acquire(WAKE_LOCK_TIMEOUT_MS)
+    }.onFailure {
+      runCatching {
+        val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return
+        val partialLock =
+          pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "oneclick:notification_partial")
+        partialLock.setReferenceCounted(false)
+        partialLock.acquire(WAKE_LOCK_TIMEOUT_MS)
+      }
+    }
+  }
+
   fun showHighPriorityAlert(
     context: Context,
     title: String,
     body: String,
     notificationKey: String,
+    wakeScreen: Boolean = true,
   ) {
     runCatching {
       val appContext = context.applicationContext ?: context
@@ -91,6 +155,10 @@ object NotificationHelper {
             PackageManager.PERMISSION_GRANTED
       ) {
         return
+      }
+
+      if (wakeScreen) {
+        wakeScreenBriefly(appContext)
       }
 
       val openIntent =
@@ -116,11 +184,11 @@ object NotificationHelper {
           .setContentTitle(safeTitle)
           .setContentText(body)
           .setStyle(NotificationCompat.BigTextStyle().bigText(body))
-          .setPriority(NotificationCompat.PRIORITY_HIGH)
+          .setPriority(NotificationCompat.PRIORITY_MAX)
           .setCategory(NotificationCompat.CATEGORY_MESSAGE)
           .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-          .setVibrate(longArrayOf(0L, 250L, 120L, 250L))
-          .setDefaults(NotificationCompat.DEFAULT_LIGHTS)
+          .setVibrate(HEAVY_VIBRATION_PATTERN)
+          .setDefaults(NotificationCompat.DEFAULT_LIGHTS or NotificationCompat.DEFAULT_SOUND)
           .setAutoCancel(true)
           .setContentIntent(pendingIntent)
 

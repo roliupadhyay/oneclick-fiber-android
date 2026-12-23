@@ -2,6 +2,7 @@ package com.example
 
 import android.Manifest
 import android.app.Application
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
@@ -21,6 +22,11 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -30,6 +36,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -47,6 +56,7 @@ import com.example.data.OneClickLinks
 import com.example.data.PlansAndPaymentsRepository
 import com.example.data.SupportRepository
 import com.example.firebase.FirebaseProvider
+import com.example.notifications.NotificationHealthWorker
 import com.example.notifications.NotificationHelper
 import com.example.payment.PaymentGatewayRepository
 import com.example.payment.PaymentGatewaysConfig
@@ -152,12 +162,15 @@ class MainActivity : ComponentActivity() {
         var didPromptNotificationPermission by rememberSaveable { mutableStateOf(false) }
         val lifecycleOwner = LocalLifecycleOwner.current
 
+        var showBatteryOptDialog by rememberSaveable { mutableStateOf(false) }
+
         val notificationPermissionLauncher =
           rememberLauncherForActivityResult(
             contract = ActivityResultContracts.RequestPermission()
           ) { /* Gracefully continue regardless of grant or deny */ }
 
         LaunchedEffect(Unit) {
+          NotificationHealthWorker.schedulePeriodicHealthCheck(appInstance)
           if (
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
               !didPromptNotificationPermission &&
@@ -171,6 +184,20 @@ class MainActivity : ComponentActivity() {
             runCatching {
               notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
             }
+          }
+          delay(1_200L)
+          val batteryPrefs =
+            runCatching {
+              appInstance.getSharedPreferences("oneclick_battery_prefs", Context.MODE_PRIVATE)
+            }.getOrNull()
+          val alreadyPrompted =
+            runCatching { batteryPrefs?.getBoolean("did_prompt_battery_opt", false) ?: true }
+              .getOrDefault(true)
+          if (!alreadyPrompted && !NotificationHelper.isIgnoringBatteryOptimizations(appInstance)) {
+            runCatching {
+              batteryPrefs?.edit()?.putBoolean("did_prompt_battery_opt", true)?.apply()
+            }
+            showBatteryOptDialog = true
           }
         }
 
@@ -324,6 +351,17 @@ class MainActivity : ComponentActivity() {
           if (activeSession == null) {
             ExpiryWidgetStorage.clearOnLogout(appInstance)
           }
+        }
+
+        LaunchedEffect(activeSession, dashboardUiState.summary.userId) {
+          val resolvedUserId =
+            activeSession?.customerId?.takeIf { it.isNotBlank() }
+              ?: dashboardUiState.summary.userId.takeIf { it.isNotBlank() }
+              ?: activeSession?.identifier
+          FirebaseProvider.syncCustomerTopics(
+            context = appInstance,
+            userId = resolvedUserId,
+          )
         }
 
         LaunchedEffect(activeSession) {
@@ -823,6 +861,41 @@ class MainActivity : ComponentActivity() {
             onUpdateNow = homeHubViewModel::startUpdateDownload,
             onInstallNow = homeHubViewModel::installReadyUpdate,
             onDismiss = homeHubViewModel::dismissUpdateDialog,
+          )
+        } else if (showBatteryOptDialog) {
+          AlertDialog(
+            onDismissRequest = { showBatteryOptDialog = false },
+            title = {
+              Text(
+                text = stringResource(id = R.string.battery_opt_dialog_title),
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+              )
+            },
+            text = {
+              Text(
+                text = stringResource(id = R.string.battery_opt_dialog_body),
+                style = MaterialTheme.typography.bodyMedium,
+              )
+            },
+            confirmButton = {
+              Button(
+                onClick = {
+                  showBatteryOptDialog = false
+                  NotificationHelper.requestIgnoreBatteryOptimizations(context)
+                },
+                modifier = Modifier.testTag("battery_opt_allow_button"),
+              ) {
+                Text(stringResource(id = R.string.battery_opt_allow_button))
+              }
+            },
+            dismissButton = {
+              TextButton(
+                onClick = { showBatteryOptDialog = false },
+                modifier = Modifier.testTag("battery_opt_later_button"),
+              ) {
+                Text(stringResource(id = R.string.battery_opt_later_button))
+              }
+            },
           )
         }
       }
