@@ -27,6 +27,7 @@ class NoticeAndUpdateRepository(private val firestore: FirebaseFirestore?) {
     val registration =
       db
         .collection(path)
+        .whereEqualTo("active", true)
         .limit(50)
         .addSnapshotListener { snapshot, error ->
           if (error != null) {
@@ -123,13 +124,24 @@ class NoticeAndUpdateRepository(private val firestore: FirebaseFirestore?) {
 
   private fun DocumentSnapshot.toAppNoticeOrNull(): AppNotice? {
     val data = data ?: return null
-    val title = (data["title"] as? String)?.trim().orEmpty()
-    val body =
+    val active = (data["active"] as? Boolean) ?: true
+    if (!active) return null
+
+    val titleEn = (data["titleEn"] as? String)?.trim().orEmpty()
+    val titleMr = (data["titleMr"] as? String)?.trim().orEmpty()
+    val messageEn = (data["messageEn"] as? String)?.trim().orEmpty()
+    val messageMr = (data["messageMr"] as? String)?.trim().orEmpty()
+
+    val legacyTitle = (data["title"] as? String)?.trim().orEmpty()
+    val legacyBody =
       ((data["body"] as? String)
           ?: (data["message"] as? String)
           ?: (data["description"] as? String))
         ?.trim()
         .orEmpty()
+
+    val title = legacyTitle.ifBlank { titleEn }.ifBlank { titleMr }
+    val body = legacyBody.ifBlank { messageEn }.ifBlank { messageMr }
     if (title.isBlank() && body.isBlank()) return null
 
     val createdAt =
@@ -137,8 +149,22 @@ class NoticeAndUpdateRepository(private val firestore: FirebaseFirestore?) {
         ?: (get("timestamp", DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) as? Timestamp)
         ?: (get("publishedAt", DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) as? Timestamp)
 
-    val category = (data["category"] as? String)?.trim().orEmpty()
-    val priority = (data["priority"] as? String)?.trim().orEmpty().ifBlank { "normal" }
+    val type = (data["type"] as? String)?.trim().orEmpty()
+    val category = (data["category"] as? String)?.trim().orEmpty().ifBlank { type }
+    val priority =
+      (data["priority"] as? String)?.trim().orEmpty().ifBlank {
+        if (
+          type.contains("alert", ignoreCase = true) ||
+            type.contains("cut", ignoreCase = true) ||
+            type.contains("reminder", ignoreCase = true)
+        ) {
+          "high"
+        } else {
+          "normal"
+        }
+      }
+    val targetUserId = (data["targetUserId"] as? String)?.trim().orEmpty()
+    val area = (data["area"] as? String)?.trim().orEmpty()
 
     return AppNotice(
       id = id,
@@ -147,6 +173,14 @@ class NoticeAndUpdateRepository(private val firestore: FirebaseFirestore?) {
       category = category,
       priority = priority,
       createdAt = createdAt,
+      active = active,
+      targetUserId = targetUserId,
+      area = area,
+      type = type,
+      titleEn = titleEn,
+      titleMr = titleMr,
+      messageEn = messageEn,
+      messageMr = messageMr,
     )
   }
 

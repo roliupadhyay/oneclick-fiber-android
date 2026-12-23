@@ -67,6 +67,7 @@ import com.example.ui.auth.CustomerLoginViewModel
 import com.example.ui.booking.BookingViewModel
 import com.example.ui.components.AppBottomTab
 import com.example.ui.components.AppUpdateDialog
+import com.example.ui.components.BilingualNoticeDialog
 import com.example.ui.components.NoticeCenterSheet
 import com.example.ui.components.OneClickBottomNavigationBar
 import com.example.ui.dashboard.CustomerDashboardViewModel
@@ -360,9 +361,14 @@ class MainActivity : ComponentActivity() {
         }
 
         LaunchedEffect(activeSession, dashboardUiState.summary.userId) {
+          val summaryUserId = dashboardUiState.summary.userId.takeIf { it.isNotBlank() }
+          homeHubViewModel.bindCustomerIdentity(
+            session = activeSession,
+            summaryUserId = summaryUserId,
+          )
           val resolvedUserId =
-            activeSession?.customerId?.takeIf { it.isNotBlank() }
-              ?: dashboardUiState.summary.userId.takeIf { it.isNotBlank() }
+            summaryUserId
+              ?: activeSession?.customerId?.takeIf { it.isNotBlank() }
               ?: activeSession?.identifier
           FirebaseProvider.syncCustomerTopics(
             context = appInstance,
@@ -940,9 +946,14 @@ class MainActivity : ComponentActivity() {
           NoticeCenterSheet(
             notices = homeHubState.notices,
             onDismiss = homeHubViewModel::closeNoticeSheet,
+            onNoticeClick = { selectedNotice ->
+              homeHubViewModel.closeNoticeSheet()
+              homeHubViewModel.showPopupNotice(selectedNotice)
+            },
           )
         }
 
+        val popupNotice = homeHubState.activePopupNotice
         val availableUpdate = homeHubState.availableUpdate
         if (homeHubState.isUpdateDialogVisible && availableUpdate != null) {
           AppUpdateDialog(
@@ -952,6 +963,23 @@ class MainActivity : ComponentActivity() {
             onUpdateNow = homeHubViewModel::startUpdateDownload,
             onInstallNow = homeHubViewModel::installReadyUpdate,
             onDismiss = homeHubViewModel::dismissUpdateDialog,
+          )
+        } else if (popupNotice != null) {
+          BilingualNoticeDialog(
+            notice = popupNotice,
+            onGotItClick = { homeHubViewModel.dismissPopupNotice(popupNotice.id) },
+            onRenewOrViewOfferClick = {
+              homeHubViewModel.dismissPopupNotice(popupNotice.id)
+              val isIptvNotice =
+                popupNotice.type.contains("iptv", ignoreCase = true) ||
+                  popupNotice.category.contains("iptv", ignoreCase = true) ||
+                  popupNotice.displayTitleEn.contains("iptv", ignoreCase = true)
+              openPlans(
+                isRenewal = activeSession != null && !isIptvNotice,
+                from = currentScreen,
+                initialTab = if (isIptvNotice) 1 else 0,
+              )
+            },
           )
         } else if (showBatteryOptDialog) {
           AlertDialog(

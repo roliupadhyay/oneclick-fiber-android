@@ -30,17 +30,33 @@ class OneClickFirebaseMessagingService : FirebaseMessagingService() {
     super.onMessageReceived(remoteMessage)
     val data = remoteMessage.data
 
+    val titleEn = data["titleEn"]?.trim().orEmpty()
+    val titleMr = data["titleMr"]?.trim().orEmpty()
     val title =
-      data["title"]?.trim()?.takeIf { it.isNotBlank() }
-        ?: remoteMessage.notification?.title?.trim()?.takeIf { it.isNotBlank() }
-        ?: getString(R.string.app_name)
+      when {
+        titleEn.isNotBlank() && titleMr.isNotBlank() -> "$titleEn | $titleMr"
+        titleEn.isNotBlank() -> titleEn
+        titleMr.isNotBlank() -> titleMr
+        else ->
+          data["title"]?.trim()?.takeIf { it.isNotBlank() }
+            ?: remoteMessage.notification?.title?.trim()?.takeIf { it.isNotBlank() }
+            ?: getString(R.string.app_name)
+      }
 
+    val messageEn = data["messageEn"]?.trim().orEmpty()
+    val messageMr = data["messageMr"]?.trim().orEmpty()
     val body =
-      data["body"]?.trim()?.takeIf { it.isNotBlank() }
-        ?: data["message"]?.trim()?.takeIf { it.isNotBlank() }
-        ?: data["text"]?.trim()?.takeIf { it.isNotBlank() }
-        ?: remoteMessage.notification?.body?.trim()?.takeIf { it.isNotBlank() }
-        ?: return
+      when {
+        messageEn.isNotBlank() && messageMr.isNotBlank() -> "$messageEn\n$messageMr"
+        messageEn.isNotBlank() -> messageEn
+        messageMr.isNotBlank() -> messageMr
+        else ->
+          data["body"]?.trim()?.takeIf { it.isNotBlank() }
+            ?: data["message"]?.trim()?.takeIf { it.isNotBlank() }
+            ?: data["text"]?.trim()?.takeIf { it.isNotBlank() }
+            ?: remoteMessage.notification?.body?.trim()?.takeIf { it.isNotBlank() }
+            ?: return
+      }
 
     val notificationKey =
       remoteMessage.messageId

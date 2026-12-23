@@ -44,11 +44,12 @@ import com.example.data.AppNotice
 import java.text.SimpleDateFormat
 import java.util.Locale
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun NoticeCenterSheet(
   notices: List<AppNotice>,
   onDismiss: () -> Unit,
+  onNoticeClick: (AppNotice) -> Unit = {},
 ) {
   val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
   val colorScheme = MaterialTheme.colorScheme
@@ -160,7 +161,11 @@ fun NoticeCenterSheet(
           verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
           items(items = notices, key = { it.id.ifBlank { "${it.title}_${it.hashCode()}" } }) { notice ->
-            NoticeItemCard(notice = notice, formatter = formatter)
+            NoticeItemCard(
+              notice = notice,
+              formatter = formatter,
+              onClick = { onNoticeClick(notice) },
+            )
           }
         }
       }
@@ -170,17 +175,21 @@ fun NoticeCenterSheet(
   }
 }
 
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 private fun NoticeItemCard(
   notice: AppNotice,
   formatter: SimpleDateFormat,
+  onClick: () -> Unit,
 ) {
   val colorScheme = MaterialTheme.colorScheme
   val isHighPriority = notice.priority.equals("high", ignoreCase = true)
   val accentColor = if (isHighPriority) colorScheme.secondary else colorScheme.primary
   val dateLabel = remember(notice.createdAt) { notice.createdAt?.toDate()?.let { formatter.format(it) } }
+  val cleanArea = notice.area.trim()
 
   Surface(
+    onClick = onClick,
     modifier = Modifier.fillMaxWidth().testTag("notice_item_card"),
     shape = MaterialTheme.shapes.medium,
     color = colorScheme.background,
@@ -195,10 +204,10 @@ private fun NoticeItemCard(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
       ) {
-        Row(
+        androidx.compose.foundation.layout.FlowRow(
           modifier = Modifier.weight(1f).padding(end = 8.dp),
-          verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.spacedBy(6.dp),
+          verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
           if (isHighPriority) {
             Icon(
@@ -223,6 +232,35 @@ private fun NoticeItemCard(
               )
             }
           }
+          if (cleanArea.isNotBlank()) {
+            Surface(
+              shape = RoundedCornerShape(50),
+              color = colorScheme.primary.copy(alpha = 0.10f),
+            ) {
+              Text(
+                text = if (cleanArea.contains("421306")) "📍 $cleanArea" else "📍 $cleanArea • 421306",
+                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                color = colorScheme.primary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+              )
+            }
+          }
+          if (notice.isTargeted) {
+            Surface(
+              shape = RoundedCornerShape(50),
+              color = colorScheme.secondary.copy(alpha = 0.14f),
+            ) {
+              Text(
+                text = "FOR YOU",
+                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                color = colorScheme.secondary,
+                maxLines = 1,
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+              )
+            }
+          }
         }
 
         if (!dateLabel.isNullOrBlank()) {
@@ -235,17 +273,35 @@ private fun NoticeItemCard(
       }
 
       Text(
-        text = notice.title,
+        text = notice.displayTitleEn,
         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
         color = colorScheme.onSurface,
       )
 
-      if (notice.body.isNotBlank()) {
+      if (notice.displayMessageEn.isNotBlank()) {
         Text(
-          text = notice.body,
+          text = notice.displayMessageEn,
           style = MaterialTheme.typography.bodyMedium,
           color = colorScheme.onSurfaceVariant,
         )
+      }
+
+      if (notice.hasMarathi) {
+        HorizontalDivider(color = colorScheme.outline.copy(alpha = 0.35f))
+        if (notice.titleMr.isNotBlank()) {
+          Text(
+            text = notice.titleMr,
+            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+            color = colorScheme.onSurface,
+          )
+        }
+        if (notice.messageMr.isNotBlank()) {
+          Text(
+            text = notice.messageMr,
+            style = MaterialTheme.typography.bodyMedium,
+            color = colorScheme.onSurfaceVariant,
+          )
+        }
       }
     }
   }

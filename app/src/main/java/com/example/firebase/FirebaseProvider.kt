@@ -115,8 +115,8 @@ object FirebaseProvider {
     val clean =
       rawUserId
         ?.trim()
-        ?.lowercase()
-        ?.replace(Regex("[^a-z0-9._-]"), "_")
+        ?.uppercase()
+        ?.replace(Regex("[^A-Z0-9._-]"), "_")
         ?.trim('_')
         ?.take(60)
         .orEmpty()
@@ -124,7 +124,11 @@ object FirebaseProvider {
   }
 
   fun subscribeToCustomerTopicSafely(context: Context, forceRetry: Boolean = false) {
-    syncCustomerTopics(context = context, userId = null, forceRetry = forceRetry)
+    val savedSession = runCatching { com.example.auth.SessionStorage.load(context) }.getOrNull()
+    val savedUserId =
+      savedSession?.customerId?.takeIf { it.isNotBlank() }
+        ?: savedSession?.identifier?.takeIf { it.isNotBlank() }
+    syncCustomerTopics(context = context, userId = savedUserId, forceRetry = forceRetry)
   }
 
   /**

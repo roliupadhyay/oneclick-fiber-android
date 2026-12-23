@@ -14,7 +14,62 @@ data class AppNotice(
   val category: String = "",
   val priority: String = "normal",
   val createdAt: Timestamp? = null,
-)
+  val active: Boolean = true,
+  val targetUserId: String = "",
+  val area: String = "",
+  val type: String = "",
+  val titleEn: String = "",
+  val titleMr: String = "",
+  val messageEn: String = "",
+  val messageMr: String = "",
+) {
+  /** Primary display title preferring explicit English title, falling back cleanly. */
+  val displayTitleEn: String
+    get() = titleEn.ifBlank { title }.ifBlank { "OneClick Fiber Alert" }
+
+  /** Primary display body preferring explicit English message, falling back cleanly. */
+  val displayMessageEn: String
+    get() = messageEn.ifBlank { body }
+
+  /** True when the notice carries distinct Marathi copy alongside English. */
+  val hasMarathi: Boolean
+    get() = titleMr.isNotBlank() || messageMr.isNotBlank()
+
+  /** Combined notification title suitable for lock-screen push alerts. */
+  val notificationTitle: String
+    get() =
+      when {
+        titleEn.isNotBlank() && titleMr.isNotBlank() -> "$titleEn | $titleMr"
+        titleEn.isNotBlank() -> titleEn
+        titleMr.isNotBlank() -> titleMr
+        else -> title.ifBlank { "OneClick Fiber Alert" }
+      }
+
+  /** Combined notification body suitable for lock-screen push alerts. */
+  val notificationBody: String
+    get() =
+      when {
+        messageEn.isNotBlank() && messageMr.isNotBlank() -> "$messageEn\n$messageMr"
+        messageEn.isNotBlank() -> messageEn
+        messageMr.isNotBlank() -> messageMr
+        else -> body
+      }
+
+  /** Returns true when this notice is targeted at a single customer User ID. */
+  val isTargeted: Boolean
+    get() = targetUserId.isNotBlank()
+
+  /**
+   * Returns true if this active notice should be visible to a customer holding [customerIds].
+   * Broadcast notices (blank `targetUserId`) are visible to all customers.
+   */
+  fun isVisibleTo(customerIds: Set<String>): Boolean {
+    if (!active) return false
+    val target = targetUserId.trim()
+    if (target.isEmpty()) return true
+    return customerIds.any { it.trim().equals(target, ignoreCase = true) }
+  }
+}
 
 @Keep
 @IgnoreExtraProperties

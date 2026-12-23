@@ -41,7 +41,12 @@ class NotificationHealthWorker(
         forceRetry = true,
       )
 
-      checkForNewNoticesWhileClosed(context)
+      val targetCandidates =
+        setOfNotNull(
+          savedSession?.customerId?.trim()?.takeIf { it.isNotBlank() },
+          savedSession?.identifier?.trim()?.takeIf { it.isNotBlank() },
+        )
+      checkForNewNoticesWhileClosed(context, targetCandidates)
       Result.success()
     } catch (e: Exception) {
       Log.w(TAG, "Health check skipped safely: ${e.message}")
@@ -49,7 +54,10 @@ class NotificationHealthWorker(
     }
   }
 
-  private suspend fun checkForNewNoticesWhileClosed(context: Context) {
+  private suspend fun checkForNewNoticesWhileClosed(
+    context: Context,
+    targetCandidates: Set<String>,
+  ) {
     val db = FirebaseProvider.firestoreOrNull(context) ?: return
     val prefs =
       runCatching { context.getSharedPreferences(HOME_HUB_PREFS, Context.MODE_PRIVATE) }
@@ -83,11 +91,45 @@ class NotificationHealthWorker(
     var updated = false
     for (doc in docs) {
       if (doc.id.isBlank() || doc.id in existingIds) continue
-      val title = doc.getString("title")?.trim().orEmpty().ifBlank { "OneClick Fiber Alert" }
-      val body =
+      val active = doc.getBoolean("active") ?: true
+      if (!active) {
+        existingIds.add(doc.id)
+        updated = true
+        continue
+      }
+      val targetUserId = doc.getString("targetUserId")?.trim().orEmpty()
+      if (
+        targetUserId.isNotBlank() &&
+          targetCandidates.none { it.equals(targetUserId, ignoreCase = true) }
+      ) {
+        continue
+      }
+
+      val titleEn = doc.getString("titleEn")?.trim().orEmpty()
+      val titleMr = doc.getString("titleMr")?.trim().orEmpty()
+      val legacyTitle = doc.getString("title")?.trim().orEmpty()
+      val title =
+        when {
+          titleEn.isNotBlank() && titleMr.isNotBlank() -> "$titleEn | $titleMr"
+          titleEn.isNotBlank() -> titleEn
+          titleMr.isNotBlank() -> titleMr
+          else -> legacyTitle.ifBlank { "OneClick Fiber Alert" }
+        }
+
+      val messageEn = doc.getString("messageEn")?.trim().orEmpty()
+      val messageMr = doc.getString("messageMr")?.trim().orEmpty()
+      val legacyBody =
         doc.getString("body")?.trim().orEmpty()
           .ifBlank { doc.getString("message")?.trim().orEmpty() }
           .ifBlank { doc.getString("description")?.trim().orEmpty() }
+      val body =
+        when {
+          messageEn.isNotBlank() && messageMr.isNotBlank() -> "$messageEn\n$messageMr"
+          messageEn.isNotBlank() -> messageEn
+          messageMr.isNotBlank() -> messageMr
+          else -> legacyBody
+        }
+
       if (body.isNotBlank()) {
         NotificationHelper.showHighPriorityAlert(
           context = context,

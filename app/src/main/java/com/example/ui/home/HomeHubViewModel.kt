@@ -6,6 +6,8 @@ import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.BuildConfig
+import com.example.auth.SessionStorage
+import com.example.auth.VerifiedCustomerSession
 import com.example.data.AppNotice
 import com.example.data.AppUpdateConfig
 import com.example.data.NoticeAndUpdateRepository
@@ -22,6 +24,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -29,6 +32,7 @@ data class HomeHubUiState(
   val notices: List<AppNotice> = emptyList(),
   val unreadCount: Int = 0,
   val isNoticeSheetOpen: Boolean = false,
+  val activePopupNotice: AppNotice? = null,
   val availableUpdate: AppUpdateConfig? = null,
   val isUpdateDialogVisible: Boolean = false,
   val updateDownloadState: UpdateDownloadState = UpdateDownloadState.Idle,
@@ -49,6 +53,16 @@ class HomeHubViewModel(application: Application) : AndroidViewModel(application)
     Log.w(TAG, "Recovered HomeHub coroutine error: ${throwable.message}")
   }
 
+  private val customerIdsFlow =
+    MutableStateFlow(
+      buildCustomerIdSet(
+        session = runCatching { SessionStorage.load(application) }.getOrNull(),
+        extraUserId = null,
+      )
+    )
+  private val manuallyDismissedPopupIds = MutableStateFlow<Set<String>>(emptySet())
+  private val manuallyOpenedPopup = MutableStateFlow<AppNotice?>(null)
+
   private val _uiState = MutableStateFlow(HomeHubUiState())
   val uiState: StateFlow<HomeHubUiState> = _uiState.asStateFlow()
 
@@ -63,6 +77,13 @@ class HomeHubViewModel(application: Application) : AndroidViewModel(application)
     observeSerialUpdates()
   }
 
+  fun bindCustomerIdentity(
+    session: VerifiedCustomerSession?,
+    summaryUserId: String? = null,
+  ) {
+    customerIdsFlow.value = buildCustomerIdSet(session = session, extraUserId = summaryUserId)
+  }
+
   private fun subscribeToCustomerTopic() {
     if (!firebaseReady) return
     viewModelScope.launch(Dispatchers.IO + safeCoroutineHandler) {
@@ -72,54 +93,100 @@ class HomeHubViewModel(application: Application) : AndroidViewModel(application)
 
   private fun observeLiveNotices() {
     viewModelScope.launch(safeCoroutineHandler) {
-      repository
-        .observeNotices()
-        .catch { error ->
+      combine(
+        repository.observeNotices().catch { error ->
           Log.w(TAG, "Notices listener error: ${error.message}")
           emit(emptyList())
-        }
-        .collect { notices ->
-          val seenIds = readStringSet(KEY_SEEN_NOTICE_IDS)
-          val notifiedIds = readStringSet(KEY_NOTIFIED_NOTICE_IDS).toMutableSet()
+        },
+        customerIdsFlow,
+        manuallyDismissedPopupIds,
+        manuallyOpenedPopup,
+      ) { allActiveNotices, customerIds, sessionDismissed, manualPopup ->
+        Quadruple(
+          allActiveNotices.filter { it.isVisibleTo(customerIds) },
+          sessionDismissed,
+          manualPopup,
+          customerIds,
+        )
+      }.collect { (visibleNotices, sessionDismissed, manualPopup, _) ->
+        val seenIds = readStringSet(KEY_SEEN_NOTICE_IDS)
+        val notifiedIds = readStringSet(KEY_NOTIFIED_NOTICE_IDS).toMutableSet()
+        val acknowledgedPopupIds = readStringSet(KEY_DISMISSED_POPUP_IDS) + sessionDismissed
 
-          if (!hasCompletedInitialNoticeSync) {
-            hasCompletedInitialNoticeSync = true
-            // Seed existing notices as already notified on cold start to prevent alert spam
-            notices.forEach { notifiedIds.add(it.id) }
-            saveStringSet(KEY_NOTIFIED_NOTICE_IDS, notifiedIds)
-          } else {
-            // Trigger high-priority lock-screen notification for every newly published notice
-            val newNotices = notices.filter { it.id.isNotBlank() && it.id !in notifiedIds }
-            newNotices.forEach { notice ->
-              NotificationHelper.showHighPriorityAlert(
-                context = getApplication(),
-                title = notice.title,
-                body = notice.body,
-                notificationKey = "notice_${notice.id}",
-              )
-              notifiedIds.add(notice.id)
-            }
-            if (newNotices.isNotEmpty()) {
-              saveStringSet(KEY_NOTIFIED_NOTICE_IDS, notifiedIds)
-            }
-          }
-
-          val unreadCount =
-            if (_uiState.value.isNoticeSheetOpen) {
-              markAllNoticesSeen(notices)
-              0
-            } else {
-              notices.count { it.id.isNotBlank() && it.id !in seenIds }
-            }
-
-          _uiState.update { state ->
-            state.copy(
-              notices = notices,
-              unreadCount = unreadCount,
+        if (!hasCompletedInitialNoticeSync) {
+          hasCompletedInitialNoticeSync = true
+          // Seed existing notices as already notified on cold start to prevent push-alert spam
+          visibleNotices.forEach { if (it.id.isNotBlank()) notifiedIds.add(it.id) }
+          saveStringSet(KEY_NOTIFIED_NOTICE_IDS, notifiedIds)
+        } else {
+          // Trigger high-priority bilingual lock-screen notification for newly arrived visible notices
+          val newNotices = visibleNotices.filter { it.id.isNotBlank() && it.id !in notifiedIds }
+          newNotices.forEach { notice ->
+            NotificationHelper.showHighPriorityAlert(
+              context = getApplication(),
+              title = notice.notificationTitle,
+              body = notice.notificationBody,
+              notificationKey = "notice_${notice.id}",
             )
+            notifiedIds.add(notice.id)
+          }
+          if (newNotices.isNotEmpty()) {
+            saveStringSet(KEY_NOTIFIED_NOTICE_IDS, notifiedIds)
           }
         }
+
+        val unreadCount =
+          if (_uiState.value.isNoticeSheetOpen) {
+            markAllNoticesSeen(visibleNotices)
+            0
+          } else {
+            visibleNotices.count { it.id.isNotBlank() && it.id !in seenIds }
+          }
+
+        val nextAutoPopup =
+          visibleNotices
+            .sortedWith(
+              compareByDescending<AppNotice> { it.isTargeted }
+                .thenByDescending { it.priority.equals("high", ignoreCase = true) }
+                .thenByDescending { it.createdAt?.toDate()?.time ?: 0L }
+            )
+            .firstOrNull { notice ->
+              notice.id.isNotBlank() && notice.id !in acknowledgedPopupIds
+            }
+
+        _uiState.update { state ->
+          state.copy(
+            notices = visibleNotices,
+            unreadCount = unreadCount,
+            activePopupNotice = manualPopup ?: nextAutoPopup,
+          )
+        }
+      }
     }
+  }
+
+  fun dismissPopupNotice(noticeId: String) {
+    val cleanId = noticeId.trim()
+    manuallyOpenedPopup.value = null
+    if (cleanId.isNotBlank()) {
+      val updatedDismissed = readStringSet(KEY_DISMISSED_POPUP_IDS) + cleanId
+      saveStringSet(KEY_DISMISSED_POPUP_IDS, updatedDismissed)
+      val updatedSeen = readStringSet(KEY_SEEN_NOTICE_IDS) + cleanId
+      saveStringSet(KEY_SEEN_NOTICE_IDS, updatedSeen)
+      manuallyDismissedPopupIds.update { it + cleanId }
+    }
+    _uiState.update { state ->
+      val currentId = state.activePopupNotice?.id
+      if (cleanId.isBlank() || currentId == cleanId) {
+        state.copy(activePopupNotice = null)
+      } else {
+        state
+      }
+    }
+  }
+
+  fun showPopupNotice(notice: AppNotice) {
+    manuallyOpenedPopup.value = notice
   }
 
   private fun observeSerialUpdates() {
@@ -311,6 +378,25 @@ class HomeHubViewModel(application: Application) : AndroidViewModel(application)
     private const val PREFS_NAME = "oneclick_home_hub_prefs"
     private const val KEY_SEEN_NOTICE_IDS = "seen_notice_ids"
     private const val KEY_NOTIFIED_NOTICE_IDS = "notified_notice_ids"
+    private const val KEY_DISMISSED_POPUP_IDS = "dismissed_popup_notice_ids"
     private const val KEY_NOTIFIED_UPDATE_VERSION_CODE = "notified_update_version_code"
+
+    private fun buildCustomerIdSet(
+      session: VerifiedCustomerSession?,
+      extraUserId: String?,
+    ): Set<String> {
+      return setOfNotNull(
+        session?.customerId?.trim()?.takeIf { it.isNotBlank() },
+        session?.identifier?.trim()?.takeIf { it.isNotBlank() },
+        extraUserId?.trim()?.takeIf { it.isNotBlank() },
+      )
+    }
   }
 }
+
+private data class Quadruple<A, B, C, D>(
+  val first: A,
+  val second: B,
+  val third: C,
+  val fourth: D,
+)

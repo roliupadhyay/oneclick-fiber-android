@@ -80,6 +80,16 @@ class CustomerDashboardViewModel(application: Application) : AndroidViewModel(ap
             _uiState.update { it.copy(isLoadingSummary = false) }
           }
           .collect { summary ->
+            val resolvedUserId = summary.userId.trim()
+            if (resolvedUserId.isNotBlank() && !resolvedUserId.equals(session.customerId.orEmpty(), ignoreCase = true)) {
+              val updatedSession = session.copy(customerId = resolvedUserId)
+              runCatching { SessionStorage.save(getApplication(), updatedSession) }
+              FirebaseProvider.syncCustomerTopics(
+                context = getApplication(),
+                userId = resolvedUserId,
+                forceRetry = true,
+              )
+            }
             _uiState.update { it.copy(isLoadingSummary = false, summary = summary) }
             ExpiryWidgetStorage.syncFromSessionAndSummary(
               context = getApplication(),
