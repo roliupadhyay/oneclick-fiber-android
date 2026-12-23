@@ -171,13 +171,14 @@ class SupportViewModel(
           category = state.selectedCategory,
           description = state.description,
         )
-        .onSuccess { ticketNo ->
+        .onSuccess { created ->
           _uiState.update {
             it.copy(
               isSubmitting = false,
               ticketBadge = VerificationBadgeState.SUCCESS,
               description = "",
-              submitFeedback = "Ticket $ticketNo raised! Support team will update shortly.",
+              submitFeedback =
+                "Ticket ${created.ticketNo} raised! Safe Completion OTP: ${created.completionOtp}",
             )
           }
         }

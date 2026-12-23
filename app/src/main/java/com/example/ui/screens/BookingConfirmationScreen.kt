@@ -54,6 +54,7 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.BookingConfirmation
 import com.example.data.KycDocumentTypes
+import com.example.ui.components.SafeCompletionOtpBox
 
 @Composable
 fun BookingConfirmationScreen(
@@ -271,6 +272,13 @@ fun BookingConfirmationScreen(
               }
             }
           }
+        }
+
+        if (confirmation.completionOtp.isNotBlank()) {
+          SafeCompletionOtpBox(
+            completionOtp = confirmation.completionOtp,
+            testTag = "confirmation_safe_otp_box",
+          )
         }
 
         Button(

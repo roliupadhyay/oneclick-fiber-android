@@ -41,16 +41,25 @@ data class ConnectionBooking(
   val paymentStatus: String = STATUS_PENDING_PAYMENT,
   val status: String = STATUS_PENDING_PAYMENT,
   val txnId: String = "",
+  val trackId: String = "",
+  val invoiceNo: String = "",
+  val planPackage: String = "Fiber Connection • ₹300",
+  val paymentMethod: String = "PayU UPI",
+  val utr: String = "",
   val googleMapsUrl: String? = null,
   val latitude: Double? = null,
   val longitude: Double? = null,
   val documentType: String = "",
   val documentUrl: String = KycDocumentTypes.SHOW_AT_INSTALLATION,
+  val completionOtp: String = "",
+  val technicianStatus: String = STATUS_AWAITING_TECHNICIAN,
+  val technicianName: String = "",
   @ServerTimestamp val createdAt: Timestamp? = null,
   @ServerTimestamp val updatedAt: Timestamp? = null,
 ) {
   companion object {
     const val STATUS_PENDING_PAYMENT = "Pending Payment"
+    const val STATUS_AWAITING_TECHNICIAN = "Awaiting Technician"
   }
 }
 
@@ -73,6 +82,8 @@ data class BookingConfirmation(
   val documentUrl: String,
   val checkoutUrlLaunched: String?,
   val checkoutError: String?,
+  val completionOtp: String = "",
+  val technicianStatus: String = ConnectionBooking.STATUS_AWAITING_TECHNICIAN,
 )
 
 data class BookingDraft(

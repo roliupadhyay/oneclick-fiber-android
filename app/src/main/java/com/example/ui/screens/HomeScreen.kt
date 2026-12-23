@@ -46,6 +46,7 @@ import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.TrackChanges
 import androidx.compose.material.icons.rounded.VerifiedUser
+import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -109,6 +110,7 @@ fun OneClickHomeScreen(
   onRenewPlanClick: () -> Unit = {},
   onViewReceiptClick: () -> Unit = {},
   onTrackConnectionClick: () -> Unit = {},
+  onWifiRadarClick: () -> Unit = {},
   modifier: Modifier = Modifier,
 ) {
   val context = LocalContext.current
@@ -244,6 +246,8 @@ fun OneClickHomeScreen(
               onTrackConnectionClick = onTrackConnectionClick,
             )
 
+            WifiRadarHomeCard(onClick = onWifiRadarClick)
+
             WhatsAppSupportCard(
               onWhatsAppClick = {
                 val encodedText = Uri.encode(whatsappGreeting)
@@ -265,6 +269,18 @@ fun OneClickHomeScreen(
             )
           }
         }
+
+        Text(
+          text =
+            stringResource(
+              id = R.string.about_version_footer,
+              versionName,
+              BuildConfig.VERSION_CODE,
+            ),
+          style = MaterialTheme.typography.labelSmall,
+          color = colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
+          modifier = Modifier.align(Alignment.CenterHorizontally).testTag("home_version_footer"),
+        )
 
         Spacer(modifier = Modifier.height(8.dp))
       }
@@ -927,6 +943,89 @@ private fun PlansAndQuickActionsCard(
             overflow = TextOverflow.Ellipsis,
           )
         }
+      }
+    }
+  }
+}
+
+@Composable
+private fun WifiRadarHomeCard(
+  onClick: () -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  val colorScheme = MaterialTheme.colorScheme
+
+  Surface(
+    modifier =
+      modifier
+        .fillMaxWidth()
+        .clip(MaterialTheme.shapes.large)
+        .clickable(onClick = onClick)
+        .testTag("home_wifi_radar_card"),
+    shape = MaterialTheme.shapes.large,
+    color = colorScheme.surface,
+    border = BorderStroke(1.dp, colorScheme.primary.copy(alpha = 0.45f)),
+    tonalElevation = 2.dp,
+  ) {
+    Column(
+      modifier = Modifier.fillMaxWidth().padding(20.dp),
+      verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+      ) {
+        Surface(
+          shape = RoundedCornerShape(14.dp),
+          color = colorScheme.primaryContainer,
+          border = BorderStroke(1.dp, colorScheme.primary.copy(alpha = 0.45f)),
+          modifier = Modifier.size(48.dp),
+        ) {
+          Box(contentAlignment = Alignment.Center) {
+            Icon(
+              imageVector = Icons.Rounded.Wifi,
+              contentDescription = null,
+              tint = colorScheme.primary,
+              modifier = Modifier.size(24.dp),
+            )
+          }
+        }
+
+        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+          Text(
+            text = stringResource(id = R.string.home_wifi_radar_title),
+            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+            color = colorScheme.onSurface,
+          )
+          Text(
+            text = stringResource(id = R.string.home_wifi_radar_subtitle),
+            style = MaterialTheme.typography.bodySmall,
+            color = colorScheme.onSurfaceVariant,
+          )
+        }
+      }
+
+      OutlinedButton(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth().height(48.dp).testTag("home_wifi_radar_button"),
+        shape = MaterialTheme.shapes.medium,
+        border = BorderStroke(1.25.dp, colorScheme.primary.copy(alpha = 0.75f)),
+        colors =
+          ButtonDefaults.outlinedButtonColors(
+            containerColor = colorScheme.primaryContainer.copy(alpha = 0.25f),
+            contentColor = colorScheme.primary,
+          ),
+      ) {
+        Icon(
+          imageVector = Icons.Rounded.Wifi,
+          contentDescription = null,
+          modifier = Modifier.size(18.dp),
+        )
+        Spacer(modifier = Modifier.size(8.dp))
+        Text(
+          text = stringResource(id = R.string.home_wifi_radar_button),
+          style = MaterialTheme.typography.labelLarge,
+        )
       }
     }
   }

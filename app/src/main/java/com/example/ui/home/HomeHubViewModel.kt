@@ -15,7 +15,6 @@ import com.example.notifications.NotificationHelper
 import com.example.update.ApkUpdateDownloader
 import com.example.update.InstallLaunchResult
 import com.example.update.UpdateDownloadState
-import com.google.firebase.messaging.FirebaseMessaging
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -67,11 +66,7 @@ class HomeHubViewModel(application: Application) : AndroidViewModel(application)
   private fun subscribeToCustomerTopic() {
     if (!firebaseReady) return
     viewModelScope.launch(Dispatchers.IO + safeCoroutineHandler) {
-      runCatching {
-        FirebaseMessaging.getInstance().subscribeToTopic(OneClickLinks.FCM_TOPIC_ALL_CUSTOMERS)
-      }.onFailure { error ->
-        Log.w(TAG, "FCM topic subscription skipped: ${error.message}")
-      }
+      FirebaseProvider.subscribeToCustomerTopicSafely(getApplication())
     }
   }
 

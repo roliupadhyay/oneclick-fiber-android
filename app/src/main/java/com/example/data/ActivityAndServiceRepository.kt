@@ -21,6 +21,8 @@ import kotlinx.coroutines.tasks.await
 data class ServiceRequestItem(
   @DocumentId val id: String = "",
   val type: String = "",
+  val trackId: String = "",
+  val invoiceNo: String = "",
   val customerName: String = "",
   val userId: String = "",
   val mobile: String = "",
@@ -131,6 +133,8 @@ class ActivityAndServiceRepository(private val firestore: FirebaseFirestore?) {
   ): Result<String> {
     val cleanMobile = mobile.filter(Char::isDigit).takeLast(10)
     val formattedAddress = listOf(flatNo.trim(), building.trim(), area.trim()).filter { it.isNotBlank() }.joinToString(", ")
+    val trackId = TrackingAndInvoiceHelper.generateTrackId(TrackingAndInvoiceHelper.PREFIX_REQ)
+    val invoiceNo = TrackingAndInvoiceHelper.generateInvoiceNo()
 
     val db =
       firestore ?: return Result.failure(IllegalStateException("Firestore service is unavailable."))
@@ -138,6 +142,8 @@ class ActivityAndServiceRepository(private val firestore: FirebaseFirestore?) {
       val payload =
         hashMapOf<String, Any>(
           "type" to TYPE_ADDRESS_UPDATE,
+          "trackId" to trackId,
+          "invoiceNo" to invoiceNo,
           "customerName" to customerName.trim(),
           "userId" to userId.trim(),
           "mobile" to cleanMobile,
@@ -174,12 +180,16 @@ class ActivityAndServiceRepository(private val firestore: FirebaseFirestore?) {
     newWifiPassword: String,
   ): Result<String> {
     val cleanMobile = mobile.filter(Char::isDigit).takeLast(10)
+    val trackId = TrackingAndInvoiceHelper.generateTrackId(TrackingAndInvoiceHelper.PREFIX_REQ)
+    val invoiceNo = TrackingAndInvoiceHelper.generateInvoiceNo()
     val db =
       firestore ?: return Result.failure(IllegalStateException("Firestore service is unavailable."))
     return try {
       val payload =
         hashMapOf<String, Any>(
           "type" to TYPE_WIFI_PASSWORD_CHANGE,
+          "trackId" to trackId,
+          "invoiceNo" to invoiceNo,
           "customerName" to customerName.trim(),
           "userId" to userId.trim(),
           "mobile" to cleanMobile,
@@ -214,12 +224,16 @@ class ActivityAndServiceRepository(private val firestore: FirebaseFirestore?) {
     remark: String,
   ): Result<String> {
     val cleanMobile = mobile.filter(Char::isDigit).takeLast(10)
+    val trackId = TrackingAndInvoiceHelper.generateTrackId(TrackingAndInvoiceHelper.PREFIX_REQ)
+    val invoiceNo = TrackingAndInvoiceHelper.generateInvoiceNo()
     val db =
       firestore ?: return Result.failure(IllegalStateException("Firestore service is unavailable."))
     return try {
       val payload =
         hashMapOf<String, Any>(
           "type" to TYPE_MAC_RESET,
+          "trackId" to trackId,
+          "invoiceNo" to invoiceNo,
           "customerName" to customerName.trim(),
           "userId" to userId.trim(),
           "mobile" to cleanMobile,
@@ -305,6 +319,8 @@ class ActivityAndServiceRepository(private val firestore: FirebaseFirestore?) {
     return ServiceRequestItem(
       id = id,
       type = type,
+      trackId = (data["trackId"] as? String)?.trim().orEmpty().ifBlank { "REQ/${id.takeLast(5).uppercase(java.util.Locale.US)}" },
+      invoiceNo = (data["invoiceNo"] as? String)?.trim().orEmpty().ifBlank { "OCF-INV-${id.takeLast(6).uppercase(java.util.Locale.US)}" },
       customerName = (data["customerName"] as? String).orEmpty(),
       userId = (data["userId"] as? String).orEmpty(),
       mobile = (data["mobile"] as? String).orEmpty(),

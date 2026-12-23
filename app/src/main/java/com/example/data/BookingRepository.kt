@@ -190,6 +190,9 @@ class BookingRepository(
       }
 
       val formattedAddress = "$cleanFlat, $cleanBuilding, $cleanArea - ${KalyanEastData.SERVICE_PIN}"
+      val completionOtp = TechnicianTrackingHelper.generateCompletionOtp()
+      val trackId = TrackingAndInvoiceHelper.generateTrackId(TrackingAndInvoiceHelper.PREFIX_NEW)
+      val invoiceNo = TrackingAndInvoiceHelper.generateInvoiceNo()
 
       val rawPayload =
         mutableMapOf<String, Any?>(
@@ -208,7 +211,14 @@ class BookingRepository(
           "amount" to KalyanEastData.CONNECTION_AMOUNT_INR.toLong(),
           "paymentStatus" to ConnectionBooking.STATUS_PENDING_PAYMENT,
           "status" to ConnectionBooking.STATUS_PENDING_PAYMENT,
+          "completionOtp" to completionOtp,
+          "technicianStatus" to ConnectionBooking.STATUS_AWAITING_TECHNICIAN,
           "txnId" to txnId,
+          "trackId" to trackId,
+          "invoiceNo" to invoiceNo,
+          "planPackage" to "Fiber Connection • ₹300",
+          "paymentMethod" to "PayU UPI",
+          "utr" to txnId,
           "googleMapsUrl" to cleanMapsUrl,
           "latitude" to draft.latitude,
           "longitude" to draft.longitude,
@@ -234,6 +244,8 @@ class BookingRepository(
             "status" to "Converted",
             "bookingId" to bookingRef.id,
             "txnId" to txnId,
+            "completionOtp" to completionOtp,
+            "technicianStatus" to ConnectionBooking.STATUS_AWAITING_TECHNICIAN,
             "documentType" to cleanDocumentType,
             "documentUrl" to cleanDocumentUrl,
             "updatedAt" to FieldValue.serverTimestamp(),
@@ -263,6 +275,8 @@ class BookingRepository(
           documentUrl = cleanDocumentUrl,
           checkoutUrlLaunched = null,
           checkoutError = null,
+          completionOtp = completionOtp,
+          technicianStatus = ConnectionBooking.STATUS_AWAITING_TECHNICIAN,
         )
       )
     } catch (e: CancellationException) {
@@ -377,9 +391,17 @@ class BookingRepository(
     val mobile = (data["mobile"] as? String)?.trim().orEmpty()
     val status = (data["status"] as? String)?.trim().orEmpty().ifBlank { ConnectionBooking.STATUS_PENDING_PAYMENT }
     val paymentStatus = (data["paymentStatus"] as? String)?.trim().orEmpty().ifBlank { status }
+    val technicianStatus =
+      (data["technicianStatus"] as? String)?.trim().orEmpty().ifBlank {
+        ConnectionBooking.STATUS_AWAITING_TECHNICIAN
+      }
     val techName =
-      ((data["assignedTechnician"] as? String) ?: (data["technicianName"] as? String))?.trim().orEmpty()
+      ((data["technicianName"] as? String) ?: (data["assignedTechnician"] as? String))?.trim().orEmpty()
     val techPhone = (data["technicianPhone"] as? String)?.trim().orEmpty()
+    val completionOtp =
+      ((data["completionOtp"] as? String) ?: (data["completionOtp"] as? Number)?.toString())
+        ?.trim()
+        .orEmpty()
     val docUrl = (data["documentUrl"] as? String)?.trim().orEmpty()
     val docType = (data["documentType"] as? String)?.trim().orEmpty()
     val kycStatus =
@@ -390,19 +412,20 @@ class BookingRepository(
         else -> "Pending"
       }
 
-    val normalizedStatus = "$status $paymentStatus".lowercase(Locale.US)
+    val trackingStep =
+      TechnicianTrackingHelper.deriveBookingStep(
+        status = status,
+        paymentStatus = paymentStatus,
+        technicianStatus = technicianStatus,
+        technicianName = techName,
+      )
+    val normalizedStatus = "$status $paymentStatus $technicianStatus".lowercase(Locale.US)
     val stepIndex =
       when {
-        normalizedStatus.contains("active") ||
-          normalizedStatus.contains("install") ||
-          normalizedStatus.contains("completed") -> 3
-        techName.isNotBlank() ||
-          normalizedStatus.contains("assign") ||
-          normalizedStatus.contains("splic") ||
-          normalizedStatus.contains("dispatch") -> 2
+        trackingStep >= 3 -> 3
+        trackingStep == 2 -> 2
         normalizedStatus.contains("paid") ||
           normalizedStatus.contains("success") ||
-          normalizedStatus.contains("verified") ||
           normalizedStatus.contains("confirm") -> 1
         else -> 0
       }
@@ -410,6 +433,11 @@ class BookingRepository(
     return TrackedBookingStatus(
       bookingId = id,
       txnId = (data["txnId"] as? String)?.trim().orEmpty(),
+      trackId = (data["trackId"] as? String)?.trim().orEmpty().ifBlank { "NEW/${id.takeLast(5).uppercase(Locale.US)}" },
+      invoiceNo = (data["invoiceNo"] as? String)?.trim().orEmpty().ifBlank { "OCF-INV-${id.takeLast(6).uppercase(Locale.US)}" },
+      planPackage = (data["planPackage"] as? String)?.trim().orEmpty().ifBlank { "Fiber Connection • ₹300" },
+      paymentMethod = (data["paymentMethod"] as? String)?.trim().orEmpty().ifBlank { "PayU UPI" },
+      utr = (data["utr"] as? String)?.trim().orEmpty().ifBlank { data["txnId"] as? String ?: "" },
       fullName = fullName,
       mobile = mobile,
       address = (data["address"] as? String)?.trim().orEmpty(),
@@ -419,8 +447,10 @@ class BookingRepository(
       status = status,
       paymentStatus = paymentStatus,
       kycStatus = kycStatus,
+      technicianStatus = technicianStatus,
       technicianName = techName,
       technicianPhone = techPhone,
+      completionOtp = completionOtp,
       currentStepIndex = stepIndex,
       googleMapsUrl = (data["googleMapsUrl"] as? String)?.trim(),
       createdAt = get("createdAt", DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) as? Timestamp,

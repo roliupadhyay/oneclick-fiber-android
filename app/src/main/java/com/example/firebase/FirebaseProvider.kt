@@ -3,6 +3,9 @@ package com.example.firebase
 import android.content.Context
 import android.util.Log
 import com.example.R
+import com.example.data.OneClickLinks
+import com.google.android.gms.common.ConnectionResult
+import com.google.android.gms.common.GoogleApiAvailability
 import com.google.firebase.Firebase
 import com.google.firebase.FirebaseApp
 import com.google.firebase.FirebaseOptions
@@ -10,6 +13,7 @@ import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.firestore
+import com.google.firebase.messaging.FirebaseMessaging
 import com.google.firebase.storage.FirebaseStorage
 import com.google.firebase.storage.storage
 
@@ -119,6 +123,36 @@ object FirebaseProvider {
   fun auth(): FirebaseAuth {
     cachedAppContext?.let { ensureInitialized(it) }
     return Firebase.auth
+  }
+
+  @Volatile
+  private var topicSubscriptionAttempted = false
+
+  fun isPlayServicesAvailable(context: Context): Boolean {
+    return runCatching {
+      GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(context) ==
+        ConnectionResult.SUCCESS
+    }.getOrDefault(false)
+  }
+
+  fun subscribeToCustomerTopicSafely(context: Context, forceRetry: Boolean = false) {
+    val appContext = context.applicationContext ?: context
+    if (!forceRetry && topicSubscriptionAttempted) return
+    val firebaseApp = ensureInitialized(appContext) ?: return
+    if (!isPlayServicesAvailable(appContext)) {
+      Log.w(TAG, "Play Services unavailable; skipping FCM topic subscription for ${firebaseApp.options.projectId}")
+      return
+    }
+    topicSubscriptionAttempted = true
+    runCatching {
+      FirebaseMessaging.getInstance()
+        .subscribeToTopic(OneClickLinks.FCM_TOPIC_ALL_CUSTOMERS)
+        .addOnFailureListener { error ->
+          Log.w(TAG, "FCM topic subscription skipped: ${error.message}")
+        }
+    }.onFailure { error ->
+      Log.w(TAG, "FCM topic subscription unavailable: ${error.message}")
+    }
   }
 
   fun readEnvironmentInfo(

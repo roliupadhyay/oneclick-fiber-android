@@ -47,6 +47,8 @@ data class CustomerAccountSummary(
 data class SupportTicket(
   @DocumentId val id: String = "",
   val ticketNo: String = "",
+  val trackId: String = "",
+  val invoiceNo: String = "",
   val category: String = "",
   val description: String = "",
   val customerName: String = "",
@@ -54,13 +56,28 @@ data class SupportTicket(
   val mobile: String = "",
   val email: String = "",
   val status: String = "Open",
+  val technicianStatus: String = ConnectionBooking.STATUS_AWAITING_TECHNICIAN,
+  val technicianName: String = "",
+  val technicianPhone: String = "",
   val technicianNote: String = "",
+  val completionOtp: String = "",
   val timestamp: Timestamp? = null,
-)
+) {
+  val trackingStep: Int
+    get() = TechnicianTrackingHelper.deriveTicketStep(status, technicianStatus, technicianName)
+
+  val isCompleted: Boolean
+    get() = trackingStep >= 3
+}
 
 data class TrackedBookingStatus(
   val bookingId: String = "",
   val txnId: String = "",
+  val trackId: String = "",
+  val invoiceNo: String = "",
+  val planPackage: String = "Fiber Connection • ₹300",
+  val paymentMethod: String = "PayU UPI",
+  val utr: String = "",
   val fullName: String = "",
   val mobile: String = "",
   val address: String = "",
@@ -70,9 +87,98 @@ data class TrackedBookingStatus(
   val status: String = "",
   val paymentStatus: String = "",
   val kycStatus: String = "",
+  val technicianStatus: String = ConnectionBooking.STATUS_AWAITING_TECHNICIAN,
   val technicianName: String = "",
   val technicianPhone: String = "",
+  val completionOtp: String = "",
   val currentStepIndex: Int = 0, // 0=Booked, 1=Payment/KYC, 2=Technician Assigned, 3=Active
   val googleMapsUrl: String? = null,
   val createdAt: Timestamp? = null,
-)
+) {
+  val trackingStep: Int
+    get() =
+      TechnicianTrackingHelper.deriveBookingStep(
+        status = status,
+        paymentStatus = paymentStatus,
+        technicianStatus = technicianStatus,
+        technicianName = technicianName,
+      )
+
+  val isCompleted: Boolean
+    get() = trackingStep >= 3
+}
+
+enum class TechnicianJobType {
+  BOOKING,
+  SUPPORT_TICKET,
+}
+
+data class LiveTechnicianJob(
+  val id: String,
+  val type: TechnicianJobType,
+  val referenceCode: String,
+  val title: String,
+  val subtitle: String,
+  val status: String,
+  val technicianStatus: String,
+  val technicianName: String,
+  val technicianPhone: String,
+  val completionOtp: String,
+  val step: Int, // 1=Request Received, 2=Technician Assigned, 3=Installed & Verified / Resolved
+  val timestampMillis: Long,
+) {
+  val isCompleted: Boolean
+    get() = step >= 3
+}
+
+object TechnicianTrackingHelper {
+  fun generateCompletionOtp(): String = kotlin.random.Random.nextInt(1000, 10000).toString()
+
+  fun deriveBookingStep(
+    status: String,
+    paymentStatus: String,
+    technicianStatus: String,
+    technicianName: String,
+  ): Int {
+    val combined = "$status $paymentStatus $technicianStatus".lowercase(java.util.Locale.US)
+    val completed =
+      combined.contains("installed") ||
+        combined.contains("verified") ||
+        combined.contains("completed") ||
+        combined.contains("closed") ||
+        status.equals("Active", ignoreCase = true) ||
+        technicianStatus.equals("Installed & Verified", ignoreCase = true)
+    if (completed) return 3
+
+    val assigned =
+      technicianName.isNotBlank() ||
+        combined.contains("assign") ||
+        combined.contains("dispatch") ||
+        combined.contains("splic") ||
+        combined.contains("en route") ||
+        combined.contains("on the way")
+    return if (assigned) 2 else 1
+  }
+
+  fun deriveTicketStep(
+    status: String,
+    technicianStatus: String,
+    technicianName: String,
+  ): Int {
+    val combined = "$status $technicianStatus".lowercase(java.util.Locale.US)
+    val completed =
+      combined.contains("resolved") ||
+        combined.contains("closed") ||
+        combined.contains("verified") ||
+        combined.contains("completed")
+    if (completed) return 3
+
+    val assigned =
+      technicianName.isNotBlank() ||
+        combined.contains("assign") ||
+        combined.contains("dispatch") ||
+        combined.contains("in progress") ||
+        combined.contains("visiting")
+    return if (assigned) 2 else 1
+  }
+}

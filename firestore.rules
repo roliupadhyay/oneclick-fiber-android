@@ -31,6 +31,9 @@ service cloud.firestore {
              (!('googleMapsUrl' in data) || (data.googleMapsUrl is string && data.googleMapsUrl.size() <= 200 && data.googleMapsUrl.matches('^https://www\\.google\\.com/maps\\?q=.*$'))) &&
              (!('latitude' in data) || (data.latitude is number && data.latitude >= -90 && data.latitude <= 90)) &&
              (!('longitude' in data) || (data.longitude is number && data.longitude >= -180 && data.longitude <= 180)) &&
+             (!('completionOtp' in data) || (data.completionOtp is string && data.completionOtp.matches('^[0-9]{4}$'))) &&
+             (!('technicianStatus' in data) || (data.technicianStatus is string && data.technicianStatus.size() >= 2 && data.technicianStatus.size() <= 80)) &&
+             (!('technicianName' in data) || (data.technicianName is string && data.technicianName.size() <= 100)) &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
@@ -99,6 +102,11 @@ service cloud.firestore {
 
     // Customer support / complaint tickets synced to AdminSync & Operator Portal
     match /support_tickets/{ticketId} {
+      allow create, get, list: if true;
+      allow update, delete: if false;
+    }
+
+    match /tickets/{ticketId} {
       allow create, get, list: if true;
       allow update, delete: if false;
     }

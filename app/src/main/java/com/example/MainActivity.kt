@@ -64,9 +64,13 @@ import com.example.ui.screens.OneClickHomeScreen
 import com.example.ui.screens.ReceiptScreen
 import com.example.ui.screens.RouterHelpAndReferralScreen
 import com.example.ui.screens.SupportTicketScreen
+import com.example.ui.screens.WifiRadarScreen
 import com.example.ui.support.SupportViewModel
 import com.example.ui.theme.OneClickFiberTheme
 import com.example.ui.tracker.InstallationTrackerViewModel
+import com.example.ui.wifi.WifiRadarViewModel
+import com.example.widget.ExpiryWidgetStorage
+import com.example.widget.OneClickExpiryWidgetProvider
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -82,11 +86,13 @@ private enum class AppScreen {
   SUPPORT,
   TRACKER,
   HELP_REFER,
+  WIFI_RADAR,
 }
 
 class MainActivity : ComponentActivity() {
   private var openNoticesOnLaunch = mutableStateOf(false)
   private var openUpdateOnLaunch = mutableStateOf(false)
+  private var openRenewOnLaunch = mutableStateOf(false)
 
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
@@ -97,6 +103,9 @@ class MainActivity : ComponentActivity() {
     }
     if (NotificationHelper.shouldOpenUpdate(intent)) {
       openUpdateOnLaunch.value = true
+    }
+    if (OneClickExpiryWidgetProvider.shouldOpenRenew(intent)) {
+      openRenewOnLaunch.value = true
     }
 
     enableEdgeToEdge(
@@ -276,6 +285,21 @@ class MainActivity : ComponentActivity() {
           )
         val trackerUiState by trackerViewModel.uiState.collectAsStateWithLifecycle()
 
+        val wifiRadarViewModel: WifiRadarViewModel =
+          viewModel(
+            factory =
+              viewModelFactory {
+                initializer { WifiRadarViewModel(appInstance) }
+              }
+          )
+        val wifiRadarUiState by wifiRadarViewModel.uiState.collectAsStateWithLifecycle()
+
+        LaunchedEffect(activeSession) {
+          if (activeSession == null) {
+            ExpiryWidgetStorage.clearOnLogout(appInstance)
+          }
+        }
+
         // Keep account, bill, profile & ticket listeners synchronized with verified login state
         LaunchedEffect(activeSession) {
           receiptViewModel.bindSession(activeSession)
@@ -320,6 +344,17 @@ class MainActivity : ComponentActivity() {
             preselectDays = preselectDays,
           )
           setCurrentScreen(if (isRenewal) AppScreen.RENEW else AppScreen.PLANS)
+        }
+
+        val shouldOpenRenew by openRenewOnLaunch
+        LaunchedEffect(shouldOpenRenew) {
+          if (shouldOpenRenew) {
+            openRenewOnLaunch.value = false
+            openPlans(
+              isRenewal = true,
+              from = if (activeSession != null) AppScreen.DASHBOARD else AppScreen.HOME,
+            )
+          }
         }
 
         fun openViewBill(from: AppScreen) {
@@ -377,6 +412,7 @@ class MainActivity : ComponentActivity() {
             currentScreen == AppScreen.PROFILE && activeSession == null -> "LOGIN"
             currentScreen == AppScreen.TRACKER -> "TRACKER"
             currentScreen == AppScreen.HELP_REFER -> "HELP_REFER"
+            currentScreen == AppScreen.WIFI_RADAR -> "WIFI_RADAR"
             currentScreen == AppScreen.PLANS || currentScreen == AppScreen.RENEW -> "PLANS"
             currentScreen == AppScreen.DASHBOARD && activeSession != null -> "DASHBOARD"
             currentScreen == AppScreen.LOGIN -> "LOGIN"
@@ -408,6 +444,20 @@ class MainActivity : ComponentActivity() {
                 onMobileChange = supportViewModel::onMobileChange,
                 onDescriptionChange = supportViewModel::onDescriptionChange,
                 onSubmitClick = supportViewModel::submitTicket,
+              )
+            }
+
+            "WIFI_RADAR" -> {
+              WifiRadarScreen(
+                uiState = wifiRadarUiState,
+                onStartMonitoring = wifiRadarViewModel::startMonitoring,
+                onStopMonitoring = wifiRadarViewModel::stopMonitoring,
+                onRefreshNow = wifiRadarViewModel::refreshImmediately,
+                onBackClick = {
+                  setCurrentScreen(
+                    if (previousScreen == AppScreen.WIFI_RADAR) AppScreen.HOME else previousScreen
+                  )
+                },
               )
             }
 
@@ -681,6 +731,10 @@ class MainActivity : ComponentActivity() {
                 onRenewPlanClick = { openPlans(isRenewal = true, from = AppScreen.HOME) },
                 onViewReceiptClick = { openViewBill(AppScreen.HOME) },
                 onTrackConnectionClick = { openTracker(AppScreen.HOME) },
+                onWifiRadarClick = {
+                  setPreviousScreen(AppScreen.HOME)
+                  setCurrentScreen(AppScreen.WIFI_RADAR)
+                },
               )
             }
           }
@@ -716,6 +770,9 @@ class MainActivity : ComponentActivity() {
     }
     if (NotificationHelper.shouldOpenUpdate(intent)) {
       openUpdateOnLaunch.value = true
+    }
+    if (OneClickExpiryWidgetProvider.shouldOpenRenew(intent)) {
+      openRenewOnLaunch.value = true
     }
   }
 }

@@ -521,6 +521,20 @@ fun CustomerProfileScreen(
             }
           }
 
+          item {
+            Text(
+              text =
+                stringResource(
+                  id = R.string.about_version_footer,
+                  com.example.BuildConfig.VERSION_NAME,
+                  com.example.BuildConfig.VERSION_CODE,
+                ),
+              style = MaterialTheme.typography.labelSmall,
+              color = colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
+              modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp).testTag("profile_version_footer"),
+            )
+          }
+
           item { Spacer(modifier = Modifier.height(14.dp)) }
         }
       }

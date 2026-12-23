@@ -19,13 +19,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.Engineering
-import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.Router
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Button
@@ -53,19 +49,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.TrackedBookingStatus
+import com.example.ui.components.SafeCompletionOtpBox
+import com.example.ui.components.TechnicianStepProgressBar
 import com.example.ui.theme.VerificationErrorRed
 import com.example.ui.theme.VerificationSuccessEmerald
 import com.example.ui.tracker.InstallationTrackerUiState
 import java.text.SimpleDateFormat
 import java.util.Locale
-
-private val TRACKING_STEPS =
-  listOf(
-    "Booking Saved" to "₹300 connection request received",
-    "Payment & KYC" to "PayU receipt & KYC verification",
-    "Technician Assigned" to "Fiber splicing & router setup scheduled",
-    "Fiber Active" to "High-speed FTTH internet connected",
-  )
 
 @Composable
 fun InstallationTrackerScreen(
@@ -340,78 +330,19 @@ private fun TrackedBookingCard(
 
       HorizontalDivider(color = colorScheme.outline.copy(alpha = 0.7f))
 
-      Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        TRACKING_STEPS.forEachIndexed { index, (title, subtitle) ->
-          val completed = index <= booking.currentStepIndex
-          Row(
-            verticalAlignment = Alignment.Top,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-          ) {
-            Surface(
-              shape = CircleShape,
-              color =
-                if (completed) VerificationSuccessEmerald.copy(alpha = 0.18f)
-                else colorScheme.surfaceVariant,
-              modifier = Modifier.size(26.dp),
-            ) {
-              Box(contentAlignment = Alignment.Center) {
-                Icon(
-                  imageVector =
-                    if (completed) Icons.Rounded.CheckCircle
-                    else Icons.Rounded.RadioButtonUnchecked,
-                  contentDescription = null,
-                  tint =
-                    if (completed) VerificationSuccessEmerald
-                    else colorScheme.onSurfaceVariant,
-                  modifier = Modifier.size(16.dp),
-                )
-              }
-            }
-            Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
-              Text(
-                text = title,
-                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                color = if (completed) colorScheme.onSurface else colorScheme.onSurfaceVariant,
-              )
-              Text(
-                text = subtitle,
-                style = MaterialTheme.typography.labelSmall,
-                color = colorScheme.onSurfaceVariant,
-              )
-            }
-          }
-        }
-      }
+      TechnicianStepProgressBar(
+        currentStep = booking.trackingStep,
+        technicianName = booking.technicianName,
+        technicianPhone = booking.technicianPhone,
+        finalStepLabel = stringResource(id = R.string.tech_tracker_step_3_booking),
+        testTagPrefix = "tracker_tech_steps",
+      )
 
-      if (booking.technicianName.isNotBlank()) {
-        Surface(
-          shape = RoundedCornerShape(12.dp),
-          color = colorScheme.primaryContainer.copy(alpha = 0.45f),
-          border = BorderStroke(1.dp, colorScheme.primary.copy(alpha = 0.35f)),
-          modifier = Modifier.fillMaxWidth(),
-        ) {
-          Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-          ) {
-            Icon(
-              imageVector = Icons.Rounded.Engineering,
-              contentDescription = null,
-              tint = colorScheme.primary,
-              modifier = Modifier.size(18.dp),
-            )
-            Text(
-              text =
-                buildString {
-                  append("Technician: ${booking.technicianName}")
-                  if (booking.technicianPhone.isNotBlank()) append(" (${booking.technicianPhone})")
-                },
-              style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
-              color = colorScheme.primary,
-            )
-          }
-        }
+      if (!booking.isCompleted && booking.completionOtp.isNotBlank()) {
+        SafeCompletionOtpBox(
+          completionOtp = booking.completionOtp,
+          testTag = "tracker_safe_otp_box",
+        )
       }
     }
   }

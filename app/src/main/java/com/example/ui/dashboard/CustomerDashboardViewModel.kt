@@ -5,30 +5,40 @@ import android.content.Context
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.auth.SessionStorage
 import com.example.auth.VerifiedCustomerSession
+import com.example.data.BookingRepository
 import com.example.data.CustomerAccountRepository
 import com.example.data.CustomerAccountSummary
+import com.example.data.LiveTechnicianJob
 import com.example.data.PlanHealthStatus
 import com.example.data.PlansAndPaymentsRepository
+import com.example.data.SupportRepository
+import com.example.data.TechnicianJobType
 import com.example.firebase.FirebaseProvider
 import com.example.notifications.NotificationHelper
+import com.example.widget.ExpiryWidgetStorage
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 data class CustomerDashboardUiState(
   val isLoadingSummary: Boolean = false,
   val summary: CustomerAccountSummary = CustomerAccountSummary(),
+  val technicianJobs: List<LiveTechnicianJob> = emptyList(),
 )
 
 class CustomerDashboardViewModel(application: Application) : AndroidViewModel(application) {
 
   private val firestoreDb = runCatching { FirebaseProvider.firestoreOrNull(application) }.getOrNull()
+  private val bookingRepository = BookingRepository(db = firestoreDb)
+  private val supportRepository = SupportRepository(firestore = firestoreDb)
   private val accountRepository =
     CustomerAccountRepository(
       firestore = firestoreDb,
@@ -46,6 +56,7 @@ class CustomerDashboardViewModel(application: Application) : AndroidViewModel(ap
   val uiState: StateFlow<CustomerDashboardUiState> = _uiState.asStateFlow()
 
   private var summaryJob: Job? = null
+  private var technicianJobsListener: Job? = null
   private var boundKey: String? = null
 
   fun bindSession(session: VerifiedCustomerSession?) {
@@ -54,9 +65,10 @@ class CustomerDashboardViewModel(application: Application) : AndroidViewModel(ap
       return
     }
     val key = "${session.channel.apiKey}:${session.customerId.orEmpty()}:${session.identifier}"
-    if (boundKey == key && summaryJob?.isActive == true) return
+    if (boundKey == key && summaryJob?.isActive == true && technicianJobsListener?.isActive == true) return
     boundKey = key
     summaryJob?.cancel()
+    technicianJobsListener?.cancel()
     _uiState.update { it.copy(isLoadingSummary = true) }
 
     summaryJob =
@@ -68,17 +80,95 @@ class CustomerDashboardViewModel(application: Application) : AndroidViewModel(ap
             _uiState.update { it.copy(isLoadingSummary = false) }
           }
           .collect { summary ->
-            _uiState.value = CustomerDashboardUiState(isLoadingSummary = false, summary = summary)
+            _uiState.update { it.copy(isLoadingSummary = false, summary = summary) }
+            ExpiryWidgetStorage.syncFromSessionAndSummary(
+              context = getApplication(),
+              session = session,
+              summary = summary,
+            )
             maybeSendExpiryReminder(summary)
           }
+      }
+
+    technicianJobsListener =
+      viewModelScope.launch(safeHandler) {
+        val bookingsFlow =
+          bookingRepository
+            .observeTrackedBookings(session = session)
+            .catch { error ->
+              Log.w("DashboardVM", "Booking tracker sync error: ${error.message}")
+              emit(emptyList())
+            }
+        val ticketsFlow =
+          supportRepository
+            .observeMyTickets(session = session)
+            .catch { error ->
+              Log.w("DashboardVM", "Ticket tracker sync error: ${error.message}")
+              emit(emptyList())
+            }
+
+        combine(bookingsFlow, ticketsFlow) { bookings, tickets ->
+          val bookingJobs =
+            bookings.map { b ->
+              LiveTechnicianJob(
+                id = "booking_${b.bookingId}",
+                type = TechnicianJobType.BOOKING,
+                referenceCode = b.bookingId,
+                title = "₹300 New Fiber Connection",
+                subtitle =
+                  b.address.ifBlank {
+                    listOf(b.flatNo, b.building, b.area)
+                      .filter { it.isNotBlank() }
+                      .joinToString(", ")
+                  },
+                status = b.status,
+                technicianStatus = b.technicianStatus,
+                technicianName = b.technicianName,
+                technicianPhone = b.technicianPhone,
+                completionOtp = b.completionOtp,
+                step = b.trackingStep,
+                timestampMillis = b.createdAt?.toDate()?.time ?: 0L,
+              )
+            }
+          val ticketJobs =
+            tickets.map { t ->
+              LiveTechnicianJob(
+                id = "ticket_${t.id}",
+                type = TechnicianJobType.SUPPORT_TICKET,
+                referenceCode = t.ticketNo,
+                title = "Support: ${t.category}",
+                subtitle = t.description,
+                status = t.status,
+                technicianStatus = t.technicianStatus,
+                technicianName = t.technicianName,
+                technicianPhone = t.technicianPhone,
+                completionOtp = t.completionOtp,
+                step = t.trackingStep,
+                timestampMillis = t.timestamp?.toDate()?.time ?: 0L,
+              )
+            }
+          (bookingJobs + ticketJobs)
+            .sortedWith(
+              compareBy<LiveTechnicianJob> { it.isCompleted }
+                .thenByDescending { it.timestampMillis }
+            )
+            .take(5)
+        }.collect { jobs ->
+          _uiState.update { it.copy(technicianJobs = jobs) }
+        }
       }
   }
 
   fun clearSession() {
     summaryJob?.cancel()
     summaryJob = null
+    technicianJobsListener?.cancel()
+    technicianJobsListener = null
     boundKey = null
     _uiState.value = CustomerDashboardUiState()
+    if (SessionStorage.load(getApplication()) == null) {
+      ExpiryWidgetStorage.clearOnLogout(getApplication())
+    }
   }
 
   private fun maybeSendExpiryReminder(summary: CustomerAccountSummary) {

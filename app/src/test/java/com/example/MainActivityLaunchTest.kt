@@ -45,6 +45,7 @@ class MainActivityLaunchTest {
     val app = FirebaseProvider.ensureInitialized(context)
     assertNotNull("Expected FirebaseApp to initialize cleanly", app)
     assertEquals("oneclick-internet", app?.options?.projectId)
+    FirebaseProvider.subscribeToCustomerTopicSafely(context, forceRetry = true)
   }
 
   @Test
@@ -73,6 +74,8 @@ class MainActivityLaunchTest {
   fun `main activity launches cleanly and renders clean 5-block home actions`() {
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("brand_header").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("version_badge").assertIsDisplayed()
+    composeTestRule.onNodeWithText(BuildConfig.VERSION_NAME).assertIsDisplayed()
     composeTestRule.onNodeWithTag("notices_bell_button").assertIsDisplayed()
     composeTestRule.onNodeWithTag("book_now_button").performScrollTo().assertIsDisplayed()
     composeTestRule.onNodeWithTag("customer_login_button").performScrollTo().assertIsDisplayed()
@@ -81,6 +84,7 @@ class MainActivityLaunchTest {
     composeTestRule.onNodeWithTag("home_track_connection_button").performScrollTo().assertIsDisplayed()
     composeTestRule.onNodeWithTag("home_view_receipt_button").performScrollTo().assertIsDisplayed()
     composeTestRule.onNodeWithTag("whatsapp_support_button").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithTag("home_version_footer").performScrollTo().assertIsDisplayed()
   }
 
   @Test
@@ -257,4 +261,254 @@ class ReferralAndUpdateDialogTest {
     composeTestRule.onNodeWithTag("badge_error").assertIsDisplayed()
     composeTestRule.onNodeWithTag("badge_success").assertIsDisplayed()
   }
+
+  @Test
+  fun `wifi radar helper computes percentage, frequency bands, and signal advice cleanly`() {
+    assertEquals(100, com.example.wifi.WifiRadarHelper.calculateSignalPercent(-45))
+    assertEquals(90, com.example.wifi.WifiRadarHelper.calculateSignalPercent(-55))
+    assertEquals(60, com.example.wifi.WifiRadarHelper.calculateSignalPercent(-70))
+    assertEquals(0, com.example.wifi.WifiRadarHelper.calculateSignalPercent(-100))
+
+    assertEquals(
+      com.example.wifi.WifiSignalTier.EXCELLENT,
+      com.example.wifi.WifiRadarHelper.classifySignalTier(-48, isConnected = true),
+    )
+    assertEquals(
+      com.example.wifi.WifiSignalTier.MODERATE,
+      com.example.wifi.WifiRadarHelper.classifySignalTier(-65, isConnected = true),
+    )
+    assertEquals(
+      com.example.wifi.WifiSignalTier.WEAK,
+      com.example.wifi.WifiRadarHelper.classifySignalTier(-78, isConnected = true),
+    )
+    assertEquals(
+      "5 GHz Ultra-Fast",
+      com.example.wifi.WifiRadarHelper.classifyFrequencyBand(5180),
+    )
+    assertEquals(
+      "2.4 GHz Long-Range",
+      com.example.wifi.WifiRadarHelper.classifyFrequencyBand(2437),
+    )
+    assertEquals(
+      "🟢 Excellent Signal (-30 to -55 dBm) — Best for 4K & Gaming",
+      com.example.wifi.WifiRadarHelper.buildAdviceForTier(
+        com.example.wifi.WifiSignalTier.EXCELLENT,
+        isWifiEnabled = true,
+      ),
+    )
+    assertEquals(
+      "🔴 Weak (-71 dBm & below) — Move closer to router or switch to 2.4 GHz",
+      com.example.wifi.WifiRadarHelper.buildAdviceForTier(
+        com.example.wifi.WifiSignalTier.WEAK,
+        isWifiEnabled = true,
+      ),
+    )
+  }
+
+  @Test
+  fun `expiry widget storage and formatter render zero-dummy-data countdown states and renew intent`() {
+    val context = ApplicationProvider.getApplicationContext<OneClickApplication>()
+    com.example.widget.ExpiryWidgetStorage.clearOnLogout(context)
+
+    val loggedOutSnapshot = com.example.widget.ExpiryWidgetStorage.load(context)
+    assertEquals(false, loggedOutSnapshot.isLoggedIn)
+    assertEquals(
+      "Login to Sync Plan",
+      com.example.widget.OneClickExpiryWidgetProvider.formatCountdownText(loggedOutSnapshot).first,
+    )
+
+    val session =
+      VerifiedCustomerSession(
+        channel = OtpChannel.WHATSAPP,
+        identifier = "9876543210",
+        customerId = "OCF_2025",
+        token = "tok",
+      )
+    val futureExpiry =
+      java.util.Date(System.currentTimeMillis() + java.util.concurrent.TimeUnit.DAYS.toMillis(14) + 3_600_000L)
+    val summary =
+      com.example.data.CustomerAccountSummary(
+        userId = "OCF_2025",
+        activePlanName = "100 Mbps Fiber",
+        speedMbps = 100,
+        expiryDate = futureExpiry,
+        daysRemaining = 14,
+      )
+
+    com.example.widget.ExpiryWidgetStorage.syncFromSessionAndSummary(context, session, summary)
+    val syncedSnapshot = com.example.widget.ExpiryWidgetStorage.load(context)
+    assertEquals(true, syncedSnapshot.isLoggedIn)
+    assertEquals("100 Mbps Fiber", syncedSnapshot.planName)
+    assertEquals(
+      "14 Days Left",
+      com.example.widget.OneClickExpiryWidgetProvider.formatCountdownText(syncedSnapshot).first,
+    )
+
+    val oneDaySnapshot = syncedSnapshot.copy(expiryDateMillis = null, storedDaysRemaining = 1)
+    assertEquals(
+      "1 Day Left",
+      com.example.widget.OneClickExpiryWidgetProvider.formatCountdownText(oneDaySnapshot).first,
+    )
+
+    val zeroDaySnapshot = syncedSnapshot.copy(expiryDateMillis = null, storedDaysRemaining = 0)
+    assertEquals(
+      "Expires Today",
+      com.example.widget.OneClickExpiryWidgetProvider.formatCountdownText(zeroDaySnapshot).first,
+    )
+
+    val renewIntent =
+      android.content.Intent(context, MainActivity::class.java).apply {
+        action = com.example.widget.OneClickExpiryWidgetProvider.ACTION_OPEN_RENEW
+        putExtra(com.example.widget.OneClickExpiryWidgetProvider.EXTRA_WIDGET_OPEN_RENEW, true)
+      }
+    assertEquals(true, com.example.widget.OneClickExpiryWidgetProvider.shouldOpenRenew(renewIntent))
+    assertEquals(false, com.example.widget.OneClickExpiryWidgetProvider.shouldOpenRenew(null))
+
+    com.example.widget.ExpiryWidgetStorage.clearOnLogout(context)
+  }
+
+  @Test
+  fun `customer dashboard displays 1-tap pin home screen widget button`() {
+    val session =
+      VerifiedCustomerSession(
+        channel = OtpChannel.WHATSAPP,
+        identifier = "9876543210",
+        customerId = "OCF_9911",
+        token = "tok",
+      )
+    composeTestRule.setContent {
+      OneClickFiberTheme {
+        com.example.ui.screens.CustomerDashboardScreen(
+          session = session,
+          firestoreDatabaseId = "(default)",
+          onBookNewConnectionClick = {},
+          onLogoutClick = {},
+        )
+      }
+    }
+    composeTestRule.onNodeWithTag("dashboard_pin_widget_button").performScrollTo().assertIsDisplayed()
+  }
+
+  @Test
+  fun `technician tracking helper generates 4-digit numeric otp and derives steps cleanly`() {
+    repeat(10) {
+      val otp = com.example.data.TechnicianTrackingHelper.generateCompletionOtp()
+      org.junit.Assert.assertTrue(Regex("^[0-9]{4}$").matches(otp))
+    }
+
+    assertEquals(
+      1,
+      com.example.data.TechnicianTrackingHelper.deriveBookingStep(
+        status = "Pending Payment",
+        paymentStatus = "Pending Payment",
+        technicianStatus = "Awaiting Technician",
+        technicianName = "",
+      ),
+    )
+    assertEquals(
+      2,
+      com.example.data.TechnicianTrackingHelper.deriveBookingStep(
+        status = "Paid",
+        paymentStatus = "Paid",
+        technicianStatus = "Technician Assigned",
+        technicianName = "Rahul Verma",
+      ),
+    )
+    assertEquals(
+      3,
+      com.example.data.TechnicianTrackingHelper.deriveBookingStep(
+        status = "Installed & Verified",
+        paymentStatus = "Paid",
+        technicianStatus = "Installed & Verified",
+        technicianName = "Rahul Verma",
+      ),
+    )
+    assertEquals(
+      3,
+      com.example.data.TechnicianTrackingHelper.deriveTicketStep(
+        status = "Resolved",
+        technicianStatus = "Resolved",
+        technicianName = "Amit Patil",
+      ),
+    )
+  }
+
+  @Test
+  fun `dashboard technician tracker shows assigned technician and safe otp then hides otp once verified`() {
+    val session =
+      VerifiedCustomerSession(
+        channel = OtpChannel.WHATSAPP,
+        identifier = "9876543210",
+        customerId = "OCF_9911",
+        token = "tok",
+      )
+    val activeJob =
+      com.example.data.LiveTechnicianJob(
+        id = "booking_1",
+        type = com.example.data.TechnicianJobType.BOOKING,
+        referenceCode = "BK-4829",
+        title = "₹300 New Fiber Connection",
+        subtitle = "304, Sai Krupa Apt, Katemanivali",
+        status = "Paid",
+        technicianStatus = "Technician Assigned",
+        technicianName = "Rahul Verma",
+        technicianPhone = "9876501234",
+        completionOtp = "4829",
+        step = 2,
+        timestampMillis = 1_700_000_000_000L,
+      )
+    val completedJob =
+      activeJob.copy(
+        status = "Installed & Verified",
+        technicianStatus = "Installed & Verified",
+        step = 3,
+      )
+
+    val showCompleted = androidx.compose.runtime.mutableStateOf(false)
+    composeTestRule.setContent {
+      OneClickFiberTheme {
+        val currentJobs = if (showCompleted.value) listOf(completedJob) else listOf(activeJob)
+        com.example.ui.screens.CustomerDashboardScreen(
+          session = session,
+          firestoreDatabaseId = "(default)",
+          dashboardState =
+            com.example.ui.dashboard.CustomerDashboardUiState(
+              technicianJobs = currentJobs,
+            ),
+          onBookNewConnectionClick = {},
+          onLogoutClick = {},
+        )
+      }
+    }
+
+    composeTestRule.onNodeWithTag("dashboard_technician_tracker_card").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithText("2. Technician Assigned (Rahul Verma)").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("dashboard_safe_otp_box").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithText("🔐 Safe Completion OTP: 4829").assertIsDisplayed()
+
+    showCompleted.value = true
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("dashboard_safe_otp_box").assertDoesNotExist()
+  }
 }
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36])
+class WifiRadarNavigationTest {
+
+  @get:Rule
+  val composeTestRule = createAndroidComposeRule<MainActivity>()
+
+  @Test
+  fun `tapping wifi signal radar card opens live analyzer and returns to home`() {
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("home_wifi_radar_button").performScrollTo().performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("wifi_radar_gauge_card").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("wifi_radar_advice_card").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("wifi_radar_back_button").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("brand_header").assertIsDisplayed()
+  }
+}
+

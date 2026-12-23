@@ -57,6 +57,8 @@ import com.example.R
 import com.example.data.SupportCategories
 import com.example.data.SupportTicket
 import com.example.ui.components.LottieVerificationBadge
+import com.example.ui.components.SafeCompletionOtpBox
+import com.example.ui.components.TechnicianStepProgressBar
 import com.example.ui.components.VerificationBadgeState
 import com.example.ui.support.SupportUiState
 import com.example.ui.theme.VerificationErrorRed
@@ -422,6 +424,24 @@ private fun SupportTicketRow(
           color = VerificationSuccessEmerald,
         )
       }
+
+      HorizontalDivider(color = colorScheme.outline.copy(alpha = 0.55f))
+
+      TechnicianStepProgressBar(
+        currentStep = ticket.trackingStep,
+        technicianName = ticket.technicianName,
+        technicianPhone = ticket.technicianPhone,
+        finalStepLabel = stringResource(id = R.string.tech_tracker_step_3_ticket),
+        testTagPrefix = "support_tech_steps",
+      )
+
+      if (!ticket.isCompleted && ticket.completionOtp.isNotBlank()) {
+        SafeCompletionOtpBox(
+          completionOtp = ticket.completionOtp,
+          testTag = "support_safe_otp_box",
+        )
+      }
+
       Text(
         text = dateText,
         style = MaterialTheme.typography.labelSmall,

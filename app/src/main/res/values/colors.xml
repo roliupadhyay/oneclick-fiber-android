@@ -9,4 +9,9 @@
     <color name="white">#FFFFFFFF</color>
     <color name="notification_accent">#FF00E5FF</color>
     <color name="obsidian_bg">#FF090D16</color>
+    <color name="widget_cyan">#FF00E5FF</color>
+    <color name="widget_emerald">#FF10B981</color>
+    <color name="widget_amber">#FFFFB300</color>
+    <color name="widget_red">#FFEF4444</color>
+    <color name="widget_muted">#FF94A3B8</color>
 </resources>

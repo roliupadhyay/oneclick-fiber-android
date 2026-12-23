@@ -279,12 +279,21 @@ class PlansAndPaymentsRepository(private val firestore: FirebaseFirestore?) {
         ?: (get("createdAt", DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) as? Timestamp)
         ?: (get("billingDate", DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) as? Timestamp)
 
+    val trackId = (data["trackId"] as? String)?.trim().orEmpty()
+    val invoiceNo = ((data["invoiceNo"] as? String) ?: (data["receiptNo"] as? String))?.trim().orEmpty()
+    val planPackage = ((data["planPackage"] as? String) ?: (data["itemDescription"] as? String) ?: (data["planName"] as? String))?.trim().orEmpty()
+    val paymentMethod = ((data["paymentMethod"] as? String) ?: (data["paymentMode"] as? String))?.trim().orEmpty()
+    val utr = ((data["utr"] as? String) ?: (data["bankRefNum"] as? String) ?: (data["txnId"] as? String))?.trim().orEmpty()
+
     if (receiptNo.isBlank() && txnId.isBlank() && amount <= 0.0) return null
 
     return PaymentRecord(
       id = id,
       receiptNo = receiptNo,
       txnId = txnId,
+      trackId = trackId,
+      invoiceNo = invoiceNo,
+      planPackage = planPackage,
       customerName = customerName,
       userId = userId,
       mobile = mobile,
@@ -297,6 +306,8 @@ class PlansAndPaymentsRepository(private val firestore: FirebaseFirestore?) {
       validityLabel = validityLabel,
       amount = amount,
       paymentMode = paymentMode,
+      paymentMethod = paymentMethod,
+      utr = utr,
       status = status,
       billType = billType,
       isExtraBill = isExtraBill,

@@ -33,6 +33,7 @@ import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.SupportAgent
 import androidx.compose.material.icons.rounded.TrackChanges
 import androidx.compose.material.icons.rounded.VerifiedUser
+import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -41,13 +42,19 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Snackbar
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
@@ -60,11 +67,15 @@ import com.example.auth.OtpChannel
 import com.example.auth.VerifiedCustomerSession
 import com.example.data.CustomerAccountSummary
 import com.example.data.PlanHealthStatus
+import com.example.ui.components.LiveTechnicianTrackerCard
 import com.example.ui.dashboard.CustomerDashboardUiState
 import com.example.ui.theme.VerificationErrorRed
 import com.example.ui.theme.VerificationSuccessEmerald
+import com.example.widget.OneClickExpiryWidgetProvider
+import com.example.widget.PinWidgetResult
 import java.text.SimpleDateFormat
 import java.util.Locale
+import kotlinx.coroutines.launch
 
 @Composable
 fun CustomerDashboardScreen(
@@ -85,11 +96,26 @@ fun CustomerDashboardScreen(
 ) {
   BackHandler { onLogoutClick() }
   val colorScheme = MaterialTheme.colorScheme
+  val context = LocalContext.current
+  val snackbarHostState = remember { SnackbarHostState() }
+  val scope = rememberCoroutineScope()
+  val widgetPinRequestedMsg = stringResource(id = R.string.dashboard_widget_pin_requested)
+  val widgetPinManualMsg = stringResource(id = R.string.dashboard_widget_pin_manual)
 
   Scaffold(
     modifier = modifier.fillMaxSize(),
     containerColor = colorScheme.background,
     contentWindowInsets = WindowInsets.safeDrawing,
+    snackbarHost = {
+      SnackbarHost(hostState = snackbarHostState) { data ->
+        Snackbar(
+          snackbarData = data,
+          containerColor = colorScheme.surfaceVariant,
+          contentColor = colorScheme.onSurface,
+          shape = MaterialTheme.shapes.medium,
+        )
+      }
+    },
   ) { innerPadding ->
     Box(
       modifier =
@@ -157,6 +183,24 @@ fun CustomerDashboardScreen(
           onRenewSamePlanClick = onRenewSamePlanClick,
           onBrowsePlansClick = onFiberPlansClick,
         )
+
+        // Live Technician Assignment Tracker + 4-Digit Safe Completion OTP (only real Firestore records)
+        if (dashboardState.technicianJobs.isNotEmpty()) {
+          Column(
+            modifier = Modifier.fillMaxWidth().testTag("dashboard_technician_section"),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+          ) {
+            Text(
+              text = stringResource(id = R.string.tech_tracker_section_title),
+              style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+              color = colorScheme.onBackground,
+              modifier = Modifier.fillMaxWidth(),
+            )
+            dashboardState.technicianJobs.forEach { job ->
+              LiveTechnicianTrackerCard(job = job)
+            }
+          }
+        }
 
         Surface(
           shape = MaterialTheme.shapes.large,
@@ -390,6 +434,40 @@ fun CustomerDashboardScreen(
         }
 
         OutlinedButton(
+          onClick = {
+            val result = OneClickExpiryWidgetProvider.requestPinExpiryWidget(context)
+            scope.launch {
+              snackbarHostState.currentSnackbarData?.dismiss()
+              snackbarHostState.showSnackbar(
+                message =
+                  if (result == PinWidgetResult.REQUESTED) widgetPinRequestedMsg
+                  else widgetPinManualMsg,
+                duration = SnackbarDuration.Short,
+              )
+            }
+          },
+          modifier = Modifier.fillMaxWidth().height(48.dp).testTag("dashboard_pin_widget_button"),
+          shape = MaterialTheme.shapes.medium,
+          border = BorderStroke(1.dp, colorScheme.primary.copy(alpha = 0.65f)),
+          colors =
+            ButtonDefaults.outlinedButtonColors(
+              containerColor = colorScheme.primaryContainer.copy(alpha = 0.2f),
+              contentColor = colorScheme.primary,
+            ),
+        ) {
+          Icon(
+            imageVector = Icons.Rounded.Widgets,
+            contentDescription = null,
+            modifier = Modifier.size(18.dp),
+          )
+          Spacer(modifier = Modifier.size(8.dp))
+          Text(
+            text = stringResource(id = R.string.dashboard_add_widget_button),
+            style = MaterialTheme.typography.labelLarge,
+          )
+        }
+
+        OutlinedButton(
           onClick = onLogoutClick,
           modifier = Modifier.fillMaxWidth().height(50.dp).testTag("dashboard_logout_button"),
           shape = MaterialTheme.shapes.medium,
@@ -407,6 +485,19 @@ fun CustomerDashboardScreen(
             style = MaterialTheme.typography.labelLarge,
           )
         }
+
+        Text(
+          text =
+            stringResource(
+              id = R.string.about_version_footer,
+              com.example.BuildConfig.VERSION_NAME,
+              com.example.BuildConfig.VERSION_CODE,
+            ),
+          style = MaterialTheme.typography.labelSmall,
+          color = colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
+          textAlign = TextAlign.Center,
+          modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 8.dp).testTag("dashboard_version_footer"),
+        )
       }
     }
   }
@@ -420,7 +511,7 @@ private fun ActivePlanHealthCard(
 ) {
   val colorScheme = MaterialTheme.colorScheme
   val summary = dashboardState.summary
-  val dateFormatter = remember { SimpleDateFormat("dd MMM yyyy", Locale.getDefault()) }
+  val dateFormatter = remember { SimpleDateFormat("dd MMM yyyy", Locale.US) }
 
   val statusBadge =
     when (summary.status) {

@@ -1,8 +1,7 @@
 package com.example.notifications
 
 import android.util.Log
-import com.example.data.OneClickLinks
-import com.google.firebase.messaging.FirebaseMessaging
+import com.example.firebase.FirebaseProvider
 import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
 
@@ -11,9 +10,10 @@ class OneClickMessagingService : FirebaseMessagingService() {
   override fun onNewToken(token: String) {
     super.onNewToken(token)
     Log.d(TAG, "FCM token refreshed")
-    runCatching {
-      FirebaseMessaging.getInstance().subscribeToTopic(OneClickLinks.FCM_TOPIC_ALL_CUSTOMERS)
-    }.onFailure { error -> Log.w(TAG, "Topic subscribe failed: ${error.message}") }
+    FirebaseProvider.subscribeToCustomerTopicSafely(
+      context = applicationContext,
+      forceRetry = true,
+    )
   }
 
   override fun onMessageReceived(remoteMessage: RemoteMessage) {

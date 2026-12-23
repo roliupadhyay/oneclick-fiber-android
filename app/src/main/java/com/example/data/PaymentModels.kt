@@ -12,6 +12,9 @@ data class PaymentRecord(
   @DocumentId val id: String = "",
   val receiptNo: String = "",
   val txnId: String = "",
+  val trackId: String = "",
+  val invoiceNo: String = "",
+  val planPackage: String = "",
   val customerName: String = "",
   val userId: String = "",
   val mobile: String = "",
@@ -24,6 +27,8 @@ data class PaymentRecord(
   val validityLabel: String = "",
   val amount: Double = 0.0,
   val paymentMode: String = "",
+  val paymentMethod: String = "",
+  val utr: String = "",
   val status: String = "",
   val billType: String = "",
   val isExtraBill: Boolean = false,
@@ -31,8 +36,14 @@ data class PaymentRecord(
   val issuedBy: String = "",
   val paidAt: Timestamp? = null,
 ) {
+  val displayTrackId: String
+    get() = trackId.ifBlank { "RENEW/${String.format(Locale.US, "%05d", Math.abs(id.hashCode()) % 90000 + 10000)}" }
+
+  val displayInvoiceNo: String
+    get() = invoiceNo.ifBlank { "OCF-INV-${String.format(Locale.US, "%06d", Math.abs(id.hashCode()) % 900000 + 100000)}" }
+
   val displayReceiptId: String
-    get() = receiptNo.ifBlank { txnId.ifBlank { id } }
+    get() = displayInvoiceNo.ifBlank { receiptNo.ifBlank { txnId.ifBlank { id } } }
 
   val displayAmountFormatted: String
     get() =

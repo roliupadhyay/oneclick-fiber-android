@@ -244,7 +244,7 @@ object PdfReceiptGenerator {
 
     val addressLines = wrapText(address421306, boxValuePaint, leftValMaxWidth).take(3)
     val leftHeight = 38f + 3 * 18f + addressLines.size * 14f + 12f
-    val rightHeight = 38f + 5 * 19f + 10f
+    val rightHeight = 38f + 6 * 19f + 10f
     val boxHeight = maxOf(148f, leftHeight, rightHeight)
 
     val twoColRect = RectF(margin, cursorY, rightX, cursorY + boxHeight)
@@ -309,10 +309,11 @@ object PdfReceiptGenerator {
     val rightValMaxW = (rightX - colSplitX) * 0.57f
     val invoiceDetailRows =
       listOf(
-        "Receipt No." to payment.displayReceiptId.ifBlank { "—" },
+        "Track ID" to payment.displayTrackId,
+        "Invoice No." to payment.displayInvoiceNo,
         "Date & Time" to formattedDate,
         "Payment Mode" to payment.displayPaymentMode,
-        "Txn ID" to payment.txnId.ifBlank { payment.displayReceiptId.ifBlank { "—" } },
+        "UTR / Txn ID" to payment.txnId.ifBlank { payment.utr.ifBlank { payment.displayReceiptId.ifBlank { "—" } } },
         "Validity" to payment.displayValidity,
       )
     invoiceDetailRows.forEach { (label, value) ->

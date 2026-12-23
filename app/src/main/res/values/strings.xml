@@ -266,4 +266,49 @@
     <string name="referral_share_message">Switch to OneClick Internet Broadband (50–500 Mbps True FTTH in Kalyan East 421306)! Book your new connection @ ₹300/- &amp; use my referral code %1$s (I earn 1 Month FREE Internet once activated!). WhatsApp +91 7208749934 • https://oneclickinternetbroadbandservices.com</string>
     <string name="router_guide_heading">Offline Router Troubleshooting Guide</string>
     <string name="router_guide_raise_ticket">Still Facing Issue? Raise Support Ticket</string>
+
+    <!-- Live Wi-Fi Signal Strength Radar & Best Router Spot Finder -->
+    <string name="home_wifi_radar_title">📡 Wi-Fi Signal Radar</string>
+    <string name="home_wifi_radar_subtitle">Check room signal (dBm), 5 GHz vs 2.4 GHz band &amp; best router spot</string>
+    <string name="home_wifi_radar_button">Open Signal Radar</string>
+    <string name="wifi_radar_screen_title">Wi-Fi Signal Radar</string>
+    <string name="wifi_radar_screen_subtitle">Live 1s room analyzer &amp; router spot finder</string>
+    <string name="wifi_radar_ssid_label">Connected Wi-Fi (SSID)</string>
+    <string name="wifi_radar_band_label">Frequency Band</string>
+    <string name="wifi_radar_speed_label">Link Speed</string>
+    <string name="wifi_radar_signal_label">Signal Strength</string>
+    <string name="wifi_radar_ssid_permission_needed">Location needed to read SSID</string>
+    <string name="wifi_radar_ssid_location_off">Enable GPS/Location for SSID</string>
+    <string name="wifi_radar_ssid_unavailable">Not Connected</string>
+    <string name="wifi_radar_grant_location_title">Show Connected Wi-Fi Name (SSID)</string>
+    <string name="wifi_radar_grant_location_body">Android requires Location permission to read the connected Wi-Fi network name. Signal strength (dBm) and link speed still update live below.</string>
+    <string name="wifi_radar_grant_location_button">Allow Location for SSID</string>
+    <string name="wifi_radar_open_wifi_settings">Open Wi-Fi Settings</string>
+    <string name="wifi_radar_tips_heading">Best Router Placement Tips</string>
+    <string name="wifi_radar_tip_1">Place dual-band router centrally at waist/chest height away from thick concrete walls or microwaves.</string>
+    <string name="wifi_radar_tip_2">Use 5 GHz Ultra-Fast in the same room (-30 to -55 dBm) for 4K streaming and low-latency gaming.</string>
+    <string name="wifi_radar_tip_3">Switch to 2.4 GHz Long-Range in far bedrooms when signal drops below -71 dBm.</string>
+
+    <!-- Home Screen Expiry Countdown Widget -->
+    <string name="widget_expiry_title">OneClick Fiber Plan Countdown</string>
+    <string name="widget_expiry_description">Live Fiber plan name, remaining days countdown, and 1-tap PayU renewal button.</string>
+    <string name="widget_brand_header">ONECLICK FIBER</string>
+    <string name="widget_login_to_sync">Login to Sync Plan</string>
+    <string name="widget_verify_otp_prompt">Verify OTP in OneClick Fiber</string>
+    <string name="widget_sync_subtitle">Live plan &amp; expiry countdown syncs automatically</string>
+    <string name="widget_renew_button_label">⚡ Renew</string>
+    <string name="dashboard_add_widget_button">📌 Add Home Screen Widget</string>
+    <string name="dashboard_widget_pin_requested">Home screen widget prompt opened! Confirm Add to pin it.</string>
+    <string name="dashboard_widget_pin_manual">Long-press your Home Screen → Widgets → OneClick Fiber to place the countdown widget.</string>
+    <string name="about_version_footer">OneClick Fiber • %1$s (Build %2$d)</string>
+
+    <!-- Live Technician Assignment & Safe Completion OTP -->
+    <string name="tech_tracker_section_title">Live Technician Tracker</string>
+    <string name="tech_tracker_step_1">1. Request Received</string>
+    <string name="tech_tracker_step_2_plain">2. Technician Assigned</string>
+    <string name="tech_tracker_step_2_named">2. Technician Assigned (%1$s)</string>
+    <string name="tech_tracker_step_3_booking">3. Installed &amp; Verified</string>
+    <string name="tech_tracker_step_3_ticket">3. Resolved</string>
+    <string name="safe_otp_title">🔐 Safe Completion OTP: %1$s</string>
+    <string name="safe_otp_subtitle">Share this 4-digit OTP with the OneClick technician ONLY after your fiber &amp; Wi-Fi speed are working properly.</string>
 </resources>
