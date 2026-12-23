@@ -121,9 +121,9 @@ class MainActivity : ComponentActivity() {
         }
 
         val context = LocalContext.current
-        val appInstance = context.applicationContext as Application
+        val appInstance = application
         var activeSession by remember {
-          mutableStateOf(SessionStorage.load(appInstance))
+          mutableStateOf(runCatching { SessionStorage.load(appInstance) }.getOrNull())
         }
         var didPromptNotificationPermission by rememberSaveable { mutableStateOf(false) }
         val lifecycleOwner = LocalLifecycleOwner.current

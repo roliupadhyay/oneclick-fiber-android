@@ -232,4 +232,29 @@ class ReferralAndUpdateDialogTest {
     )
     com.example.notifications.NotificationHelper.cancelUpdateDownloadNotification(context)
   }
+
+  @Test
+  fun `lottie verification badge renders safely across scanning error and success states`() {
+    composeTestRule.setContent {
+      OneClickFiberTheme {
+        androidx.compose.foundation.layout.Column {
+          com.example.ui.components.LottieVerificationBadge(
+            state = com.example.ui.components.VerificationBadgeState.SCANNING,
+            testTag = "badge_scan",
+          )
+          com.example.ui.components.LottieVerificationBadge(
+            state = com.example.ui.components.VerificationBadgeState.ERROR,
+            testTag = "badge_error",
+          )
+          com.example.ui.components.LottieVerificationBadge(
+            state = com.example.ui.components.VerificationBadgeState.SUCCESS,
+            testTag = "badge_success",
+          )
+        }
+      }
+    }
+    composeTestRule.onNodeWithTag("badge_scan").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("badge_error").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("badge_success").assertIsDisplayed()
+  }
 }

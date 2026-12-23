@@ -7,11 +7,14 @@ import com.example.auth.VerifiedCustomerSession
 import com.example.data.ActivityAndServiceRepository
 import com.example.data.BookingRepository
 import com.example.data.ServiceRequestItem
+import android.util.Log
 import com.example.ui.components.VerificationBadgeState
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -61,6 +64,9 @@ class CustomerProfileViewModel(
   private var activeSession: VerifiedCustomerSession? = null
   private var requestsJob: Job? = null
   private var boundKey: String? = null
+  private val safeHandler = CoroutineExceptionHandler { _, throwable ->
+    Log.w("CustomerProfileVM", "Recovered profile listener error: ${throwable.message}")
+  }
 
   fun bindSession(session: VerifiedCustomerSession?) {
     if (session == null) {
@@ -91,10 +97,13 @@ class CustomerProfileViewModel(
 
     requestsJob?.cancel()
     requestsJob =
-      viewModelScope.launch {
-        repository.observeMyServiceRequests(session).collect { list ->
-          _uiState.update { it.copy(myRequests = list) }
-        }
+      viewModelScope.launch(safeHandler) {
+        repository
+          .observeMyServiceRequests(session)
+          .catch { emit(emptyList()) }
+          .collect { list ->
+            _uiState.update { it.copy(myRequests = list) }
+          }
       }
   }
 

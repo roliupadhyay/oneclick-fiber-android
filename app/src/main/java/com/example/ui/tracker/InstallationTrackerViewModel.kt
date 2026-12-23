@@ -4,11 +4,14 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.auth.VerifiedCustomerSession
 import com.example.data.BookingRepository
+import android.util.Log
 import com.example.data.TrackedBookingStatus
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -28,6 +31,15 @@ class InstallationTrackerViewModel(
   val uiState: StateFlow<InstallationTrackerUiState> = _uiState.asStateFlow()
 
   private var trackingJob: Job? = null
+  private val safeHandler = CoroutineExceptionHandler { _, throwable ->
+    Log.w("TrackerVM", "Recovered tracker error: ${throwable.message}")
+    _uiState.update {
+      it.copy(
+        isLoading = false,
+        errorMessage = throwable.localizedMessage ?: "Unable to fetch booking status.",
+      )
+    }
+  }
 
   fun onSearchQueryChange(value: String) {
     _uiState.update { it.copy(searchQuery = value.take(64), errorMessage = null) }
@@ -64,16 +76,27 @@ class InstallationTrackerViewModel(
     trackingJob?.cancel()
     _uiState.update { it.copy(isLoading = true, hasSearched = true, errorMessage = null) }
     trackingJob =
-      viewModelScope.launch {
-        repository.observeTrackedBookings(query = query, session = session).collect { items ->
-          _uiState.update {
-            it.copy(
-              isLoading = false,
-              bookings = items,
-              errorMessage = null,
-            )
+      viewModelScope.launch(safeHandler) {
+        repository
+          .observeTrackedBookings(query = query, session = session)
+          .catch { error ->
+            Log.w("TrackerVM", "Tracking stream error: ${error.message}")
+            _uiState.update {
+              it.copy(
+                isLoading = false,
+                errorMessage = error.localizedMessage ?: "Unable to fetch booking status.",
+              )
+            }
           }
-        }
+          .collect { items ->
+            _uiState.update {
+              it.copy(
+                isLoading = false,
+                bookings = items,
+                errorMessage = null,
+              )
+            }
+          }
       }
   }
 }

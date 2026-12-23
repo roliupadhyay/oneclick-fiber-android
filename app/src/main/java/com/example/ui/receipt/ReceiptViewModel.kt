@@ -8,11 +8,14 @@ import com.example.auth.VerifiedCustomerSession
 import com.example.data.ActivityAndServiceRepository
 import com.example.data.PaymentRecord
 import com.example.data.PlansAndPaymentsRepository
+import android.util.Log
 import com.example.receipt.PdfReceiptGenerator
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -40,6 +43,10 @@ class ReceiptViewModel(
 
   private var billsListenerJob: Job? = null
   private var boundSessionKey: String? = null
+  private val safeHandler = CoroutineExceptionHandler { _, throwable ->
+    Log.w("ReceiptVM", "Recovered bills listener error: ${throwable.message}")
+    _uiState.update { it.copy(isLoading = false, errorMessage = throwable.localizedMessage) }
+  }
 
   /**
    * Starts a live read-only listener strictly filtered to the verified customer session.
@@ -59,7 +66,7 @@ class ReceiptViewModel(
     _uiState.value = ReceiptUiState(isLoading = true)
 
     billsListenerJob =
-      viewModelScope.launch {
+      viewModelScope.launch(safeHandler) {
         repository
           .observeCustomerBills(
             session = session,
@@ -67,6 +74,15 @@ class ReceiptViewModel(
               _uiState.update { it.copy(isLoading = false, errorMessage = err) }
             },
           )
+          .catch { error ->
+            Log.w("ReceiptVM", "Bills stream error: ${error.message}")
+            _uiState.update {
+              it.copy(
+                isLoading = false,
+                errorMessage = error.localizedMessage ?: "Unable to sync bills right now.",
+              )
+            }
+          }
           .collect { records ->
             _uiState.update {
               it.copy(

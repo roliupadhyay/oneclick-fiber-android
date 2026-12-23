@@ -76,7 +76,6 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -310,12 +309,17 @@ private fun BrandTopHeader(
             modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(14.dp)),
           )
         } else {
-          Image(
-            painter = painterResource(id = R.drawable.oneclick_fiber_icon_1797955260397),
-            contentDescription = stringResource(id = R.string.brand_logo_description),
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(14.dp)),
-          )
+          Box(
+            modifier = Modifier.fillMaxSize(),
+            contentAlignment = Alignment.Center,
+          ) {
+            Icon(
+              imageVector = Icons.Rounded.Bolt,
+              contentDescription = stringResource(id = R.string.brand_logo_description),
+              tint = colorScheme.primary,
+              modifier = Modifier.size(26.dp),
+            )
+          }
         }
       }
 
@@ -545,12 +549,18 @@ private fun NewConnectionHeroCard(
           modifier = Modifier.matchParentSize(),
         )
       } else {
-        Image(
-          painter = painterResource(id = R.drawable.img_fiber_hero_bg_1797956522732),
-          contentDescription = stringResource(id = R.string.hero_bg_description),
-          contentScale = ContentScale.Crop,
-          alpha = 0.42f,
-          modifier = Modifier.matchParentSize(),
+        Box(
+          modifier =
+            Modifier.matchParentSize()
+              .background(
+                Brush.linearGradient(
+                  colors =
+                    listOf(
+                      colorScheme.primaryContainer.copy(alpha = 0.35f),
+                      colorScheme.surface,
+                    )
+                )
+              )
         )
       }
 

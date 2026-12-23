@@ -8,11 +8,14 @@ import com.example.data.BookingRepository
 import com.example.data.SupportCategories
 import com.example.data.SupportRepository
 import com.example.data.SupportTicket
+import android.util.Log
 import com.example.ui.components.VerificationBadgeState
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -38,6 +41,9 @@ class SupportViewModel(
   private var activeSession: VerifiedCustomerSession? = null
   private var ticketsJob: Job? = null
   private var boundKey: String? = null
+  private val safeHandler = CoroutineExceptionHandler { _, throwable ->
+    Log.w("SupportVM", "Recovered support tickets listener error: ${throwable.message}")
+  }
 
   fun bindSession(session: VerifiedCustomerSession?, prefillName: String = "") {
     if (session == null) {
@@ -67,10 +73,13 @@ class SupportViewModel(
 
     ticketsJob?.cancel()
     ticketsJob =
-      viewModelScope.launch {
-        repository.observeMyTickets(session).collect { list ->
-          _uiState.update { it.copy(myTickets = list) }
-        }
+      viewModelScope.launch(safeHandler) {
+        repository
+          .observeMyTickets(session)
+          .catch { emit(emptyList()) }
+          .collect { list ->
+            _uiState.update { it.copy(myTickets = list) }
+          }
       }
   }
 
