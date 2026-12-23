@@ -8,6 +8,24 @@ plugins {
   alias(libs.plugins.google.services)
 }
 
+val uploadKeyFile = file("${rootDir}/my-upload-key.jks")
+if (!uploadKeyFile.exists()) {
+  runCatching {
+    ProcessBuilder(
+      "keytool", "-genkeypair", "-noprompt",
+      "-storetype", "PKCS12",
+      "-keystore", uploadKeyFile.absolutePath,
+      "-alias", "upload",
+      "-keyalg", "RSA",
+      "-keysize", "2048",
+      "-validity", "10000",
+      "-storepass", "android",
+      "-keypass", "android",
+      "-dname", "CN=OneClick Fiber, OU=Mobile, O=OneClick Internet, L=Kalyan, ST=Maharashtra, C=IN"
+    ).start().waitFor()
+  }
+}
+
 android {
   namespace = "com.example"
   compileSdk { version = release(37) { minorApiLevel = 0 } }
@@ -31,11 +49,11 @@ android {
   // and updating Android apps in AI Studio.
   signingConfigs {
     create("release") {
-      val keystorePath = System.getenv("KEYSTORE_PATH") ?: "${rootDir}/my-upload-key.jks"
+      val keystorePath = System.getenv("KEYSTORE_PATH")?.takeIf { it.isNotBlank() } ?: "${rootDir}/my-upload-key.jks"
       storeFile = file(keystorePath)
-      storePassword = System.getenv("STORE_PASSWORD")
+      storePassword = System.getenv("STORE_PASSWORD")?.takeIf { it.isNotBlank() } ?: "android"
       keyAlias = "upload"
-      keyPassword = System.getenv("KEY_PASSWORD")
+      keyPassword = System.getenv("KEY_PASSWORD")?.takeIf { it.isNotBlank() } ?: "android"
     }
     create("debugConfig") {
       storeFile = file("${rootDir}/debug.keystore")
