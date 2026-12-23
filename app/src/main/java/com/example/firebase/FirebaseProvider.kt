@@ -2,13 +2,11 @@ package com.example.firebase
 
 import android.content.Context
 import android.util.Log
-import com.example.R
 import com.example.data.OneClickLinks
 import com.google.android.gms.common.ConnectionResult
 import com.google.android.gms.common.GoogleApiAvailability
 import com.google.firebase.Firebase
 import com.google.firebase.FirebaseApp
-import com.google.firebase.FirebaseOptions
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
@@ -47,67 +45,42 @@ object FirebaseProvider {
     val appContext = context.applicationContext ?: context
     cachedAppContext = appContext
 
-    runCatching { FirebaseApp.getApps(appContext).firstOrNull() }.getOrNull()?.let { existing ->
-      return existing
+    return try {
+      FirebaseApp.getApps(appContext).firstOrNull() ?: FirebaseApp.initializeApp(appContext)
+    } catch (e: Throwable) {
+      Log.e(TAG, "FirebaseApp initialization failed safely: ${e.message}", e)
+      null
     }
-
-    runCatching { FirebaseApp.initializeApp(appContext) }.getOrNull()?.let { initialized ->
-      return initialized
-    }
-
-    // Fallback: explicitly construct FirebaseOptions from compiled string resources
-    // in case StringResourceValueReader fails on dual-app/cloned environments or namespace vs applicationId splits.
-    val options = buildOptionsFromCompiledResources(appContext) ?: return null
-    return runCatching { FirebaseApp.initializeApp(appContext, options) }
-      .onFailure { error -> Log.e(TAG, "Fallback FirebaseApp initialization failed", error) }
-      .getOrNull()
-  }
-
-  private fun buildOptionsFromCompiledResources(context: Context): FirebaseOptions? {
-    val appId = safeString(context, R.string.google_app_id)
-    val apiKey = safeString(context, R.string.google_api_key)
-    if (appId.isBlank() || apiKey.isBlank()) {
-      Log.w(TAG, "Missing compiled google_app_id or google_api_key resources")
-      return null
-    }
-    val projectId = safeString(context, R.string.project_id)
-    val gcmSenderId = safeString(context, R.string.gcm_defaultSenderId)
-    val storageBucket = safeString(context, R.string.google_storage_bucket)
-
-    return FirebaseOptions.Builder()
-      .setApplicationId(appId)
-      .setApiKey(apiKey)
-      .apply {
-        if (projectId.isNotBlank()) setProjectId(projectId)
-        if (gcmSenderId.isNotBlank()) setGcmSenderId(gcmSenderId)
-        if (storageBucket.isNotBlank()) setStorageBucket(storageBucket)
-      }
-      .build()
-  }
-
-  private fun safeString(context: Context, resId: Int): String {
-    return runCatching { context.getString(resId).trim() }.getOrDefault("")
   }
 
   fun firestoreOrNull(context: Context? = null): FirebaseFirestore? {
-    (context ?: cachedAppContext)?.let { ensureInitialized(it) }
-    return runCatching { Firebase.firestore }
-      .onFailure { error -> Log.e(TAG, "Firestore unavailable: ${error.message}") }
-      .getOrNull()
+    try {
+      (context ?: cachedAppContext)?.let { ensureInitialized(it) }
+      return Firebase.firestore
+    } catch (e: Throwable) {
+      Log.e(TAG, "Firestore unavailable: ${e.message}")
+      return null
+    }
   }
 
   fun storageOrNull(context: Context? = null): FirebaseStorage? {
-    (context ?: cachedAppContext)?.let { ensureInitialized(it) }
-    return runCatching { Firebase.storage }
-      .onFailure { error -> Log.e(TAG, "Firebase Storage unavailable: ${error.message}") }
-      .getOrNull()
+    try {
+      (context ?: cachedAppContext)?.let { ensureInitialized(it) }
+      return Firebase.storage
+    } catch (e: Throwable) {
+      Log.e(TAG, "Firebase Storage unavailable: ${e.message}")
+      return null
+    }
   }
 
   fun authOrNull(context: Context? = null): FirebaseAuth? {
-    (context ?: cachedAppContext)?.let { ensureInitialized(it) }
-    return runCatching { Firebase.auth }
-      .onFailure { error -> Log.e(TAG, "Firebase Auth unavailable: ${error.message}") }
-      .getOrNull()
+    try {
+      (context ?: cachedAppContext)?.let { ensureInitialized(it) }
+      return Firebase.auth
+    } catch (e: Throwable) {
+      Log.e(TAG, "Firebase Auth unavailable: ${e.message}")
+      return null
+    }
   }
 
   fun firestore(): FirebaseFirestore {
@@ -144,14 +117,14 @@ object FirebaseProvider {
       return
     }
     topicSubscriptionAttempted = true
-    runCatching {
+    try {
       FirebaseMessaging.getInstance()
         .subscribeToTopic(OneClickLinks.FCM_TOPIC_ALL_CUSTOMERS)
         .addOnFailureListener { error ->
           Log.w(TAG, "FCM topic subscription skipped: ${error.message}")
         }
-    }.onFailure { error ->
-      Log.w(TAG, "FCM topic subscription unavailable: ${error.message}")
+    } catch (e: Throwable) {
+      Log.w(TAG, "FCM topic subscription unavailable: ${e.message}")
     }
   }
 

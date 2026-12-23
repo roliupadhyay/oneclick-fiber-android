@@ -330,4 +330,12 @@
     <string name="policy_terms_content">1. Service Area: OneClick Fiber provides high-speed FTTH broadband and IPTV services exclusively in Kalyan East, Maharashtra (PIN 421306).\n\n2. Fair Usage Policy (FUP): Unlimited plans are subject to network integrity and residential fair usage guidelines.\n\n3. ONT Router Care: Customer premises equipment (ONT/ONU router) remains the property of OneClick Internet Broadband Services unless purchased outright.\n\n4. Account Security: Customers are responsible for maintaining account security via OTP authentication.</string>
     <string name="policy_refund_content">1. New Connection Booking (₹300/-): Once the new fiber connection booking is placed and site survey or fiber installation (Connection Done) is completed, the ₹300/- booking and installation fee is 100% Non-Refundable.\n\n2. Plan Renewal / Recharge: Once any broadband or IPTV plan renewal payment (30, 180, 365, or 730 days) is processed and activated on the customer User ID, no refund, cancellation, or transfer will be issued under any circumstances.\n\n3. Failed / Duplicate Transaction: Only in case of an auto-debited failed transaction where validity was not added, verified refunds (if any) are settled back to the original payment source within 5–7 business days.</string>
     <string name="policy_privacy_content">1. Data Collection: We collect only necessary customer details (Name, Mobile, WhatsApp, Service Address, KYC ID) required for fiber installation and billing.\n\n2. No Third-Party Sharing: Your personal data and mobile number are never sold or shared with external third-party advertisers.\n\n3. Security: All transactions and session verifications are securely encrypted.</string>
+
+    <!-- Firebase / Google Services Fallback Strings -->
+    <string name="google_app_id">1:946474977733:android:1e667814523d5fc709e3ac</string>
+    <string name="google_api_key">AIzaSyBLP5SuFyQnwM1q1WTQUP5mXtouZsjRgvU</string>
+    <string name="project_id">oneclick-internet</string>
+    <string name="gcm_defaultSenderId">946474977733</string>
+    <string name="google_storage_bucket">oneclick-internet.firebasestorage.app</string>
+    <string name="firestore_database_id">(default)</string>
 </resources>
