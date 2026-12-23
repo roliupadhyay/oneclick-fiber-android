@@ -85,13 +85,13 @@
     <!-- Customer Login (WhatsApp / SMS MSG91 / Email OTP) -->
     <string name="login_screen_title">Customer Login</string>
     <string name="otp_channel_heading">CHOOSE OTP DELIVERY CHANNEL</string>
-    <string name="otp_phone_subtitle">Enter your 10-digit registered mobile number to receive a 6-digit OTP.</string>
-    <string name="otp_email_subtitle">Enter your registered email address to receive a 6-digit verification code.</string>
-    <string name="otp_enter_code_subtitle">Enter the 6-digit OTP sent to %1$s</string>
+    <string name="otp_phone_subtitle">Enter your 10-digit registered mobile number to receive a 4–6 digit OTP.</string>
+    <string name="otp_email_subtitle">Enter your registered email address to receive a 4–6 digit verification code.</string>
+    <string name="otp_enter_code_subtitle">Enter the 4–6 digit OTP sent to %1$s</string>
     <string name="field_login_mobile">Registered Mobile Number</string>
     <string name="field_login_email">Registered Email Address</string>
-    <string name="field_otp_code">6-Digit OTP</string>
-    <string name="field_otp_hint">Enter 6-digit code</string>
+    <string name="field_otp_code">OTP Code (4–6 Digits)</string>
+    <string name="field_otp_hint">Enter 4–6 digit code</string>
     <string name="otp_send_button">Send %1$s</string>
     <string name="otp_sending">Sending OTP…</string>
     <string name="otp_verify_login_button">Verify &amp; Login</string>
@@ -131,7 +131,7 @@
     <string name="update_downloading_percent">Downloading update… %1$d%% (%2$.1f / %3$.1f MB)</string>
     <string name="update_downloading_indeterminate">Downloading update… %1$.1f MB</string>
     <string name="update_ready_to_install">Download complete! Tap Install below to upgrade your app seamlessly.</string>
-    <string name="update_install_button">Install Update Now</string>
+    <string name="update_install_button">⚡ Install Update Now</string>
     <string name="update_retry_button">Retry Download</string>
     <string name="update_permission_prompt">Allow \"Install unknown apps\" for OneClick Fiber in Settings, then return and tap Install Update Now.</string>
     <string name="update_banner_title">App Update Available (%1$s)</string>

@@ -39,6 +39,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.payment.PaymentGateway
+import com.example.payment.PaymentGatewaysConfig
 import com.example.ui.theme.GoldAmber
 import com.example.ui.theme.RoyalBluePrimary
 import com.example.ui.theme.VerificationErrorRed
@@ -53,6 +54,7 @@ fun PaymentGatewaySelector(
   selectedGateway: PaymentGateway?,
   onGatewaySelected: (PaymentGateway) -> Unit,
   title: String = "Select Payment Method",
+  gatewayConfig: PaymentGatewaysConfig? = null,
   modifier: Modifier = Modifier,
 ) {
   val colorScheme = MaterialTheme.colorScheme
@@ -133,8 +135,11 @@ fun PaymentGatewaySelector(
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
           enabledGateways.forEach { gateway ->
             val isSelected = gateway == selectedGateway
+            val liveSubtitle =
+              gatewayConfig?.configFor(gateway)?.modeSummary(gateway.subtitle) ?: gateway.subtitle
             GatewayOptionRow(
               gateway = gateway,
+              subtitle = liveSubtitle,
               isSelected = isSelected,
               onClick = { onGatewaySelected(gateway) },
             )
@@ -148,6 +153,7 @@ fun PaymentGatewaySelector(
 @Composable
 private fun GatewayOptionRow(
   gateway: PaymentGateway,
+  subtitle: String,
   isSelected: Boolean,
   onClick: () -> Unit,
 ) {
@@ -226,7 +232,7 @@ private fun GatewayOptionRow(
             }
           }
           Text(
-            text = gateway.subtitle,
+            text = subtitle,
             style = MaterialTheme.typography.labelSmall,
             color = colorScheme.onSurfaceVariant,
             maxLines = 1,

@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Bolt
@@ -66,6 +67,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -440,17 +442,18 @@ fun FiberPlansScreen(
                           colors = ButtonDefaults.buttonColors(containerColor = RoyalBluePrimary),
                           modifier = Modifier.fillMaxWidth().height(48.dp),
                         ) {
-                          Text("Send 6-Digit OTP (MSG91 Widget 366c69424836343433313337)")
+                          Text("Send OTP (MSG91 Widget 366c69424836343433313337)")
                         }
                       } else {
                         OutlinedTextField(
                           value = uiState.otpCode,
                           onValueChange = onOtpChange,
-                          label = { Text("Enter 6-Digit OTP") },
-                          placeholder = { Text("123456") },
+                          label = { Text("Enter 4–6 Digit OTP") },
+                          placeholder = { Text("4–6 digit code") },
                           singleLine = true,
+                          keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
                           shape = MaterialTheme.shapes.medium,
-                          modifier = Modifier.fillMaxWidth(),
+                          modifier = Modifier.fillMaxWidth().testTag("renew_otp_input"),
                         )
                         Button(
                           onClick = onVerifyOtp,
@@ -557,6 +560,7 @@ fun FiberPlansScreen(
               selectedGateway = uiState.selectedGateway,
               onGatewaySelected = onGatewaySelected,
               title = "Payment Gateway (Live)",
+              gatewayConfig = uiState.gatewayConfig,
             )
           }
 

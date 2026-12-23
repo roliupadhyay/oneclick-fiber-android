@@ -30,7 +30,10 @@ object PayUCheckoutClient {
   private const val FAILURE_URL = "https://oneclickinternetbroadbandservices.com/api/payu/failure"
   private const val PRODUCT_INFO = "OneClick Fiber New Connection"
 
-  suspend fun createCheckoutSession(booking: BookingConfirmation): Result<PayUInitResult> {
+  suspend fun createCheckoutSession(
+    booking: BookingConfirmation,
+    modeConfig: GatewayModeConfig = GatewayModeConfig(enabled = true),
+  ): Result<PayUInitResult> {
     return createGenericCheckoutSession(
       txnId = booking.txnId,
       amount = booking.amount,
@@ -43,6 +46,7 @@ object PayUCheckoutClient {
       udf3 = booking.building,
       udf4 = booking.flatNo,
       udf5 = booking.pin,
+      modeConfig = modeConfig,
     )
   }
 
@@ -57,6 +61,7 @@ object PayUCheckoutClient {
     speedMbps: Int,
     validityDays: Int,
     isRenewal: Boolean,
+    modeConfig: GatewayModeConfig = GatewayModeConfig(enabled = true),
   ): Result<PayUInitResult> {
     val safeMobile = mobile?.filter(Char::isDigit)?.takeLast(10).orEmpty()
     val safeName = customerIdentifier.trim().ifBlank { "OneClick Customer" }
@@ -72,6 +77,7 @@ object PayUCheckoutClient {
       udf3 = planId,
       udf4 = "$speedMbps",
       udf5 = "$validityDays",
+      modeConfig = modeConfig,
     )
   }
 
@@ -87,6 +93,7 @@ object PayUCheckoutClient {
     udf3: String,
     udf4: String,
     udf5: String,
+    modeConfig: GatewayModeConfig,
   ): Result<PayUInitResult> =
     withContext(Dispatchers.IO) {
       var connection: HttpURLConnection? = null
@@ -94,6 +101,7 @@ object PayUCheckoutClient {
         val resolvedEmail =
           email?.trim()?.takeIf { it.isNotBlank() }
             ?: "${mobile}@oneclickinternetbroadbandservices.com"
+        val enforcePayMethod = modeConfig.payUEnforcePayMethod()
         val requestJson =
           JSONObject().apply {
             put("txnid", txnId)
@@ -109,6 +117,25 @@ object PayUCheckoutClient {
             put("udf3", udf3)
             put("udf4", udf4)
             put("udf5", udf5)
+            // Pass active gateway's enabled mode flags so server & PayU enforce exact modes
+            put("upi", modeConfig.upi)
+            put("debitCard", modeConfig.debitCard)
+            put("creditCard", modeConfig.creditCard)
+            put("netBanking", modeConfig.netBanking)
+            put("payLater", modeConfig.payLater)
+            put(
+              "modes",
+              JSONObject().apply {
+                put("upi", modeConfig.upi)
+                put("debitCard", modeConfig.debitCard)
+                put("creditCard", modeConfig.creditCard)
+                put("netBanking", modeConfig.netBanking)
+                put("payLater", modeConfig.payLater)
+              },
+            )
+            if (!enforcePayMethod.isNullOrBlank()) {
+              put("enforce_paymethod", enforcePayMethod)
+            }
           }
 
         connection =
@@ -172,6 +199,7 @@ object PayUCheckoutClient {
               udf5 = udf5,
               key = key,
               hash = hash,
+              enforcePayMethod = enforcePayMethod,
             )
 
         Result.success(
@@ -205,6 +233,7 @@ object PayUCheckoutClient {
     udf5: String,
     key: String?,
     hash: String?,
+    enforcePayMethod: String?,
   ): String {
     val params =
       linkedMapOf(
@@ -223,6 +252,7 @@ object PayUCheckoutClient {
         "udf4" to udf4,
         "udf5" to udf5,
         "hash" to hash,
+        "enforce_paymethod" to enforcePayMethod,
       )
     val query =
       params.entries

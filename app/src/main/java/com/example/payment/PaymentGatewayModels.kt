@@ -37,28 +37,72 @@ enum class PaymentGateway(
   ),
 }
 
+data class GatewayModeConfig(
+  val enabled: Boolean = false,
+  val upi: Boolean = true,
+  val debitCard: Boolean = true,
+  val creditCard: Boolean = true,
+  val netBanking: Boolean = true,
+  val payLater: Boolean = false,
+) {
+  fun enabledModeLabels(): List<String> = buildList {
+    if (upi) add("UPI")
+    if (debitCard) add("Debit Card")
+    if (creditCard) add("Credit Card")
+    if (netBanking) add("NetBanking")
+    if (payLater) add("Pay Later")
+  }
+
+  /**
+   * Builds PayU `enforce_paymethod` pipe-delimited string matching the active mode flags.
+   * Returns null if no payment mode is enabled.
+   */
+  fun payUEnforcePayMethod(): String? {
+    val tokens = buildList {
+      if (upi) add("upi")
+      if (debitCard) add("debitcard")
+      if (creditCard) add("creditcard")
+      if (netBanking) add("netbanking")
+      if (payLater) add("BNPL|lazypay")
+    }
+    return tokens.takeIf { it.isNotEmpty() }?.joinToString("|")
+  }
+
+  fun modeSummary(fallback: String): String {
+    val labels = enabledModeLabels()
+    return if (labels.isEmpty()) fallback else labels.joinToString(" • ")
+  }
+}
+
 data class PaymentGatewaysConfig(
-  val payuEnabled: Boolean = true,
-  val paytmEnabled: Boolean = false,
-  val easebuzzEnabled: Boolean = false,
-  val zaakpayEnabled: Boolean = false,
+  val payu: GatewayModeConfig = GatewayModeConfig(enabled = true),
+  val paytm: GatewayModeConfig = GatewayModeConfig(enabled = false),
+  val zaakpay: GatewayModeConfig = GatewayModeConfig(enabled = false),
+  val easebuzz: GatewayModeConfig = GatewayModeConfig(enabled = false),
   val payuEndpoint: String? = null,
   val zaakpayEndpoint: String? = null,
   val paytmEndpoint: String? = null,
   val easebuzzEndpoint: String? = null,
   val upiId: String? = null,
 ) {
-  fun isEnabled(gateway: PaymentGateway): Boolean =
+  val payuEnabled: Boolean get() = payu.enabled
+  val paytmEnabled: Boolean get() = paytm.enabled
+  val easebuzzEnabled: Boolean get() = easebuzz.enabled
+  val zaakpayEnabled: Boolean get() = zaakpay.enabled
+
+  fun configFor(gateway: PaymentGateway): GatewayModeConfig =
     when (gateway) {
-      PaymentGateway.PAYU -> payuEnabled
-      PaymentGateway.PAYTM -> paytmEnabled
-      PaymentGateway.EASEBUZZ -> easebuzzEnabled
-      PaymentGateway.ZAAKPAY -> zaakpayEnabled
+      PaymentGateway.PAYU -> payu
+      PaymentGateway.PAYTM -> paytm
+      PaymentGateway.ZAAKPAY -> zaakpay
+      PaymentGateway.EASEBUZZ -> easebuzz
     }
 
+  fun isEnabled(gateway: PaymentGateway): Boolean = configFor(gateway).enabled
+
   /**
-   * Returns ONLY gateways set to `true` (`Unhidden`) in Firestore `app_config/payment_gateways`.
-   * Any gateway set to `false` is strictly omitted and hidden from customers.
+   * Returns ONLY gateways where `enabled == true` in Firestore `app_config/payment_gateways`.
+   * Any gateway with `enabled == false` is strictly omitted and hidden from customers.
    */
   fun enabledGateways(): List<PaymentGateway> =
     listOf(

@@ -43,6 +43,7 @@ enum class InstallLaunchResult {
 
 object ApkUpdateDownloader {
   private const val UPDATES_DIR = "updates"
+  private const val UPDATE_APK_FILENAME = "OneClickFiber-update.apk"
   private const val CONNECT_TIMEOUT_MS = 15_000
   private const val READ_TIMEOUT_MS = 30_000
   private const val BUFFER_BYTES = 16 * 1024
@@ -57,14 +58,31 @@ object ApkUpdateDownloader {
     withContext(Dispatchers.IO) {
       val appContext = context.applicationContext
       val updatesDir = File(appContext.cacheDir, UPDATES_DIR).apply { mkdirs() }
-      val tempFile = File(updatesDir, "oneclick-fiber-v$versionCode.apk.part")
-      val targetFile = File(updatesDir, "oneclick-fiber-v$versionCode.apk")
+      val targetFile = File(updatesDir, UPDATE_APK_FILENAME)
+      val tempFile = File(updatesDir, "$UPDATE_APK_FILENAME.part")
+
+      if (!apkUrl.trim().startsWith("https://", ignoreCase = true)) {
+        return@withContext Result.failure(
+          IllegalArgumentException("Update download URL must use HTTPS.")
+        )
+      }
 
       try {
-        // Reuse cleanly if a valid APK file is already cached for this version
-        if (targetFile.exists() && targetFile.length() > 100_000L && isArchiveValidForApp(appContext, targetFile)) {
+        // Reuse cleanly only if the cached APK matches this app and is >= requested versionCode
+        if (
+          targetFile.exists() &&
+            targetFile.length() > 100_000L &&
+            isArchiveValidForApp(appContext, targetFile) &&
+            getArchiveVersionCode(appContext, targetFile) >= versionCode.toLong()
+        ) {
           val cachedMb = targetFile.length() / (1024.0 * 1024.0)
-          onProgress(UpdateDownloadState.Downloading(progressPercent = 100, downloadedMb = cachedMb, totalMb = cachedMb))
+          onProgress(
+            UpdateDownloadState.Downloading(
+              progressPercent = 100,
+              downloadedMb = cachedMb,
+              totalMb = cachedMb,
+            )
+          )
           return@withContext Result.success(targetFile)
         }
 
@@ -235,6 +253,14 @@ object ApkUpdateDownloader {
   private fun isArchiveValidForApp(context: Context, apkFile: File): Boolean {
     val info = getArchiveInfo(context.packageManager, apkFile.absolutePath, withSignatures = false)
     return info != null && info.packageName == context.packageName
+  }
+
+  @Suppress("DEPRECATION")
+  private fun getArchiveVersionCode(context: Context, apkFile: File): Long {
+    val info = getArchiveInfo(context.packageManager, apkFile.absolutePath, withSignatures = false)
+      ?: return -1L
+    return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) info.longVersionCode
+    else info.versionCode.toLong()
   }
 
   @Suppress("DEPRECATION")

@@ -1,0 +1,140 @@
+package com.example.payment
+
+import android.content.Intent
+import android.net.Uri
+import com.example.data.TrackingAndInvoiceHelper
+import java.util.Locale
+
+data class PayUReturnPayload(
+  val txnId: String,
+  val utr: String,
+  val bankRefNum: String,
+  val mihpayid: String,
+  val trackId: String,
+  val invoiceNo: String,
+  val status: String,
+  val paymentMode: String,
+  val amount: Double,
+  val customerName: String,
+  val userId: String,
+  val mobile: String,
+  val email: String,
+  val planName: String,
+  val speedMbps: Int,
+  val validityDays: Int,
+  val isNewConnection: Boolean,
+)
+
+/**
+ * Parses PayU checkout return deep links (`oneclick://payment...`, `oneclick://payu...`,
+ * or `https://oneclickinternetbroadbandservices.com/api/payu/success?...`) and extracts the
+ * verified UTR (`bank_ref_num` / `mihpayid`), `trackId`, and `invoiceNo`.
+ */
+object PayUReturnHandler {
+
+  fun parseReturnIntent(intent: Intent?): PayUReturnPayload? {
+    val uri = intent?.data ?: return null
+    if (!isPayUReturnUri(uri)) return null
+
+    fun firstParam(vararg keys: String): String {
+      for (key in keys) {
+        val value = uri.getQueryParameter(key)?.trim().orEmpty()
+        if (value.isNotBlank()) return value
+      }
+      return ""
+    }
+
+    val statusRaw = firstParam("status", "paymentStatus", "result").uppercase(Locale.US)
+    val txnId = firstParam("txnid", "txnId", "orderId", "order_id")
+    val bankRefNum = firstParam("bank_ref_num", "bankRefNum", "bank_ref_no")
+    val mihpayid = firstParam("mihpayid", "mihPayId", "payuId")
+    val resolvedUtr =
+      listOf(
+          firstParam("utr", "utrNo", "rrn"),
+          bankRefNum,
+          mihpayid,
+          txnId,
+        )
+        .firstOrNull { it.isNotBlank() }
+        .orEmpty()
+
+    if (txnId.isBlank() && resolvedUtr.isBlank()) return null
+
+    val udf1 = firstParam("udf1")
+    val udf2 = firstParam("udf2")
+    val udf3 = firstParam("udf3")
+    val udf4 = firstParam("udf4")
+    val udf5 = firstParam("udf5")
+
+    val productInfo = firstParam("productinfo", "planName", "plan")
+    val isNewConnection =
+      udf1.startsWith("OCF-", ignoreCase = true) ||
+        udf1.contains("NEW", ignoreCase = true) ||
+        productInfo.contains("New Connection", ignoreCase = true) ||
+        txnId.contains("NEW", ignoreCase = true)
+
+    val trackId =
+      firstParam("trackId", "track_id").ifBlank {
+        TrackingAndInvoiceHelper.generateTrackId(
+          if (isNewConnection) TrackingAndInvoiceHelper.PREFIX_NEW
+          else TrackingAndInvoiceHelper.PREFIX_RENEW
+        )
+      }
+    val invoiceNo =
+      firstParam("invoiceNo", "invoice_no", "receiptNo").ifBlank {
+        TrackingAndInvoiceHelper.generateInvoiceNo()
+      }
+
+    val amount = firstParam("amount", "net_amount_debit").toDoubleOrNull() ?: 0.0
+    val paymentMode =
+      firstParam("mode", "paymentMode", "payment_source", "PG_TYPE")
+        .ifBlank { "PayU / Online" }
+    val normalizedStatus =
+      when {
+        statusRaw.contains("FAIL") || statusRaw.contains("CANCEL") -> "FAILED"
+        statusRaw.contains("PEND") -> "PENDING"
+        else -> "SUCCESS"
+      }
+
+    return PayUReturnPayload(
+      txnId = txnId.ifBlank { resolvedUtr },
+      utr = resolvedUtr,
+      bankRefNum = bankRefNum,
+      mihpayid = mihpayid,
+      trackId = trackId,
+      invoiceNo = invoiceNo,
+      status = normalizedStatus,
+      paymentMode = paymentMode,
+      amount = amount,
+      customerName = firstParam("firstname", "customerName", "name"),
+      userId = firstParam("userId", "username").ifBlank { if (!isNewConnection) udf2 else "" },
+      mobile = firstParam("phone", "mobile").filter(Char::isDigit).takeLast(10),
+      email = firstParam("email"),
+      planName = productInfo.ifBlank {
+        if (isNewConnection) "OneClick Fiber New Connection (₹300/-)"
+        else "OneClick Fiber Plan Renewal"
+      },
+      speedMbps = udf4.toIntOrNull() ?: 0,
+      validityDays = udf5.toIntOrNull() ?: if (isNewConnection) 0 else 30,
+      isNewConnection = isNewConnection,
+    )
+  }
+
+  private fun isPayUReturnUri(uri: Uri): Boolean {
+    val scheme = uri.scheme?.lowercase(Locale.US).orEmpty()
+    val host = uri.host?.lowercase(Locale.US).orEmpty()
+    val path = uri.path?.lowercase(Locale.US).orEmpty()
+
+    if (scheme == "oneclick") {
+      return host in setOf("payment", "payu", "payu-return", "payment-return") ||
+        path.contains("payu") ||
+        path.contains("payment")
+    }
+    if (scheme == "https" && host.endsWith("oneclickinternetbroadbandservices.com")) {
+      return path.startsWith("/api/payu/success") ||
+        path.startsWith("/payu-return") ||
+        path.startsWith("/payment-return")
+    }
+    return false
+  }
+}

@@ -218,11 +218,11 @@ class CustomerLoginViewModel : ViewModel() {
     val state = _uiState.value
     if (state.isVerifyingOtp) return
 
-    if (state.otp.length != 6) {
+    if (state.otp.length !in 4..6) {
       _uiState.update {
         it.copy(
           otpBadge = VerificationBadgeState.ERROR,
-          otpError = "Please enter the 6-digit OTP.",
+          otpError = "Please enter the 4 to 6-digit OTP.",
         )
       }
       return

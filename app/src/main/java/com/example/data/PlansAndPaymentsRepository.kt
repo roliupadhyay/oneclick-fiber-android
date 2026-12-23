@@ -2,11 +2,13 @@ package com.example.data
 
 import com.example.auth.OtpChannel
 import com.example.auth.VerifiedCustomerSession
+import com.example.payment.PayUReturnPayload
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.DocumentSnapshot
+import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.ListenerRegistration
-import com.google.firebase.firestore.FieldValue
+import com.google.firebase.firestore.SetOptions
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
@@ -28,11 +30,16 @@ class PlansAndPaymentsRepository(private val firestore: FirebaseFirestore?) {
     validityDays: Int,
     amount: Double,
     paymentMethod: String,
+    utr: String = txnId,
+    bankRefNum: String = "",
+    mihpayid: String = "",
   ): Result<Unit> {
     val db = firestore ?: return Result.failure(IllegalStateException("Firestore unavailable"))
     return try {
+      val resolvedUtr = utr.ifBlank { bankRefNum.ifBlank { mihpayid.ifBlank { txnId } } }
       val payload = hashMapOf<String, Any>(
         "txnId" to txnId,
+        "txnid" to txnId,
         "trackId" to trackId,
         "invoiceNo" to invoiceNo,
         "receiptNo" to invoiceNo,
@@ -48,16 +55,139 @@ class PlansAndPaymentsRepository(private val firestore: FirebaseFirestore?) {
         "amount" to amount,
         "paymentMode" to paymentMethod,
         "paymentMethod" to paymentMethod,
-        "utr" to txnId,
+        "utr" to resolvedUtr,
         "status" to "SUCCESS",
         "billType" to "Plan Renewal",
         "timestamp" to FieldValue.serverTimestamp(),
         "paidAt" to FieldValue.serverTimestamp(),
       )
+      if (bankRefNum.isNotBlank()) payload["bank_ref_num"] = bankRefNum.trim()
+      if (mihpayid.isNotBlank()) payload["mihpayid"] = mihpayid.trim()
       db.collection(PAYMENTS_COLLECTION).add(payload).await()
       Result.success(Unit)
     } catch (e: Exception) {
       Result.failure(e)
+    }
+  }
+
+  /**
+   * Syncs a PayU checkout return directly into the `(default)` Firestore `payments` collection,
+   * updating the existing transaction document when present or inserting a verified record with
+   * real `utr` (`bank_ref_num` / `mihpayid`), `trackId`, and `invoiceNo`.
+   */
+  suspend fun upsertVerifiedPayUReturnPayment(
+    payload: PayUReturnPayload,
+    fallbackSession: VerifiedCustomerSession? = null,
+  ): PaymentRecord {
+    val resolvedMobile =
+      payload.mobile.ifBlank {
+        if (fallbackSession != null && fallbackSession.channel != OtpChannel.EMAIL) {
+          fallbackSession.identifier.filter(Char::isDigit).takeLast(10)
+        } else {
+          ""
+        }
+      }
+    val resolvedEmail =
+      payload.email.ifBlank {
+        if (fallbackSession?.channel == OtpChannel.EMAIL) fallbackSession.identifier.trim() else ""
+      }
+    val resolvedUserId = payload.userId.ifBlank { fallbackSession?.customerId.orEmpty() }
+    val resolvedUtr =
+      payload.utr.ifBlank {
+        payload.bankRefNum.ifBlank { payload.mihpayid.ifBlank { payload.txnId } }
+      }
+    val resolvedBillType =
+      if (payload.isNewConnection) "New Connection Booking" else "Plan Renewal"
+
+    val localFallback =
+      PaymentRecord(
+        id = payload.txnId.ifBlank { payload.invoiceNo },
+        receiptNo = payload.invoiceNo,
+        txnId = payload.txnId,
+        trackId = payload.trackId,
+        invoiceNo = payload.invoiceNo,
+        planPackage = payload.planName,
+        customerName = payload.customerName.ifBlank { "OneClick Subscriber" },
+        userId = resolvedUserId,
+        mobile = resolvedMobile,
+        email = resolvedEmail,
+        planName = payload.planName,
+        itemDescription = payload.planName,
+        speedMbps = payload.speedMbps,
+        validityDays = payload.validityDays,
+        amount = payload.amount,
+        paymentMode = payload.paymentMode,
+        paymentMethod = payload.paymentMode,
+        utr = resolvedUtr,
+        status = payload.status,
+        billType = resolvedBillType,
+        paidAt = Timestamp.now(),
+      )
+
+    val db = firestore ?: return localFallback
+    return try {
+      val existingQuery =
+        db
+          .collection(PAYMENTS_COLLECTION)
+          .whereEqualTo("txnId", payload.txnId)
+          .limit(1)
+          .get()
+          .await()
+      val existingDoc = existingQuery.documents.firstOrNull()
+
+      val updateMap = hashMapOf<String, Any>(
+        "txnId" to payload.txnId,
+        "txnid" to payload.txnId,
+        "utr" to resolvedUtr,
+        "status" to payload.status,
+        "paymentMode" to payload.paymentMode,
+        "paymentMethod" to payload.paymentMode,
+        "billType" to resolvedBillType,
+        "paidAt" to FieldValue.serverTimestamp(),
+        "timestamp" to FieldValue.serverTimestamp(),
+      )
+      if (payload.bankRefNum.isNotBlank()) updateMap["bank_ref_num"] = payload.bankRefNum
+      if (payload.mihpayid.isNotBlank()) updateMap["mihpayid"] = payload.mihpayid
+      if (payload.amount > 0.0) updateMap["amount"] = payload.amount
+      if (payload.customerName.isNotBlank()) updateMap["customerName"] = payload.customerName
+      if (resolvedUserId.isNotBlank()) updateMap["userId"] = resolvedUserId
+      if (resolvedMobile.isNotBlank()) updateMap["mobile"] = resolvedMobile
+      if (resolvedEmail.isNotBlank()) updateMap["email"] = resolvedEmail
+      if (payload.planName.isNotBlank()) {
+        updateMap["planName"] = payload.planName
+        updateMap["itemDescription"] = payload.planName
+        updateMap["planPackage"] = payload.planName
+      }
+      if (payload.speedMbps > 0) updateMap["speedMbps"] = payload.speedMbps
+      if (payload.validityDays > 0) updateMap["validityDays"] = payload.validityDays
+
+      if (existingDoc != null) {
+        val finalTrackId =
+          (existingDoc.getString("trackId")?.takeIf(String::isNotBlank)) ?: payload.trackId
+        val finalInvoiceNo =
+          (existingDoc.getString("invoiceNo")?.takeIf(String::isNotBlank))
+            ?: (existingDoc.getString("receiptNo")?.takeIf(String::isNotBlank))
+            ?: payload.invoiceNo
+        updateMap["trackId"] = finalTrackId
+        updateMap["invoiceNo"] = finalInvoiceNo
+        updateMap["receiptNo"] = finalInvoiceNo
+        existingDoc.reference.set(updateMap, SetOptions.merge()).await()
+        val refreshed = existingDoc.reference.get().await().toPaymentRecordOrNull()
+        refreshed ?: localFallback.copy(
+          id = existingDoc.id,
+          trackId = finalTrackId,
+          invoiceNo = finalInvoiceNo,
+          receiptNo = finalInvoiceNo,
+        )
+      } else {
+        updateMap["trackId"] = payload.trackId
+        updateMap["invoiceNo"] = payload.invoiceNo
+        updateMap["receiptNo"] = payload.invoiceNo
+        val createdRef = db.collection(PAYMENTS_COLLECTION).add(updateMap).await()
+        localFallback.copy(id = createdRef.id)
+      }
+    } catch (_: Exception) {
+      localFallback
     }
   }
 

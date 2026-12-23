@@ -290,6 +290,7 @@ fun IptvPlansScreen(
               selectedGateway = uiState.selectedGateway,
               onGatewaySelected = onGatewaySelected,
               title = "Payment Gateway (Live)",
+              gatewayConfig = uiState.gatewayConfig,
             )
           }
 

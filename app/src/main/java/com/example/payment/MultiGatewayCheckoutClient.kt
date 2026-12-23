@@ -31,8 +31,9 @@ object MultiGatewayCheckoutClient {
       )
     }
 
+    val modeConfig = config.configFor(gateway)
     return when (gateway) {
-      PaymentGateway.PAYU -> PayUCheckoutClient.createCheckoutSession(booking)
+      PaymentGateway.PAYU -> PayUCheckoutClient.createCheckoutSession(booking, modeConfig = modeConfig)
       PaymentGateway.ZAAKPAY ->
         createRedirectSession(
           endpoint = config.zaakpayEndpoint ?: DEFAULT_ZAAKPAY_ENDPOINT,
@@ -48,6 +49,7 @@ object MultiGatewayCheckoutClient {
           udf3 = booking.building,
           udf4 = booking.flatNo,
           udf5 = booking.pin,
+          modeConfig = modeConfig,
         )
       PaymentGateway.PAYTM ->
         createRedirectSession(
@@ -64,6 +66,7 @@ object MultiGatewayCheckoutClient {
           udf3 = booking.building,
           udf4 = booking.flatNo,
           udf5 = booking.pin,
+          modeConfig = modeConfig,
         )
       PaymentGateway.EASEBUZZ -> {
         val remote =
@@ -81,6 +84,7 @@ object MultiGatewayCheckoutClient {
             udf3 = booking.building,
             udf4 = booking.flatNo,
             udf5 = booking.pin,
+            modeConfig = modeConfig,
           )
         if (remote.isSuccess) remote
         else buildUpiFallbackIfConfigured(
@@ -117,6 +121,7 @@ object MultiGatewayCheckoutClient {
     val safeMobile = mobile?.filter(Char::isDigit)?.takeLast(10).orEmpty().ifBlank { "9999999999" }
     val safeName = customerIdentifier.trim().ifBlank { "OneClick Customer" }
 
+    val modeConfig = config.configFor(gateway)
     return when (gateway) {
       PaymentGateway.PAYU ->
         PayUCheckoutClient.createPlanCheckoutSession(
@@ -130,6 +135,7 @@ object MultiGatewayCheckoutClient {
           speedMbps = speedMbps,
           validityDays = validityDays,
           isRenewal = isRenewal,
+          modeConfig = modeConfig,
         )
       PaymentGateway.ZAAKPAY ->
         createRedirectSession(
@@ -146,6 +152,7 @@ object MultiGatewayCheckoutClient {
           udf3 = planId,
           udf4 = "$speedMbps",
           udf5 = "$validityDays",
+          modeConfig = modeConfig,
         )
       PaymentGateway.PAYTM ->
         createRedirectSession(
@@ -162,6 +169,7 @@ object MultiGatewayCheckoutClient {
           udf3 = planId,
           udf4 = "$speedMbps",
           udf5 = "$validityDays",
+          modeConfig = modeConfig,
         )
       PaymentGateway.EASEBUZZ -> {
         val remote =
@@ -179,6 +187,7 @@ object MultiGatewayCheckoutClient {
             udf3 = planId,
             udf4 = "$speedMbps",
             udf5 = "$validityDays",
+            modeConfig = modeConfig,
           )
         if (remote.isSuccess) remote
         else buildUpiFallbackIfConfigured(
@@ -236,6 +245,7 @@ object MultiGatewayCheckoutClient {
     udf3: String,
     udf4: String,
     udf5: String,
+    modeConfig: GatewayModeConfig,
   ): Result<PayUInitResult> =
     withContext(Dispatchers.IO) {
       var connection: HttpURLConnection? = null
@@ -260,6 +270,21 @@ object MultiGatewayCheckoutClient {
             put("udf3", udf3)
             put("udf4", udf4)
             put("udf5", udf5)
+            put("upi", modeConfig.upi)
+            put("debitCard", modeConfig.debitCard)
+            put("creditCard", modeConfig.creditCard)
+            put("netBanking", modeConfig.netBanking)
+            put("payLater", modeConfig.payLater)
+            put(
+              "modes",
+              JSONObject().apply {
+                put("upi", modeConfig.upi)
+                put("debitCard", modeConfig.debitCard)
+                put("creditCard", modeConfig.creditCard)
+                put("netBanking", modeConfig.netBanking)
+                put("payLater", modeConfig.payLater)
+              },
+            )
           }
 
         connection =

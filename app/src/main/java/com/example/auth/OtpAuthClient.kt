@@ -109,7 +109,7 @@ object OtpAuthClient {
                 requestId = reqId,
                 channel = channel,
                 identifier = rawIdentifier.trim(),
-                message = "6-digit OTP sent via ${channel.label}.",
+                message = "OTP sent via ${channel.label} (4–6 digits).",
               )
             )
           }
@@ -134,9 +134,9 @@ object OtpAuthClient {
   ): Result<VerifiedCustomerSession> =
     withContext(Dispatchers.IO) {
       val cleanOtp = otp.filter(Char::isDigit)
-      if (cleanOtp.length != 6) {
+      if (cleanOtp.length !in 4..6) {
         return@withContext Result.failure(
-          IllegalArgumentException("Please enter the complete 6-digit OTP.")
+          IllegalArgumentException("Please enter the complete 4 to 6-digit OTP.")
         )
       }
 

@@ -42,6 +42,32 @@
 
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="oneclick" android:host="payment" />
+                <data android:scheme="oneclick" android:host="payu" />
+                <data android:scheme="oneclick" android:host="payu-return" />
+                <data android:scheme="oneclick" android:host="payment-return" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:scheme="https"
+                    android:host="oneclickinternetbroadbandservices.com"
+                    android:pathPrefix="/api/payu/success" />
+                <data
+                    android:scheme="https"
+                    android:host="oneclickinternetbroadbandservices.com"
+                    android:pathPrefix="/payu-return" />
+                <data
+                    android:scheme="https"
+                    android:host="oneclickinternetbroadbandservices.com"
+                    android:pathPrefix="/payment-return" />
+            </intent-filter>
         </activity>
 
         <service

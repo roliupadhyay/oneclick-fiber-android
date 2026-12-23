@@ -50,6 +50,8 @@ import com.example.firebase.FirebaseProvider
 import com.example.notifications.NotificationHelper
 import com.example.payment.PaymentGatewayRepository
 import com.example.payment.PaymentGatewaysConfig
+import com.example.payment.PayUReturnHandler
+import com.example.payment.PayUReturnPayload
 import com.example.ui.auth.CustomerLoginViewModel
 import com.example.ui.booking.BookingViewModel
 import com.example.ui.components.AppBottomTab
@@ -102,6 +104,7 @@ class MainActivity : ComponentActivity() {
   private var openNoticesOnLaunch = mutableStateOf(false)
   private var openUpdateOnLaunch = mutableStateOf(false)
   private var openRenewOnLaunch = mutableStateOf(false)
+  private var pendingPayUReturn = mutableStateOf<PayUReturnPayload?>(null)
 
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
@@ -115,6 +118,9 @@ class MainActivity : ComponentActivity() {
     }
     if (OneClickExpiryWidgetProvider.shouldOpenRenew(intent)) {
       openRenewOnLaunch.value = true
+    }
+    PayUReturnHandler.parseReturnIntent(intent)?.let {
+      pendingPayUReturn.value = it
     }
 
     enableEdgeToEdge(
@@ -365,6 +371,22 @@ class MainActivity : ComponentActivity() {
             initialTab = initialTab,
           )
           setCurrentScreen(if (isRenewal) AppScreen.RENEW else AppScreen.PLANS)
+        }
+
+        val payUReturnPayload by pendingPayUReturn
+        LaunchedEffect(payUReturnPayload) {
+          val payload = payUReturnPayload ?: return@LaunchedEffect
+          pendingPayUReturn.value = null
+          val savedPayment =
+            plansAndPaymentsRepository.upsertVerifiedPayUReturnPayment(
+              payload = payload,
+              fallbackSession = activeSession,
+            )
+          if (activeSession != null) {
+            setPreviousScreen(currentScreen)
+            setCurrentScreen(AppScreen.VIEW_BILL)
+          }
+          receiptViewModel.recordVerifiedPaymentAndOpenPdf(context, savedPayment)
         }
 
         val shouldOpenRenew by openRenewOnLaunch
@@ -707,6 +729,7 @@ class MainActivity : ComponentActivity() {
                       isRetryingPayment = bookingUiState.isRetryingPayment,
                       enabledGateways = bookingUiState.enabledGateways,
                       selectedGateway = bookingUiState.selectedGateway,
+                      gatewayConfig = bookingUiState.gatewayConfig,
                       onGatewaySelected = bookingViewModel::selectGateway,
                       onRetryPayUClick = { bookingViewModel.retryPayUCheckout(context) },
                       onDoneHomeClick = {
@@ -817,6 +840,9 @@ class MainActivity : ComponentActivity() {
     }
     if (OneClickExpiryWidgetProvider.shouldOpenRenew(intent)) {
       openRenewOnLaunch.value = true
+    }
+    PayUReturnHandler.parseReturnIntent(intent)?.let {
+      pendingPayUReturn.value = it
     }
   }
 }

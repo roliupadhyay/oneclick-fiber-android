@@ -891,6 +891,7 @@ fun BookingScreen(
           selectedGateway = uiState.selectedGateway,
           onGatewaySelected = onGatewaySelected,
           title = "Select Payment Gateway",
+          gatewayConfig = uiState.gatewayConfig,
         )
 
         val activeGateway = uiState.selectedGateway

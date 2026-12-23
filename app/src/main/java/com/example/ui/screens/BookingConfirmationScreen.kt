@@ -65,6 +65,7 @@ fun BookingConfirmationScreen(
   isRetryingPayment: Boolean,
   enabledGateways: List<PaymentGateway> = PaymentGatewaysConfig().enabledGateways(),
   selectedGateway: PaymentGateway? = PaymentGateway.PAYU,
+  gatewayConfig: PaymentGatewaysConfig? = null,
   onGatewaySelected: (PaymentGateway) -> Unit = {},
   onRetryPayUClick: () -> Unit,
   onViewReceiptClick: () -> Unit = {},
@@ -292,6 +293,7 @@ fun BookingConfirmationScreen(
           selectedGateway = selectedGateway,
           onGatewaySelected = onGatewaySelected,
           title = "Choose Payment Gateway",
+          gatewayConfig = gatewayConfig,
         )
 
         Button(

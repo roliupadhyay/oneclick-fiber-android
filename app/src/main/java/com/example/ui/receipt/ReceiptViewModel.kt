@@ -185,6 +185,19 @@ class ReceiptViewModel(
     }
   }
 
+  fun recordVerifiedPaymentAndOpenPdf(context: Context, payment: PaymentRecord) {
+    _uiState.update { state ->
+      val deduped = state.bills.filterNot { it.id == payment.id || (payment.txnId.isNotBlank() && it.txnId == payment.txnId) }
+      state.copy(
+        isLoading = false,
+        bills = listOf(payment) + deduped,
+        errorMessage = null,
+        actionFeedback = "Payment verified! UTR: ${payment.displayUtr}",
+      )
+    }
+    openBillPdf(context, payment)
+  }
+
   fun resetFeedback() {
     _uiState.update { it.copy(actionFeedback = null) }
   }

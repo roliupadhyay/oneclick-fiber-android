@@ -143,7 +143,9 @@ class FiberPlansViewModel(
       _uiState.update { it.copy(identifierError = "Please enter your account identifier.") }
       return
     }
-    _uiState.update { it.copy(isOtpSent = true, checkoutMessage = "6-digit OTP sent successfully (Widget MSG91).") }
+    _uiState.update {
+      it.copy(isOtpSent = true, checkoutMessage = "OTP sent successfully (4–6 digits • MSG91 Widget).")
+    }
   }
 
   fun onOtpChange(code: String) {
@@ -152,8 +154,8 @@ class FiberPlansViewModel(
 
   fun verifyOtp() {
     val current = _uiState.value
-    if (current.otpCode.length < 4) {
-      _uiState.update { it.copy(identifierError = "Please enter a valid OTP code.") }
+    if (current.otpCode.length !in 4..6) {
+      _uiState.update { it.copy(identifierError = "Please enter a valid 4 to 6-digit OTP code.") }
       return
     }
     _uiState.update {
