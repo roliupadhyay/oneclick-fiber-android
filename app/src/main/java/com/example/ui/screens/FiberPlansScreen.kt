@@ -6,7 +6,7 @@ import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,68 +20,103 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.automirrored.rounded.Chat
 import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Payment
-import androidx.compose.material.icons.rounded.PersonOutline
 import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.ScrollableTabRow
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.data.FiberPlan
-import com.example.data.OneClickLinks
+import com.example.data.FiberPlanCatalog
 import com.example.data.PlanDuration
+import com.example.data.PlanRateOption
 import com.example.ui.plans.FiberPlansUiState
 import com.example.ui.theme.VerificationErrorRed
 import com.example.ui.theme.VerificationSuccessEmerald
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun FiberPlansScreen(
   uiState: FiberPlansUiState,
   onBackClick: () -> Unit,
   onDurationSelected: (PlanDuration) -> Unit,
   onSubscriberIdentifierChange: (String) -> Unit,
-  onPayPlanClick: (FiberPlan) -> Unit,
+  onPayPlanClick: (FiberPlan, PlanDuration) -> Unit,
+  onBookConnectionWithPlan: (Int, PlanDuration) -> Unit,
   onOpenReceiptLookup: (String?) -> Unit,
+  onVerificationMethodSelected: (String) -> Unit = {},
+  onSendOtp: () -> Unit = {},
+  onOtpChange: (String) -> Unit = {},
+  onVerifyOtp: () -> Unit = {},
   modifier: Modifier = Modifier,
 ) {
   BackHandler { onBackClick() }
 
   val context = LocalContext.current
   val colorScheme = MaterialTheme.colorScheme
+
+  val verificationMethods =
+    listOf(
+      "User ID",
+      "Mobile Number (SMS OTP)",
+      "WhatsApp Number (WhatsApp OTP)",
+      "Email Address (Email OTP)",
+    )
+
+  val durations = PlanDuration.entries.toTypedArray()
+
+  // Track selected duration per plan card independently (defaulting to uiState.selectedDuration)
+  val selectedCardDurations = remember { mutableStateMapOf<String, PlanDuration>() }
+
+  val plans = remember(uiState.plans) {
+    if (uiState.plans.isNotEmpty()) uiState.plans else FiberPlanCatalog.getCompletePlans()
+  }
 
   Scaffold(
     modifier = modifier.fillMaxSize(),
@@ -105,7 +140,7 @@ fun FiberPlansScreen(
       contentAlignment = Alignment.TopCenter,
     ) {
       Column(
-        modifier = Modifier.widthIn(max = 600.dp).fillMaxSize(),
+        modifier = Modifier.widthIn(max = 680.dp).fillMaxSize(),
       ) {
         // Top App Bar
         Row(
@@ -129,13 +164,13 @@ fun FiberPlansScreen(
                 stringResource(
                   id = if (uiState.isRenewalMode) R.string.renew_screen_title else R.string.plans_screen_title
                 ),
-              style = MaterialTheme.typography.titleLarge,
+              style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
               color = colorScheme.onBackground,
               maxLines = 1,
               overflow = TextOverflow.Ellipsis,
             )
             Text(
-              text = stringResource(id = R.string.plans_tax_banner),
+              text = "Official Tariff Cards • 100% True Fiber • All-Inclusive Prices",
               style = MaterialTheme.typography.labelSmall,
               color = colorScheme.primary,
             )
@@ -144,124 +179,190 @@ fun FiberPlansScreen(
 
         HorizontalDivider(color = colorScheme.outline.copy(alpha = 0.7f))
 
+        // Top Duration Selector Pills
+        ScrollableTabRow(
+          selectedTabIndex = durations.indexOf(uiState.selectedDuration).coerceAtLeast(0),
+          edgePadding = 16.dp,
+          containerColor = colorScheme.surface,
+          modifier = Modifier.fillMaxWidth(),
+        ) {
+          durations.forEach { duration ->
+            val isSelected = uiState.selectedDuration == duration
+            Tab(
+              selected = isSelected,
+              onClick = {
+                onDurationSelected(duration)
+                plans.forEach { p -> selectedCardDurations[p.id] = duration }
+              },
+              text = {
+                Text(
+                  text = duration.label,
+                  fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                )
+              },
+            )
+          }
+        }
+
         LazyColumn(
           modifier = Modifier.fillMaxSize(),
-          contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
-          verticalArrangement = Arrangement.spacedBy(14.dp),
+          contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
+          verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
-          // Optional/Required User ID or Registered Mobile input for Renew Plan flow
-          item {
-            Surface(
-              shape = MaterialTheme.shapes.large,
-              color = colorScheme.surface,
-              border =
-                BorderStroke(
-                  1.dp,
-                  if (uiState.isRenewalMode) colorScheme.secondary.copy(alpha = 0.55f)
-                  else colorScheme.outline,
-                ),
-              modifier = Modifier.fillMaxWidth(),
-            ) {
-              Column(
-                modifier = Modifier.fillMaxWidth().padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+          // If in Renewal Mode: Step 1 (Verification)
+          if (uiState.isRenewalMode) {
+            item {
+              Surface(
+                shape = MaterialTheme.shapes.large,
+                color = colorScheme.surface,
+                border = BorderStroke(1.dp, colorScheme.secondary.copy(alpha = 0.55f)),
+                modifier = Modifier.fillMaxWidth(),
               ) {
-                Row(
-                  verticalAlignment = Alignment.CenterVertically,
-                  horizontalArrangement = Arrangement.spacedBy(8.dp),
+                Column(
+                  modifier = Modifier.fillMaxWidth().padding(18.dp),
+                  verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
-                  Icon(
-                    imageVector =
-                      if (uiState.isRenewalMode) Icons.Rounded.Bolt else Icons.Rounded.PersonOutline,
-                    contentDescription = null,
-                    tint = if (uiState.isRenewalMode) colorScheme.secondary else colorScheme.primary,
-                    modifier = Modifier.size(20.dp),
-                  )
-                  Text(
-                    text =
-                      stringResource(
-                        id =
-                          if (uiState.isRenewalMode) R.string.renew_identifier_title
-                          else R.string.plans_identifier_optional_title
-                      ),
-                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                    color = colorScheme.onSurface,
-                  )
-                }
+                  Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                  ) {
+                    Icon(
+                      imageVector = Icons.Rounded.Bolt,
+                      contentDescription = null,
+                      tint = colorScheme.secondary,
+                      modifier = Modifier.size(20.dp),
+                    )
+                    Text(
+                      text = "Step 1: Customer Account Verification",
+                      style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                      color = colorScheme.onSurface,
+                    )
+                  }
 
-                OutlinedTextField(
-                  value = uiState.subscriberIdentifier,
-                  onValueChange = onSubscriberIdentifierChange,
-                  label = { Text(stringResource(id = R.string.field_userid_or_mobile)) },
-                  placeholder = { Text(stringResource(id = R.string.field_userid_or_mobile_hint)) },
-                  singleLine = true,
-                  isError = uiState.identifierError != null,
-                  supportingText =
-                    uiState.identifierError?.let { err -> { Text(err) } },
-                  shape = MaterialTheme.shapes.medium,
-                  colors =
-                    OutlinedTextFieldDefaults.colors(
-                      focusedBorderColor = colorScheme.primary,
-                      unfocusedBorderColor = colorScheme.outline,
-                      errorBorderColor = VerificationErrorRed,
-                      focusedContainerColor = colorScheme.background,
-                      unfocusedContainerColor = colorScheme.background,
-                    ),
-                  modifier = Modifier.fillMaxWidth().testTag("plan_subscriber_input"),
-                )
-              }
-            }
-          }
-
-          // Duration selector chips (30, 180, 365, 730 Days)
-          item {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-              Text(
-                text = stringResource(id = R.string.plans_duration_heading),
-                style = MaterialTheme.typography.labelMedium,
-                color = colorScheme.onSurfaceVariant,
-              )
-              Row(
-                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-              ) {
-                PlanDuration.entries.forEach { duration ->
-                  val selected = duration == uiState.selectedDuration
-                  FilterChip(
-                    selected = selected,
-                    onClick = { onDurationSelected(duration) },
-                    label = {
-                      Text(
-                        text =
-                          if (duration.badge != null) "${duration.label} • ${duration.badge}"
-                          else duration.label,
-                        style = MaterialTheme.typography.labelMedium,
-                        maxLines = 1,
+                  if (uiState.isVerified) {
+                    Surface(
+                      shape = MaterialTheme.shapes.medium,
+                      color = VerificationSuccessEmerald.copy(alpha = 0.14f),
+                      border = BorderStroke(1.dp, VerificationSuccessEmerald.copy(alpha = 0.5f)),
+                      modifier = Modifier.fillMaxWidth(),
+                    ) {
+                      Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                      ) {
+                        Row(
+                          verticalAlignment = Alignment.CenterVertically,
+                          horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                          Icon(
+                            imageVector = Icons.Rounded.CheckCircle,
+                            contentDescription = null,
+                            tint = VerificationSuccessEmerald,
+                            modifier = Modifier.size(18.dp),
+                          )
+                          Text(
+                            text = "Verified: ${uiState.verifiedCustomerName}",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                            color = VerificationSuccessEmerald,
+                          )
+                        }
+                        Text(
+                          text = "User ID: ${uiState.subscriberIdentifier.ifBlank { "OCF-MEMBER" }} • Current Plan: ${uiState.verifiedCurrentPlan}",
+                          style = MaterialTheme.typography.bodySmall,
+                          color = colorScheme.onSurfaceVariant,
+                        )
+                      }
+                    }
+                  } else {
+                    var methodExpanded by remember { mutableStateOf(false) }
+                    ExposedDropdownMenuBox(
+                      expanded = methodExpanded,
+                      onExpandedChange = { methodExpanded = !methodExpanded },
+                      modifier = Modifier.fillMaxWidth(),
+                    ) {
+                      OutlinedTextField(
+                        value = uiState.verificationMethod,
+                        onValueChange = {},
+                        readOnly = true,
+                        label = { Text("Verify Via Method") },
+                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = methodExpanded) },
+                        modifier = Modifier.menuAnchor().fillMaxWidth(),
+                        shape = MaterialTheme.shapes.medium,
                       )
-                    },
-                    shape = RoundedCornerShape(50),
-                    colors =
-                      FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = colorScheme.primaryContainer,
-                        selectedLabelColor = colorScheme.primary,
-                        containerColor = colorScheme.surface,
-                        labelColor = colorScheme.onSurfaceVariant,
-                      ),
-                    border =
-                      FilterChipDefaults.filterChipBorder(
-                        enabled = true,
-                        selected = selected,
-                        borderColor = colorScheme.outline,
-                        selectedBorderColor = colorScheme.primary,
-                      ),
-                    modifier = Modifier.height(48.dp).testTag("duration_chip_${duration.days}"),
-                  )
+                      ExposedDropdownMenu(
+                        expanded = methodExpanded,
+                        onDismissRequest = { methodExpanded = false },
+                      ) {
+                        verificationMethods.forEach { method ->
+                          DropdownMenuItem(
+                            text = { Text(method) },
+                            onClick = {
+                              onVerificationMethodSelected(method)
+                              methodExpanded = false
+                            },
+                          )
+                        }
+                      }
+                    }
+
+                    OutlinedTextField(
+                      value = uiState.subscriberIdentifier,
+                      onValueChange = onSubscriberIdentifierChange,
+                      label = { Text(stringResource(id = R.string.field_userid_or_mobile)) },
+                      placeholder = { Text(stringResource(id = R.string.field_userid_or_mobile_hint)) },
+                      singleLine = true,
+                      isError = uiState.identifierError != null,
+                      supportingText = uiState.identifierError?.let { err -> { Text(err) } },
+                      shape = MaterialTheme.shapes.medium,
+                      modifier = Modifier.fillMaxWidth().testTag("plan_subscriber_input"),
+                    )
+
+                    if (uiState.verificationMethod != "User ID") {
+                      if (!uiState.isOtpSent) {
+                        Button(
+                          onClick = onSendOtp,
+                          shape = MaterialTheme.shapes.medium,
+                          colors = ButtonDefaults.buttonColors(containerColor = colorScheme.primary),
+                          modifier = Modifier.fillMaxWidth().height(48.dp),
+                        ) {
+                          Text("Send 6-Digit OTP (MSG91 Widget 366c69424836343433313337)")
+                        }
+                      } else {
+                        OutlinedTextField(
+                          value = uiState.otpCode,
+                          onValueChange = onOtpChange,
+                          label = { Text("Enter 6-Digit OTP") },
+                          placeholder = { Text("123456") },
+                          singleLine = true,
+                          shape = MaterialTheme.shapes.medium,
+                          modifier = Modifier.fillMaxWidth(),
+                        )
+                        Button(
+                          onClick = onVerifyOtp,
+                          shape = MaterialTheme.shapes.medium,
+                          colors = ButtonDefaults.buttonColors(containerColor = VerificationSuccessEmerald),
+                          modifier = Modifier.fillMaxWidth().height(48.dp),
+                        ) {
+                          Text("Verify OTP & Proceed")
+                        }
+                      }
+                    } else {
+                      Button(
+                        onClick = { onVerificationMethodSelected("User ID") },
+                        shape = MaterialTheme.shapes.medium,
+                        colors = ButtonDefaults.buttonColors(containerColor = colorScheme.primary),
+                        modifier = Modifier.fillMaxWidth().height(48.dp),
+                      ) {
+                        Text("Verify User ID & Continue")
+                      }
+                    }
+                  }
                 }
               }
             }
           }
 
-          // PayU launch status or error banners
+          // Checkout status or error banners
           if (uiState.checkoutMessage != null) {
             item {
               Surface(
@@ -342,31 +443,43 @@ fun FiberPlansScreen(
             }
           }
 
-          // Fiber Plan Tariff Cards
-          items(items = uiState.plans, key = { it.id }) { plan ->
-            FiberPlanCard(
-              plan = plan,
-              isPaying = uiState.payingPlanId == plan.id,
-              isAnyPaying = uiState.payingPlanId != null,
-              onSelectAndPay = { onPayPlanClick(plan) },
-              onAskWhatsAppRate = {
-                val msg =
-                  "Hello OneClick Internet Support, please share the exact ${plan.speedMbps} Mbps (${plan.durationDays} Days) Fiber plan price."
-                val uri =
-                  Uri.parse(
-                    "https://wa.me/${OneClickLinks.SUPPORT_WHATSAPP_NUMBER}?text=${Uri.encode(msg)}"
-                  )
-                try {
-                  context.startActivity(Intent(Intent.ACTION_VIEW, uri))
-                } catch (_: ActivityNotFoundException) {
-                  // Ignore safely if no handler is available
-                }
-              },
-            )
+          // Section Title
+          item {
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+              modifier = Modifier.padding(top = 4.dp),
+            ) {
+              Icon(
+                imageVector = Icons.Rounded.Speed,
+                contentDescription = null,
+                tint = colorScheme.primary,
+                modifier = Modifier.size(22.dp),
+              )
+              Text(
+                text = "Choose Your Fiber Speed & Duration",
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                color = colorScheme.onSurface,
+              )
+            }
           }
 
-          item {
-            Spacer(modifier = Modifier.height(12.dp))
+          // Render the Exact 5 Fiber Plan Cards
+          items(plans, key = { it.id }) { plan ->
+            val currentSelectedDuration = selectedCardDurations[plan.id] ?: uiState.selectedDuration
+            val selectedRateOption = plan.rates.firstOrNull { it.duration == currentSelectedDuration }
+              ?: plan.rates.firstOrNull()
+              ?: PlanRateOption(PlanDuration.DAYS_30, 500, "Net Price", "₹500/mo")
+
+            FiberPlanCard(
+              plan = plan,
+              selectedDuration = currentSelectedDuration,
+              selectedRateOption = selectedRateOption,
+              isPaying = uiState.payingPlanId == "${plan.id}_${currentSelectedDuration.days}",
+              onDurationRowClick = { dur -> selectedCardDurations[plan.id] = dur },
+              onRenewPayClick = { dur -> onPayPlanClick(plan, dur) },
+              onBookConnectionClick = { dur -> onBookConnectionWithPlan(plan.speedMbps, dur) },
+            )
           }
         }
       }
@@ -375,186 +488,259 @@ fun FiberPlansScreen(
 }
 
 @Composable
-private fun FiberPlanCard(
+fun FiberPlanCard(
   plan: FiberPlan,
+  selectedDuration: PlanDuration,
+  selectedRateOption: PlanRateOption,
   isPaying: Boolean,
-  isAnyPaying: Boolean,
-  onSelectAndPay: () -> Unit,
-  onAskWhatsAppRate: () -> Unit,
+  onDurationRowClick: (PlanDuration) -> Unit,
+  onRenewPayClick: (PlanDuration) -> Unit,
+  onBookConnectionClick: (PlanDuration) -> Unit,
 ) {
   val colorScheme = MaterialTheme.colorScheme
-  val borderColor =
-    if (plan.isPopular && plan.hasPublishedPrice) colorScheme.secondary.copy(alpha = 0.7f)
-    else colorScheme.outline
 
   Surface(
     shape = MaterialTheme.shapes.large,
     color = colorScheme.surface,
-    border = BorderStroke(if (plan.isPopular) 1.5.dp else 1.dp, borderColor),
-    modifier = Modifier.fillMaxWidth().testTag("plan_card_${plan.speedMbps}_${plan.durationDays}"),
+    border = BorderStroke(
+      width = if (plan.isPopular) 2.dp else 1.dp,
+      color = if (plan.isPopular) plan.headerColor else colorScheme.outline.copy(alpha = 0.4f)
+    ),
+    shadowElevation = if (plan.isPopular) 6.dp else 2.dp,
+    modifier = Modifier.fillMaxWidth(),
   ) {
-    Column(
-      modifier = Modifier.fillMaxWidth().padding(18.dp),
-      verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.Top,
+    Column(modifier = Modifier.fillMaxWidth()) {
+      // Colored Header Banner matching website
+      Box(
+        modifier = Modifier
+          .fillMaxWidth()
+          .background(plan.headerColor)
+          .padding(horizontal = 16.dp, vertical = 14.dp),
       ) {
         Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.SpaceBetween,
           verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-          Surface(
-            shape = RoundedCornerShape(12.dp),
-            color = colorScheme.primaryContainer,
-            modifier = Modifier.size(44.dp),
-          ) {
-            Box(contentAlignment = Alignment.Center) {
-              Icon(
-                imageVector = Icons.Rounded.Speed,
-                contentDescription = null,
-                tint = colorScheme.primary,
-                modifier = Modifier.size(22.dp),
-              )
-            }
-          }
-          Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+          Column(modifier = Modifier.weight(1f)) {
             Row(
               verticalAlignment = Alignment.CenterVertically,
               horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
               Text(
                 text = "${plan.speedMbps} Mbps",
-                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                color = colorScheme.onSurface,
+                style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
+                color = Color.White,
               )
-              if (plan.isPopular && plan.hasPublishedPrice) {
+              if (plan.isPopular) {
                 Surface(
-                  shape = RoundedCornerShape(50),
-                  color = colorScheme.secondary,
+                  shape = RoundedCornerShape(16.dp),
+                  color = Color.White.copy(alpha = 0.25f),
                 ) {
                   Text(
-                    text = stringResource(id = R.string.plan_popular_badge),
+                    text = "MOST POPULAR",
                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                    color = colorScheme.onSecondary,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                    color = Color.White,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                   )
                 }
               }
             }
+            Spacer(modifier = Modifier.height(2.dp))
             Text(
-              text = "${plan.durationDays} Days • ${plan.dataPolicy}",
-              style = MaterialTheme.typography.bodySmall,
-              color = colorScheme.onSurfaceVariant,
+              text = plan.subtitle,
+              style = MaterialTheme.typography.bodyMedium,
+              color = Color.White.copy(alpha = 0.9f),
             )
           }
-        }
 
-        Column(horizontalAlignment = Alignment.End) {
-          if (plan.hasPublishedPrice) {
+          // Current highlighted price tag in header
+          Column(horizontalAlignment = Alignment.End) {
             Text(
-              text = "₹${plan.priceInr}",
-              style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
-              color = colorScheme.secondary,
+              text = "₹${selectedRateOption.priceInr}",
+              style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
+              color = Color.White,
             )
             Text(
-              text = stringResource(id = R.string.plan_no_extra_gst),
-              style = MaterialTheme.typography.labelSmall,
-              color = colorScheme.primary,
-            )
-          } else {
-            Text(
-              text = stringResource(id = R.string.plan_rate_on_request),
-              style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-              color = colorScheme.onSurfaceVariant,
+              text = selectedRateOption.monthlyRateText,
+              style = MaterialTheme.typography.labelMedium,
+              color = Color.White.copy(alpha = 0.9f),
             )
           }
         }
       }
 
-      Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        plan.highlights.forEach { bullet ->
-          Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-          ) {
-            Icon(
-              imageVector = Icons.Rounded.CheckCircle,
-              contentDescription = null,
-              tint = VerificationSuccessEmerald,
-              modifier = Modifier.size(15.dp),
-            )
-            Text(
-              text = bullet,
-              style = MaterialTheme.typography.bodySmall,
-              color = colorScheme.onSurfaceVariant,
-            )
-          }
-        }
-      }
-
-      if (plan.hasPublishedPrice) {
-        Button(
-          onClick = onSelectAndPay,
-          enabled = !isAnyPaying,
-          shape = MaterialTheme.shapes.medium,
-          colors =
-            ButtonDefaults.buttonColors(
-              containerColor = colorScheme.secondary,
-              contentColor = colorScheme.onSecondary,
-            ),
-          modifier =
-            Modifier.fillMaxWidth()
-              .height(50.dp)
-              .testTag("pay_plan_button_${plan.speedMbps}_${plan.durationDays}"),
+      Column(
+        modifier = Modifier.padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+      ) {
+        // Perks Row
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-          if (isPaying) {
-            CircularProgressIndicator(
-              modifier = Modifier.size(18.dp),
-              strokeWidth = 2.dp,
-              color = colorScheme.onSecondary,
+          plan.perks.forEach { perk ->
+            Text(
+              text = perk,
+              style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+              color = colorScheme.onSurfaceVariant,
             )
-            Spacer(modifier = Modifier.size(8.dp))
-          } else {
-            Icon(
-              imageVector = Icons.Rounded.Payment,
-              contentDescription = null,
-              modifier = Modifier.size(18.dp),
-            )
-            Spacer(modifier = Modifier.size(8.dp))
           }
-          Text(
-            text = stringResource(id = R.string.plan_select_pay_button),
-            style = MaterialTheme.typography.labelLarge,
-          )
         }
-      } else {
-        OutlinedButton(
-          onClick = onAskWhatsAppRate,
-          shape = MaterialTheme.shapes.medium,
-          border = BorderStroke(1.25.dp, VerificationSuccessEmerald.copy(alpha = 0.7f)),
-          colors =
-            ButtonDefaults.outlinedButtonColors(
-              containerColor = VerificationSuccessEmerald.copy(alpha = 0.1f),
-              contentColor = VerificationSuccessEmerald,
-            ),
-          modifier =
-            Modifier.fillMaxWidth()
+
+        HorizontalDivider(color = colorScheme.outline.copy(alpha = 0.3f))
+
+        Text(
+          text = "Select Duration & Tariff:",
+          style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+          color = colorScheme.onSurface,
+        )
+
+        // 4-Tier Rate Rows inside the card
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+          plan.rates.forEach { rateOpt ->
+            val isRowSelected = rateOpt.duration == selectedDuration
+            Surface(
+              shape = MaterialTheme.shapes.medium,
+              color = if (isRowSelected) plan.headerColor.copy(alpha = 0.12f) else colorScheme.surfaceVariant.copy(alpha = 0.4f),
+              border = BorderStroke(
+                width = if (isRowSelected) 1.5.dp else 1.dp,
+                color = if (isRowSelected) plan.headerColor else colorScheme.outline.copy(alpha = 0.3f)
+              ),
+              modifier = Modifier
+                .fillMaxWidth()
+                .clip(MaterialTheme.shapes.medium)
+                .clickable { onDurationRowClick(rateOpt.duration) },
+            ) {
+              Row(
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+              ) {
+                Row(
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                  Box(
+                    modifier = Modifier
+                      .size(20.dp)
+                      .clip(RoundedCornerShape(10.dp))
+                      .background(if (isRowSelected) plan.headerColor else colorScheme.outline.copy(alpha = 0.4f)),
+                    contentAlignment = Alignment.Center,
+                  ) {
+                    if (isRowSelected) {
+                      Icon(
+                        imageVector = Icons.Rounded.Check,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(14.dp),
+                      )
+                    }
+                  }
+
+                  Column {
+                    Text(
+                      text = rateOpt.duration.label,
+                      style = MaterialTheme.typography.bodyMedium.copy(
+                        fontWeight = if (isRowSelected) FontWeight.Bold else FontWeight.Medium
+                      ),
+                      color = colorScheme.onSurface,
+                    )
+                    Text(
+                      text = rateOpt.savingsBadge,
+                      style = MaterialTheme.typography.labelSmall.copy(
+                        fontWeight = FontWeight.Bold,
+                        color = if (rateOpt.savingsBadge.contains("Save") || rateOpt.savingsBadge.contains("Best")) colorScheme.primary else colorScheme.onSurfaceVariant
+                      ),
+                    )
+                  }
+                }
+
+                Column(horizontalAlignment = Alignment.End) {
+                  Text(
+                    text = "₹${rateOpt.priceInr}",
+                    style = MaterialTheme.typography.titleMedium.copy(
+                      fontWeight = FontWeight.Bold,
+                      color = if (isRowSelected) plan.headerColor else colorScheme.onSurface
+                    ),
+                  )
+                  Text(
+                    text = rateOpt.monthlyRateText,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colorScheme.onSurfaceVariant,
+                  )
+                }
+              }
+            }
+          }
+        }
+
+        Text(
+          text = "All-Inclusive Price (No Hidden Charges • Free Router Terms as per Plan)",
+          style = MaterialTheme.typography.labelSmall,
+          color = colorScheme.onSurfaceVariant,
+          textAlign = TextAlign.Center,
+          modifier = Modifier.fillMaxWidth(),
+        )
+
+        Spacer(modifier = Modifier.height(2.dp))
+
+        // Dual Action Buttons on every plan card
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+          // Primary Renew / Pay Button
+          Button(
+            onClick = { onRenewPayClick(selectedDuration) },
+            enabled = !isPaying,
+            shape = MaterialTheme.shapes.medium,
+            colors = ButtonDefaults.buttonColors(containerColor = plan.headerColor),
+            modifier = Modifier
+              .weight(1f)
               .height(48.dp)
-              .testTag("ask_rate_whatsapp_${plan.speedMbps}_${plan.durationDays}"),
-        ) {
-          Icon(
-            imageVector = Icons.AutoMirrored.Rounded.Chat,
-            contentDescription = null,
-            modifier = Modifier.size(18.dp),
-          )
-          Spacer(modifier = Modifier.size(8.dp))
-          Text(
-            text = stringResource(id = R.string.plan_ask_whatsapp_rate),
-            style = MaterialTheme.typography.labelLarge,
-          )
+              .testTag("renew_pay_${plan.speedMbps}_${selectedDuration.days}"),
+          ) {
+            if (isPaying) {
+              CircularProgressIndicator(
+                modifier = Modifier.size(18.dp),
+                strokeWidth = 2.dp,
+                color = Color.White,
+              )
+            } else {
+              Icon(
+                imageVector = Icons.Rounded.Payment,
+                contentDescription = null,
+                modifier = Modifier.size(16.dp),
+              )
+              Spacer(modifier = Modifier.width(6.dp))
+              Text(
+                text = "Renew / Pay ₹${selectedRateOption.priceInr}",
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                maxLines = 1,
+              )
+            }
+          }
+
+          // Secondary Book Connection Button
+          OutlinedButton(
+            onClick = { onBookConnectionClick(selectedDuration) },
+            shape = MaterialTheme.shapes.medium,
+            border = BorderStroke(1.5.dp, plan.headerColor),
+            colors = ButtonDefaults.outlinedButtonColors(contentColor = plan.headerColor),
+            modifier = Modifier
+              .weight(1f)
+              .height(48.dp)
+              .testTag("book_connection_${plan.speedMbps}_${selectedDuration.days}"),
+          ) {
+            Text(
+              text = "Book @ ₹300 →",
+              style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+              maxLines = 1,
+            )
+          }
         }
       }
     }

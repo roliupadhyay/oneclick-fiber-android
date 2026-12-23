@@ -6,35 +6,62 @@ import com.google.firebase.Timestamp
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.ListenerRegistration
+import com.google.firebase.firestore.FieldValue
+import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 
 class PlansAndPaymentsRepository(private val firestore: FirebaseFirestore?) {
 
-  fun observeRemotePlans(): Flow<List<FiberPlan>> = callbackFlow {
-    val db = firestore
-    if (db == null) {
-      trySend(emptyList())
-      awaitClose {}
-      return@callbackFlow
+  suspend fun recordRenewalPayment(
+    txnId: String,
+    trackId: String,
+    invoiceNo: String,
+    customerName: String,
+    userId: String,
+    mobile: String,
+    email: String,
+    planName: String,
+    planPackage: String,
+    speedMbps: Int,
+    validityDays: Int,
+    amount: Double,
+    paymentMethod: String,
+  ): Result<Unit> {
+    val db = firestore ?: return Result.failure(IllegalStateException("Firestore unavailable"))
+    return try {
+      val payload = hashMapOf<String, Any>(
+        "txnId" to txnId,
+        "trackId" to trackId,
+        "invoiceNo" to invoiceNo,
+        "receiptNo" to invoiceNo,
+        "customerName" to customerName.trim(),
+        "userId" to userId.trim(),
+        "mobile" to mobile.filter(Char::isDigit).takeLast(10),
+        "email" to email.trim(),
+        "planName" to planName,
+        "itemDescription" to planPackage,
+        "planPackage" to planPackage,
+        "speedMbps" to speedMbps,
+        "validityDays" to validityDays,
+        "amount" to amount,
+        "paymentMode" to paymentMethod,
+        "paymentMethod" to paymentMethod,
+        "utr" to txnId,
+        "status" to "SUCCESS",
+        "billType" to "Plan Renewal",
+        "timestamp" to FieldValue.serverTimestamp(),
+        "paidAt" to FieldValue.serverTimestamp(),
+      )
+      db.collection(PAYMENTS_COLLECTION).add(payload).await()
+      Result.success(Unit)
+    } catch (e: Exception) {
+      Result.failure(e)
     }
-    val registration =
-      db
-        .collection(PLANS_COLLECTION)
-        .limit(100)
-        .addSnapshotListener { snapshot, error ->
-          if (error != null) {
-            handleFirestoreError(error, OperationType.LIST, PLANS_COLLECTION)
-            trySend(emptyList())
-            return@addSnapshotListener
-          }
-          val plans =
-            snapshot?.documents?.mapNotNull { doc -> doc.toFiberPlanOrNull() }.orEmpty()
-          trySend(plans)
-        }
-    awaitClose { registration.remove() }
   }
+
+
 
   /**
    * Read-only real-time listener strictly scoped to the verified logged-in customer's
@@ -128,49 +155,7 @@ class PlansAndPaymentsRepository(private val firestore: FirebaseFirestore?) {
     awaitClose { registrations.forEach { it.remove() } }
   }
 
-  private fun DocumentSnapshot.toFiberPlanOrNull(): FiberPlan? {
-    val data = data ?: return null
-    val speed =
-      (data["speedMbps"] as? Number)?.toInt()
-        ?: (data["speed"] as? Number)?.toInt()
-        ?: 0
-    val days =
-      (data["durationDays"] as? Number)?.toInt()
-        ?: (data["validityDays"] as? Number)?.toInt()
-        ?: (data["days"] as? Number)?.toInt()
-        ?: 0
-    val price =
-      (data["priceInr"] as? Number)?.toInt()
-        ?: (data["price"] as? Number)?.toInt()
-        ?: (data["amount"] as? Number)?.toInt()
-    if (speed <= 0 || days <= 0 || price == null || price <= 0) return null
 
-    val isPopular = data["popular"] as? Boolean ?: false
-    val dataPolicy = (data["dataPolicy"] as? String)?.trim().orEmpty().ifBlank { "Unlimited Data" }
-    val taxNote =
-      (data["taxNote"] as? String)?.trim().orEmpty().ifBlank { "Final Price • No Extra GST" }
-    val rawHighlights =
-      (data["highlights"] as? List<*>)?.mapNotNull { (it as? String)?.trim()?.takeIf(String::isNotBlank) }
-        .orEmpty()
-
-    return FiberPlan(
-      id = id,
-      speedMbps = speed,
-      durationDays = days,
-      priceInr = price,
-      isPopular = isPopular,
-      dataPolicy = dataPolicy,
-      taxNote = taxNote,
-      highlights =
-        rawHighlights.ifEmpty {
-          listOf(
-            "True FTTH Fiber • $dataPolicy",
-            taxNote,
-            "Free standard installation & router terms as per plan",
-          )
-        },
-    )
-  }
 
   private fun DocumentSnapshot.toPaymentRecordOrNull(): PaymentRecord? {
     val data = data ?: return null

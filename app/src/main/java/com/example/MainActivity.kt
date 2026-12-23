@@ -562,7 +562,11 @@ class MainActivity : ComponentActivity() {
                 onBackClick = { setCurrentScreen(previousScreen) },
                 onDurationSelected = plansViewModel::selectDuration,
                 onSubscriberIdentifierChange = plansViewModel::onSubscriberIdentifierChange,
-                onPayPlanClick = { plan -> plansViewModel.startPayUCheckout(context, plan) },
+                onPayPlanClick = { plan, duration -> plansViewModel.startPayUCheckout(context, plan, duration) },
+                onBookConnectionWithPlan = { speed, duration ->
+                  bookingViewModel.resetForm()
+                  setCurrentScreen(AppScreen.BOOKING)
+                },
                 onOpenReceiptLookup = { _ -> openViewBill(currentScreen) },
               )
             }
