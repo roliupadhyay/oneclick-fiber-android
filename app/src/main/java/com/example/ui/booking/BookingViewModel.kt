@@ -13,7 +13,10 @@ import com.example.data.KalyanEastData
 import com.example.data.KycDocumentTypes
 import com.example.data.PartialLeadDraft
 import com.example.location.LocationHelper
+import com.example.payment.MultiGatewayCheckoutClient
 import com.example.payment.PayUCheckoutClient
+import com.example.payment.PaymentGateway
+import com.example.payment.PaymentGatewaysConfig
 import com.example.ui.components.VerificationBadgeState
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -69,6 +72,9 @@ data class BookingUiState(
   val emailBadge: VerificationBadgeState = VerificationBadgeState.IDLE,
   val submitBadge: VerificationBadgeState = VerificationBadgeState.IDLE,
   val confirmation: BookingConfirmation? = null,
+  val gatewayConfig: PaymentGatewaysConfig = PaymentGatewaysConfig(),
+  val enabledGateways: List<PaymentGateway> = PaymentGatewaysConfig().enabledGateways(),
+  val selectedGateway: PaymentGateway? = PaymentGateway.PAYU,
 ) {
   companion object {
     fun newLeadId(): String = "lead_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(8)}"
@@ -84,6 +90,27 @@ class BookingViewModel(
   val uiState: StateFlow<BookingUiState> = _uiState.asStateFlow()
 
   private var silentLocationChecked = false
+
+  fun applyGatewayConfig(config: PaymentGatewaysConfig) {
+    _uiState.update { state ->
+      val enabled = config.enabledGateways()
+      state.copy(
+        gatewayConfig = config,
+        enabledGateways = enabled,
+        selectedGateway = config.resolveSelectedGateway(state.selectedGateway),
+      )
+    }
+  }
+
+  fun selectGateway(gateway: PaymentGateway) {
+    _uiState.update { state ->
+      if (gateway in state.enabledGateways) {
+        state.copy(selectedGateway = gateway, submitError = null)
+      } else {
+        state
+      }
+    }
+  }
 
   fun onFullNameChange(value: String) {
     _uiState.update { it.copy(fullName = value, fullNameError = null, submitError = null) }
@@ -585,27 +612,40 @@ class BookingViewModel(
               )
             }
           }
-          val payUResult = PayUCheckoutClient.createCheckoutSession(savedBooking)
+          val activeGateway = _uiState.value.selectedGateway
           val updatedConfirmation =
-            payUResult.fold(
-              onSuccess = { session ->
-                val launched = PayUCheckoutClient.launchInCustomTab(context, session.checkoutUrl)
-                savedBooking.copy(
-                  checkoutUrlLaunched = if (launched) session.checkoutUrl else null,
-                  checkoutError =
-                    if (launched) null
-                    else "No browser available to open PayU checkout. Please tap Retry.",
+            if (activeGateway == null) {
+              savedBooking.copy(
+                checkoutUrlLaunched = null,
+                checkoutError = "Online payments are temporarily paused. Your booking is saved — contact WhatsApp Support (+91 7208749934).",
+              )
+            } else {
+              val checkoutResult =
+                MultiGatewayCheckoutClient.createBookingCheckoutSession(
+                  gateway = activeGateway,
+                  config = _uiState.value.gatewayConfig,
+                  booking = savedBooking,
                 )
-              },
-              onFailure = { error ->
-                savedBooking.copy(
-                  checkoutUrlLaunched = null,
-                  checkoutError =
-                    error.localizedMessage
-                      ?: "Could not reach PayU checkout service right now. Your booking is saved.",
-                )
-              },
-            )
+              checkoutResult.fold(
+                onSuccess = { session ->
+                  val launched = MultiGatewayCheckoutClient.launchCheckoutUrl(context, session.checkoutUrl)
+                  savedBooking.copy(
+                    checkoutUrlLaunched = if (launched) session.checkoutUrl else null,
+                    checkoutError =
+                      if (launched) null
+                      else "No app available to open ${activeGateway.displayName} checkout. Please tap Retry.",
+                  )
+                },
+                onFailure = { error ->
+                  savedBooking.copy(
+                    checkoutUrlLaunched = null,
+                    checkoutError =
+                      error.localizedMessage
+                        ?: "Could not reach ${activeGateway.displayName} checkout service right now. Your booking is saved.",
+                  )
+                },
+              )
+            }
 
           _uiState.update {
             it.copy(isSubmitting = false, submitError = null, confirmation = updatedConfirmation)
@@ -627,25 +667,31 @@ class BookingViewModel(
   fun retryPayUCheckout(context: Context) {
     val existing = _uiState.value.confirmation ?: return
     if (_uiState.value.isRetryingPayment) return
+    val activeGateway = _uiState.value.selectedGateway ?: return
 
     _uiState.update { it.copy(isRetryingPayment = true) }
     viewModelScope.launch {
-      val payUResult = PayUCheckoutClient.createCheckoutSession(existing)
+      val checkoutResult =
+        MultiGatewayCheckoutClient.createBookingCheckoutSession(
+          gateway = activeGateway,
+          config = _uiState.value.gatewayConfig,
+          booking = existing,
+        )
       val updated =
-        payUResult.fold(
+        checkoutResult.fold(
           onSuccess = { session ->
-            val launched = PayUCheckoutClient.launchInCustomTab(context, session.checkoutUrl)
+            val launched = MultiGatewayCheckoutClient.launchCheckoutUrl(context, session.checkoutUrl)
             existing.copy(
               checkoutUrlLaunched = if (launched) session.checkoutUrl else null,
               checkoutError =
-                if (launched) null else "Unable to open browser for PayU checkout.",
+                if (launched) null else "Unable to open ${activeGateway.displayName} checkout.",
             )
           },
           onFailure = { error ->
             existing.copy(
               checkoutError =
                 error.localizedMessage
-                  ?: "Could not reach PayU checkout service right now. Please try again.",
+                  ?: "Could not reach ${activeGateway.displayName} checkout service right now. Please try again.",
             )
           },
         )
@@ -655,6 +701,13 @@ class BookingViewModel(
 
   fun resetForm() {
     silentLocationChecked = false
-    _uiState.value = BookingUiState(leadId = BookingUiState.newLeadId())
+    val currentConfig = _uiState.value.gatewayConfig
+    _uiState.value =
+      BookingUiState(
+        leadId = BookingUiState.newLeadId(),
+        gatewayConfig = currentConfig,
+        enabledGateways = currentConfig.enabledGateways(),
+        selectedGateway = currentConfig.resolveSelectedGateway(_uiState.value.selectedGateway),
+      )
   }
 }

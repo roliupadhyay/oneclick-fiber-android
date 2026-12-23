@@ -91,6 +91,12 @@ data class PaymentRecord(
   val displayPaymentMode: String
     get() = paymentMode.ifBlank { "PayU / Online" }
 
+  val displayTxnId: String
+    get() = txnId.trim().ifBlank { displayReceiptId.ifBlank { "—" } }
+
+  val displayUtr: String
+    get() = utr.trim().ifBlank { txnId.trim().ifBlank { displayReceiptId.ifBlank { "—" } } }
+
   val displayBillCategoryLabel: String
     get() =
       when {

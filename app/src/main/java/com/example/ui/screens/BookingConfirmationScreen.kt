@@ -54,12 +54,18 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.BookingConfirmation
 import com.example.data.KycDocumentTypes
+import com.example.payment.PaymentGateway
+import com.example.payment.PaymentGatewaysConfig
+import com.example.ui.components.PaymentGatewaySelector
 import com.example.ui.components.SafeCompletionOtpBox
 
 @Composable
 fun BookingConfirmationScreen(
   confirmation: BookingConfirmation,
   isRetryingPayment: Boolean,
+  enabledGateways: List<PaymentGateway> = PaymentGatewaysConfig().enabledGateways(),
+  selectedGateway: PaymentGateway? = PaymentGateway.PAYU,
+  onGatewaySelected: (PaymentGateway) -> Unit = {},
   onRetryPayUClick: () -> Unit,
   onViewReceiptClick: () -> Unit = {},
   onDoneHomeClick: () -> Unit,
@@ -281,9 +287,16 @@ fun BookingConfirmationScreen(
           )
         }
 
+        PaymentGatewaySelector(
+          enabledGateways = enabledGateways,
+          selectedGateway = selectedGateway,
+          onGatewaySelected = onGatewaySelected,
+          title = "Choose Payment Gateway",
+        )
+
         Button(
           onClick = onRetryPayUClick,
-          enabled = !isRetryingPayment,
+          enabled = !isRetryingPayment && selectedGateway != null,
           modifier = Modifier.fillMaxWidth().height(54.dp).testTag("retry_payu_button"),
           shape = MaterialTheme.shapes.medium,
           colors =
@@ -308,7 +321,12 @@ fun BookingConfirmationScreen(
             Spacer(modifier = Modifier.size(8.dp))
           }
           Text(
-            text = stringResource(id = R.string.confirm_open_payu_button),
+            text =
+              if (selectedGateway != null) {
+                "Open ${selectedGateway.shortName} Checkout (₹${confirmation.amount}.00)"
+              } else {
+                "Payments Temporarily Paused"
+              },
             style = MaterialTheme.typography.labelLarge,
           )
         }

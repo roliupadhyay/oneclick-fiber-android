@@ -78,6 +78,8 @@ import com.example.data.IptvPlan
 import com.example.data.IptvPlanCatalog
 import com.example.data.PlanDuration
 import com.example.data.PlanRateOption
+import com.example.payment.PaymentGateway
+import com.example.ui.components.PaymentGatewaySelector
 import com.example.ui.plans.FiberPlansUiState
 import com.example.ui.theme.GoldAmber
 import com.example.ui.theme.RoyalBluePrimary
@@ -102,6 +104,7 @@ fun FiberPlansScreen(
   onSendOtp: () -> Unit = {},
   onOtpChange: (String) -> Unit = {},
   onVerifyOtp: () -> Unit = {},
+  onGatewaySelected: (PaymentGateway) -> Unit = {},
   modifier: Modifier = Modifier,
 ) {
   BackHandler { onBackClick() }
@@ -548,6 +551,17 @@ fun FiberPlansScreen(
             }
           }
 
+          item(key = "live_payment_gateway_selector") {
+            PaymentGatewaySelector(
+              enabledGateways = uiState.enabledGateways,
+              selectedGateway = uiState.selectedGateway,
+              onGatewaySelected = onGatewaySelected,
+              title = "Payment Gateway (Live)",
+            )
+          }
+
+          val canPay = uiState.selectedGateway != null
+
           // Render Plans based on Active Tab
           when (uiState.selectedTab) {
             0 -> {
@@ -577,6 +591,7 @@ fun FiberPlansScreen(
                   selectedDuration = currentSelectedDuration,
                   selectedRateOption = selectedRateOption,
                   isPaying = uiState.payingPlanId == "${plan.id}_${currentSelectedDuration.days}",
+                  canPay = canPay,
                   onDurationRowClick = { dur -> selectedCardDurations[plan.id] = dur },
                   onRenewPayClick = { dur -> onPayPlanClick(plan, dur) },
                   onBookConnectionClick = { dur -> onBookConnectionWithPlan(plan.speedMbps, dur) },
@@ -604,6 +619,7 @@ fun FiberPlansScreen(
                 IptvPlanCard(
                   plan = plan,
                   isPaying = uiState.payingPlanId == plan.id,
+                  canPay = canPay,
                   onPayClick = { onPayIptvClick(plan) },
                   onBookConnectionClick = { onBookConnectionWithPlan(100, PlanDuration.DAYS_30) },
                 )
@@ -630,6 +646,7 @@ fun FiberPlansScreen(
                 ComboPlanCard(
                   combo = combo,
                   isPaying = uiState.payingPlanId == combo.id,
+                  canPay = canPay,
                   onRenewComboClick = { onPayComboClick(combo) },
                   onBookComboClick = { onBookConnectionWithPlan(combo.speedMbps, PlanDuration.DAYS_30) },
                 )
@@ -648,6 +665,7 @@ fun FiberPlanCard(
   selectedDuration: PlanDuration,
   selectedRateOption: PlanRateOption,
   isPaying: Boolean,
+  canPay: Boolean = true,
   onDurationRowClick: (PlanDuration) -> Unit,
   onRenewPayClick: (PlanDuration) -> Unit,
   onBookConnectionClick: (PlanDuration) -> Unit,
@@ -829,7 +847,7 @@ fun FiberPlanCard(
         ) {
           Button(
             onClick = { onRenewPayClick(selectedDuration) },
-            enabled = !isPaying,
+            enabled = !isPaying && canPay,
             shape = MaterialTheme.shapes.medium,
             colors = ButtonDefaults.buttonColors(containerColor = plan.headerColor),
             modifier = Modifier.weight(1f).height(48.dp).testTag("renew_pay_${plan.speedMbps}_${selectedDuration.days}"),
@@ -870,6 +888,7 @@ fun FiberPlanCard(
 private fun IptvPlanCard(
   plan: IptvPlan,
   isPaying: Boolean,
+  canPay: Boolean = true,
   onPayClick: () -> Unit,
   onBookConnectionClick: () -> Unit,
 ) {
@@ -968,7 +987,7 @@ private fun IptvPlanCard(
         ) {
           Button(
             onClick = onPayClick,
-            enabled = !isPaying,
+            enabled = !isPaying && canPay,
             shape = MaterialTheme.shapes.medium,
             colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFEA580C)),
             modifier = Modifier.weight(1f).height(48.dp).testTag("iptv_pay_${plan.id}"),
@@ -1011,6 +1030,7 @@ private fun IptvPlanCard(
 private fun ComboPlanCard(
   combo: ComboPlan,
   isPaying: Boolean,
+  canPay: Boolean = true,
   onRenewComboClick: () -> Unit,
   onBookComboClick: () -> Unit,
 ) {
@@ -1109,7 +1129,7 @@ private fun ComboPlanCard(
         ) {
           Button(
             onClick = onRenewComboClick,
-            enabled = !isPaying,
+            enabled = !isPaying && canPay,
             shape = MaterialTheme.shapes.medium,
             colors = ButtonDefaults.buttonColors(containerColor = combo.headerColor),
             contentPadding = PaddingValues(horizontal = 8.dp),

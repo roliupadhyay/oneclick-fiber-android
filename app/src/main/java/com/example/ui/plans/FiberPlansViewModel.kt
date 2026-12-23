@@ -13,7 +13,9 @@ import com.example.data.IptvPlanCatalog
 import com.example.data.PlanDuration
 import com.example.data.PlansAndPaymentsRepository
 import com.example.data.TrackingAndInvoiceHelper
-import com.example.payment.PayUCheckoutClient
+import com.example.payment.MultiGatewayCheckoutClient
+import com.example.payment.PaymentGateway
+import com.example.payment.PaymentGatewaysConfig
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -42,6 +44,9 @@ data class FiberPlansUiState(
   val isOtpSent: Boolean = false,
   val verifiedCustomerName: String = "",
   val verifiedCurrentPlan: String = "100 Mbps Unlimited • Active",
+  val gatewayConfig: PaymentGatewaysConfig = PaymentGatewaysConfig(),
+  val enabledGateways: List<PaymentGateway> = PaymentGatewaysConfig().enabledGateways(),
+  val selectedGateway: PaymentGateway? = PaymentGateway.PAYU,
 )
 
 class FiberPlansViewModel(
@@ -65,6 +70,26 @@ class FiberPlansViewModel(
 
   fun selectTab(tabIndex: Int) {
     _uiState.update { it.copy(selectedTab = tabIndex.coerceIn(0, 2), checkoutError = null, checkoutMessage = null) }
+  }
+
+  fun applyGatewayConfig(config: PaymentGatewaysConfig) {
+    _uiState.update { state ->
+      state.copy(
+        gatewayConfig = config,
+        enabledGateways = config.enabledGateways(),
+        selectedGateway = config.resolveSelectedGateway(state.selectedGateway),
+      )
+    }
+  }
+
+  fun selectGateway(gateway: PaymentGateway) {
+    _uiState.update { state ->
+      if (gateway in state.enabledGateways) {
+        state.copy(selectedGateway = gateway, checkoutError = null)
+      } else {
+        state
+      }
+    }
   }
 
   fun configureMode(
@@ -163,6 +188,13 @@ class FiberPlansViewModel(
     val rateOption = plan.rates.firstOrNull { it.duration == duration } ?: plan.rates.firstOrNull() ?: return
     val price = rateOption.priceInr
     val current = _uiState.value
+    val activeGateway = current.selectedGateway
+    if (activeGateway == null) {
+      _uiState.update {
+        it.copy(checkoutError = "Online payments are temporarily paused. Please contact WhatsApp Support (+91 7208749934).")
+      }
+      return
+    }
     val identifier = current.subscriberIdentifier.trim()
 
     val digitsOnly = identifier.filter(Char::isDigit).takeLast(10)
@@ -199,13 +231,15 @@ class FiberPlansViewModel(
             speedMbps = plan.speedMbps,
             validityDays = duration.days,
             amount = price.toDouble(),
-            paymentMethod = "PayU UPI",
+            paymentMethod = activeGateway.displayName,
           )
         }
       }
 
       val result =
-        PayUCheckoutClient.createPlanCheckoutSession(
+        MultiGatewayCheckoutClient.createPlanCheckoutSession(
+          gateway = activeGateway,
+          config = current.gatewayConfig,
           txnId = txnId,
           amount = price,
           productInfo = "OneClick Fiber ${plan.speedMbps} Mbps - ${duration.label}",
@@ -230,24 +264,24 @@ class FiberPlansViewModel(
                 userId = identifier,
                 mobile = maybeMobile.orEmpty(),
                 email = maybeEmail.orEmpty(),
-                details = "${plan.title} (${duration.label}) ₹$price • TrackID: $trackId • Invoice: $invoiceNo • Txn: $txnId",
+                details = "${plan.title} (${duration.label}) ₹$price via ${activeGateway.displayName} • TrackID: $trackId • Invoice: $invoiceNo • Txn: $txnId",
                 status = "Initiated",
               )
             }
           }
-          val launched = PayUCheckoutClient.launchInCustomTab(context, session.checkoutUrl)
+          val launched = MultiGatewayCheckoutClient.launchCheckoutUrl(context, session.checkoutUrl)
           _uiState.update {
             it.copy(
               payingPlanId = null,
               checkoutMessage =
                 if (launched) {
-                  "PayU checkout opened for ${plan.title} (${duration.label}) (₹$price). Track ID: $trackId | Invoice: $invoiceNo"
+                  "${activeGateway.displayName} checkout opened for ${plan.title} (${duration.label}) (₹$price). Track ID: $trackId | Invoice: $invoiceNo"
                 } else {
                   null
                 },
               checkoutError =
                 if (launched) null
-                else "Could not open browser for PayU checkout. Please try again.",
+                else "Could not open ${activeGateway.displayName} checkout. Please try again.",
             )
           }
         }
@@ -257,7 +291,7 @@ class FiberPlansViewModel(
               payingPlanId = null,
               checkoutError =
                 error.message?.takeIf(String::isNotBlank)
-                  ?: "Unable to connect to PayU checkout service.",
+                  ?: "Unable to connect to ${activeGateway.displayName} checkout service.",
             )
           }
         }
@@ -270,6 +304,13 @@ class FiberPlansViewModel(
   ) {
     val price = plan.priceInr
     val current = _uiState.value
+    val activeGateway = current.selectedGateway
+    if (activeGateway == null) {
+      _uiState.update {
+        it.copy(checkoutError = "Online payments are temporarily paused. Please contact WhatsApp Support (+91 7208749934).")
+      }
+      return
+    }
     val identifier = current.subscriberIdentifier.trim()
     val digitsOnly = identifier.filter(Char::isDigit).takeLast(10)
     val maybeMobile = if (digitsOnly.length == 10) digitsOnly else null
@@ -296,13 +337,15 @@ class FiberPlansViewModel(
             speedMbps = 0,
             validityDays = 30,
             amount = price.toDouble(),
-            paymentMethod = "PayU UPI",
+            paymentMethod = activeGateway.displayName,
           )
         }
       }
 
       val result =
-        PayUCheckoutClient.createPlanCheckoutSession(
+        MultiGatewayCheckoutClient.createPlanCheckoutSession(
+          gateway = activeGateway,
+          config = current.gatewayConfig,
           txnId = txnId,
           amount = price,
           productInfo = "${plan.title} - ${plan.validityLabel}",
@@ -325,23 +368,23 @@ class FiberPlansViewModel(
                 userId = identifier,
                 mobile = maybeMobile.orEmpty(),
                 email = maybeEmail.orEmpty(),
-                details = "${plan.title} (${plan.validityLabel}) ₹$price • TrackID: $trackId • Invoice: $invoiceNo • Txn: $txnId",
+                details = "${plan.title} (${plan.validityLabel}) ₹$price via ${activeGateway.displayName} • TrackID: $trackId • Invoice: $invoiceNo • Txn: $txnId",
                 status = "Initiated",
               )
             }
           }
-          val launched = PayUCheckoutClient.launchInCustomTab(context, session.checkoutUrl)
+          val launched = MultiGatewayCheckoutClient.launchCheckoutUrl(context, session.checkoutUrl)
           _uiState.update {
             it.copy(
               payingPlanId = null,
-              checkoutMessage = if (launched) "PayU checkout opened for ${plan.title} (₹$price). Track ID: $trackId" else null,
-              checkoutError = if (launched) null else "Could not open browser for PayU checkout.",
+              checkoutMessage = if (launched) "${activeGateway.displayName} checkout opened for ${plan.title} (₹$price). Track ID: $trackId" else null,
+              checkoutError = if (launched) null else "Could not open ${activeGateway.displayName} checkout.",
             )
           }
         }
         .onFailure { error ->
           _uiState.update {
-            it.copy(payingPlanId = null, checkoutError = error.message ?: "Unable to connect to PayU checkout service.")
+            it.copy(payingPlanId = null, checkoutError = error.message ?: "Unable to connect to ${activeGateway.displayName} checkout service.")
           }
         }
     }
@@ -353,6 +396,13 @@ class FiberPlansViewModel(
   ) {
     val price = plan.priceInr
     val current = _uiState.value
+    val activeGateway = current.selectedGateway
+    if (activeGateway == null) {
+      _uiState.update {
+        it.copy(checkoutError = "Online payments are temporarily paused. Please contact WhatsApp Support (+91 7208749934).")
+      }
+      return
+    }
     val identifier = current.subscriberIdentifier.trim()
     val digitsOnly = identifier.filter(Char::isDigit).takeLast(10)
     val maybeMobile = if (digitsOnly.length == 10) digitsOnly else null
@@ -379,13 +429,15 @@ class FiberPlansViewModel(
             speedMbps = plan.speedMbps,
             validityDays = 30,
             amount = price.toDouble(),
-            paymentMethod = "PayU UPI",
+            paymentMethod = activeGateway.displayName,
           )
         }
       }
 
       val result =
-        PayUCheckoutClient.createPlanCheckoutSession(
+        MultiGatewayCheckoutClient.createPlanCheckoutSession(
+          gateway = activeGateway,
+          config = current.gatewayConfig,
           txnId = txnId,
           amount = price,
           productInfo = "${plan.title} - ${plan.validityLabel}",
@@ -408,23 +460,23 @@ class FiberPlansViewModel(
                 userId = identifier,
                 mobile = maybeMobile.orEmpty(),
                 email = maybeEmail.orEmpty(),
-                details = "${plan.title} (${plan.validityLabel}) ₹$price • TrackID: $trackId • Invoice: $invoiceNo • Txn: $txnId",
+                details = "${plan.title} (${plan.validityLabel}) ₹$price via ${activeGateway.displayName} • TrackID: $trackId • Invoice: $invoiceNo • Txn: $txnId",
                 status = "Initiated",
               )
             }
           }
-          val launched = PayUCheckoutClient.launchInCustomTab(context, session.checkoutUrl)
+          val launched = MultiGatewayCheckoutClient.launchCheckoutUrl(context, session.checkoutUrl)
           _uiState.update {
             it.copy(
               payingPlanId = null,
-              checkoutMessage = if (launched) "PayU checkout opened for ${plan.title} (₹$price). Track ID: $trackId" else null,
-              checkoutError = if (launched) null else "Could not open browser for PayU checkout.",
+              checkoutMessage = if (launched) "${activeGateway.displayName} checkout opened for ${plan.title} (₹$price). Track ID: $trackId" else null,
+              checkoutError = if (launched) null else "Could not open ${activeGateway.displayName} checkout.",
             )
           }
         }
         .onFailure { error ->
           _uiState.update {
-            it.copy(payingPlanId = null, checkoutError = error.message ?: "Unable to connect to PayU checkout service.")
+            it.copy(payingPlanId = null, checkoutError = error.message ?: "Unable to connect to ${activeGateway.displayName} checkout service.")
           }
         }
     }

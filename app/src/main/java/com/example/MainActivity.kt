@@ -48,6 +48,8 @@ import com.example.data.PlansAndPaymentsRepository
 import com.example.data.SupportRepository
 import com.example.firebase.FirebaseProvider
 import com.example.notifications.NotificationHelper
+import com.example.payment.PaymentGatewayRepository
+import com.example.payment.PaymentGatewaysConfig
 import com.example.ui.auth.CustomerLoginViewModel
 import com.example.ui.booking.BookingViewModel
 import com.example.ui.components.AppBottomTab
@@ -212,6 +214,12 @@ class MainActivity : ComponentActivity() {
           remember(firestoreDb, activityRepository) {
             SupportRepository(firestoreDb, activityRepository)
           }
+        val paymentGatewayRepository =
+          remember(firestoreDb) { PaymentGatewayRepository(firestoreDb) }
+        val paymentGatewaysConfig by
+          paymentGatewayRepository
+            .observePaymentGateways()
+            .collectAsStateWithLifecycle(initialValue = PaymentGatewaysConfig())
         val appScope = rememberCoroutineScope()
 
         val bookingViewModel: BookingViewModel =
@@ -300,6 +308,11 @@ class MainActivity : ComponentActivity() {
               }
           )
         val wifiRadarUiState by wifiRadarViewModel.uiState.collectAsStateWithLifecycle()
+
+        LaunchedEffect(paymentGatewaysConfig) {
+          bookingViewModel.applyGatewayConfig(paymentGatewaysConfig)
+          plansViewModel.applyGatewayConfig(paymentGatewaysConfig)
+        }
 
         LaunchedEffect(activeSession) {
           if (activeSession == null) {
@@ -611,6 +624,7 @@ class MainActivity : ComponentActivity() {
                       setCurrentScreen(AppScreen.BOOKING)
                     },
                     onOpenReceiptLookup = { _ -> openViewBill(currentScreen) },
+                    onGatewaySelected = plansViewModel::selectGateway,
                   )
                 }
 
@@ -691,6 +705,9 @@ class MainActivity : ComponentActivity() {
                     BookingConfirmationScreen(
                       confirmation = confirmation,
                       isRetryingPayment = bookingUiState.isRetryingPayment,
+                      enabledGateways = bookingUiState.enabledGateways,
+                      selectedGateway = bookingUiState.selectedGateway,
+                      onGatewaySelected = bookingViewModel::selectGateway,
                       onRetryPayUClick = { bookingViewModel.retryPayUCheckout(context) },
                       onDoneHomeClick = {
                         bookingViewModel.resetForm()
@@ -724,6 +741,7 @@ class MainActivity : ComponentActivity() {
                     onSyncPartialLead = { bookingViewModel.syncPartialLead(context) },
                     onDetectLocation = { bookingViewModel.detectLocation(context) },
                     onGpsPermissionDenied = bookingViewModel::onGpsPermissionDenied,
+                    onGatewaySelected = bookingViewModel::selectGateway,
                     onSubmitBooking = { bookingViewModel.submitBookingAndPay(context) },
                   )
                 }

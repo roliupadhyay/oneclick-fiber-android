@@ -8,7 +8,9 @@ import com.example.data.IptvPlan
 import com.example.data.IptvPlanCatalog
 import com.example.data.PlansAndPaymentsRepository
 import com.example.data.TrackingAndInvoiceHelper
-import com.example.payment.PayUCheckoutClient
+import com.example.payment.MultiGatewayCheckoutClient
+import com.example.payment.PaymentGateway
+import com.example.payment.PaymentGatewaysConfig
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -22,6 +24,9 @@ data class IptvPlansUiState(
   val checkoutMessage: String? = null,
   val checkoutError: String? = null,
   val lastTxnId: String? = null,
+  val gatewayConfig: PaymentGatewaysConfig = PaymentGatewaysConfig(),
+  val enabledGateways: List<PaymentGateway> = PaymentGatewaysConfig().enabledGateways(),
+  val selectedGateway: PaymentGateway? = PaymentGateway.PAYU,
 )
 
 class IptvPlansViewModel(
@@ -31,11 +36,39 @@ class IptvPlansViewModel(
   private val _uiState = MutableStateFlow(IptvPlansUiState())
   val uiState: StateFlow<IptvPlansUiState> = _uiState.asStateFlow()
 
+  fun applyGatewayConfig(config: PaymentGatewaysConfig) {
+    _uiState.update { state ->
+      state.copy(
+        gatewayConfig = config,
+        enabledGateways = config.enabledGateways(),
+        selectedGateway = config.resolveSelectedGateway(state.selectedGateway),
+      )
+    }
+  }
+
+  fun selectGateway(gateway: PaymentGateway) {
+    _uiState.update { state ->
+      if (gateway in state.enabledGateways) {
+        state.copy(selectedGateway = gateway, checkoutError = null)
+      } else {
+        state
+      }
+    }
+  }
+
   fun selectCategory(category: String) {
     _uiState.update { it.copy(selectedCategory = category) }
   }
 
   fun startPayUCheckout(context: Context, plan: IptvPlan) {
+    val current = _uiState.value
+    val activeGateway = current.selectedGateway
+    if (activeGateway == null) {
+      _uiState.update {
+        it.copy(checkoutError = "Online payments are temporarily paused. Please contact WhatsApp Support (+91 7208749934).")
+      }
+      return
+    }
     val price = plan.priceInr
     val txnId = "OCF-IPTV-${System.currentTimeMillis()}-${(1000..9999).random()}"
     val trackId = TrackingAndInvoiceHelper.generateTrackId(TrackingAndInvoiceHelper.PREFIX_RENEW)
@@ -65,12 +98,14 @@ class IptvPlansViewModel(
           speedMbps = 100,
           validityDays = if (plan.validityLabel.contains("3")) 90 else 30,
           amount = price.toDouble(),
-          paymentMethod = "PayU UPI",
+          paymentMethod = activeGateway.displayName,
         )
       }
 
       val result =
-        PayUCheckoutClient.createPlanCheckoutSession(
+        MultiGatewayCheckoutClient.createPlanCheckoutSession(
+          gateway = activeGateway,
+          config = current.gatewayConfig,
           txnId = txnId,
           amount = price,
           productInfo = "OneClick IPTV ${plan.title} - ${plan.validityLabel}",
@@ -93,24 +128,24 @@ class IptvPlansViewModel(
                 userId = "iptv_user",
                 mobile = "",
                 email = "",
-                details = "${plan.title} (${plan.validityLabel}) ₹$price • TrackID: $trackId • Invoice: $invoiceNo • Txn: $txnId",
+                details = "${plan.title} (${plan.validityLabel}) ₹$price via ${activeGateway.displayName} • TrackID: $trackId • Invoice: $invoiceNo • Txn: $txnId",
                 status = "Initiated",
               )
             }
           }
-          val launched = PayUCheckoutClient.launchInCustomTab(context, session.checkoutUrl)
+          val launched = MultiGatewayCheckoutClient.launchCheckoutUrl(context, session.checkoutUrl)
           _uiState.update {
             it.copy(
               payingPlanId = null,
               checkoutMessage =
                 if (launched) {
-                  "PayU checkout opened for ${plan.title} (₹$price). Track ID: $trackId | Invoice: $invoiceNo"
+                  "${activeGateway.displayName} checkout opened for ${plan.title} (₹$price). Track ID: $trackId | Invoice: $invoiceNo"
                 } else {
                   null
                 },
               checkoutError =
                 if (launched) null
-                else "Could not open browser for PayU checkout.",
+                else "Could not open ${activeGateway.displayName} checkout.",
             )
           }
         }
@@ -118,7 +153,7 @@ class IptvPlansViewModel(
           _uiState.update {
             it.copy(
               payingPlanId = null,
-              checkoutError = err.message ?: "Unable to connect to PayU checkout service.",
+              checkoutError = err.message ?: "Unable to connect to ${activeGateway.displayName} checkout service.",
             )
           }
         }

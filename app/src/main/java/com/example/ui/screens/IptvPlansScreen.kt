@@ -66,6 +66,8 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.IptvPlan
 import com.example.data.IptvPlanCatalog
+import com.example.payment.PaymentGateway
+import com.example.ui.components.PaymentGatewaySelector
 import com.example.ui.plans.IptvPlansUiState
 import com.example.ui.theme.GoldAmber
 import com.example.ui.theme.RoyalBluePrimary
@@ -81,6 +83,7 @@ fun IptvPlansScreen(
   onPayPlanClick: (IptvPlan) -> Unit,
   onBookConnectionClick: (IptvPlan) -> Unit,
   onOpenReceiptLookup: (String?) -> Unit,
+  onGatewaySelected: (PaymentGateway) -> Unit = {},
   modifier: Modifier = Modifier,
 ) {
   BackHandler { onBackClick() }
@@ -281,11 +284,23 @@ fun IptvPlansScreen(
             }
           }
 
+          item(key = "iptv_gateway_selector") {
+            PaymentGatewaySelector(
+              enabledGateways = uiState.enabledGateways,
+              selectedGateway = uiState.selectedGateway,
+              onGatewaySelected = onGatewaySelected,
+              title = "Payment Gateway (Live)",
+            )
+          }
+
+          val canPay = uiState.selectedGateway != null
+
           // Render the Exact 5 IPTV Plan Cards
           items(uiState.plans, key = { it.id }) { plan ->
             IptvPlanCard(
               plan = plan,
               isPaying = uiState.payingPlanId == plan.id,
+              canPay = canPay,
               onPayClick = { onPayPlanClick(plan) },
               onBookConnectionClick = { onBookConnectionClick(plan) },
             )
@@ -300,6 +315,7 @@ fun IptvPlansScreen(
 private fun IptvPlanCard(
   plan: IptvPlan,
   isPaying: Boolean,
+  canPay: Boolean = true,
   onPayClick: () -> Unit,
   onBookConnectionClick: () -> Unit,
 ) {
@@ -402,7 +418,7 @@ private fun IptvPlanCard(
           // Primary Orange Pay / Renew Now Button
           Button(
             onClick = onPayClick,
-            enabled = !isPaying,
+            enabled = !isPaying && canPay,
             shape = MaterialTheme.shapes.medium,
             colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFEA580C)),
             modifier = Modifier

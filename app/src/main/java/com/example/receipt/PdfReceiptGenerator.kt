@@ -242,9 +242,20 @@ object PdfReceiptGenerator {
       }
     val boxRightValuePaint = Paint(boxValuePaint).apply { textAlign = Paint.Align.RIGHT }
 
+    val boxUtrPaint =
+      Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = COLOR_INK_DARK
+        textSize = 9.2f
+        typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+      }
+    val rightInnerW = (rightX - colSplitX) - padX * 2f
+    val utrFullLine = "Bank UTR / Ref No.: ${payment.displayUtr}"
+    val utrLines = wrapText(utrFullLine, boxUtrPaint, rightInnerW - 10f).take(2)
+    val utrRowHeight = if (utrLines.size > 1) 13f * utrLines.size + 8f else 22f
+
     val addressLines = wrapText(address421306, boxValuePaint, leftValMaxWidth).take(3)
     val leftHeight = 38f + 3 * 18f + addressLines.size * 14f + 12f
-    val rightHeight = 38f + 6 * 19f + 10f
+    val rightHeight = 160f + utrRowHeight
     val boxHeight = maxOf(148f, leftHeight, rightHeight)
 
     val twoColRect = RectF(margin, cursorY, rightX, cursorY + boxHeight)
@@ -313,8 +324,7 @@ object PdfReceiptGenerator {
         "Invoice No." to payment.displayInvoiceNo,
         "Date & Time" to formattedDate,
         "Payment Mode" to payment.displayPaymentMode,
-        "UTR / Txn ID" to payment.txnId.ifBlank { payment.utr.ifBlank { payment.displayReceiptId.ifBlank { "—" } } },
-        "Validity" to payment.displayValidity,
+        "Transaction ID" to payment.displayTxnId,
       )
     invoiceDetailRows.forEach { (label, value) ->
       canvas.drawText(label, colSplitX + padX, rightY, boxLabelPaint)
@@ -326,6 +336,40 @@ object PdfReceiptGenerator {
       )
       rightY += 19f
     }
+
+    // Prominent bold Bank UTR / Ref No. line right below Payment Mode & Transaction ID
+    val utrBoxTop = rightY - 11f
+    val utrBoxBottom = utrBoxTop + utrRowHeight
+    val utrRect = RectF(colSplitX + padX - 4f, utrBoxTop, rightX - padX + 4f, utrBoxBottom)
+    canvas.drawRoundRect(
+      utrRect,
+      4f,
+      4f,
+      Paint(Paint.ANTI_ALIAS_FLAG).apply { color = COLOR_TOTAL_BG },
+    )
+    canvas.drawRoundRect(
+      utrRect,
+      4f,
+      4f,
+      Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = COLOR_BRAND_BLUE
+        style = Paint.Style.STROKE
+        strokeWidth = 0.8f
+      },
+    )
+    val utrTextStartY = if (utrLines.size > 1) utrBoxTop + 13.5f else utrBoxTop + 14.5f
+    utrLines.forEachIndexed { index, line ->
+      canvas.drawText(line, colSplitX + padX + 1f, utrTextStartY + index * 13f, boxUtrPaint)
+    }
+
+    rightY = utrBoxBottom + 16f
+    canvas.drawText("Validity", colSplitX + padX, rightY, boxLabelPaint)
+    canvas.drawText(
+      clipToWidth(payment.displayValidity, boxRightValuePaint, rightValMaxW),
+      rightX - padX,
+      rightY,
+      boxRightValuePaint,
+    )
 
     cursorY += boxHeight + 24f
 

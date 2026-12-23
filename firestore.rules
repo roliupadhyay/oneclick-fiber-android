@@ -64,9 +64,9 @@ service cloud.firestore {
       allow create, update, delete: if false;
     }
 
-    // Read-only release config for in-app serial version update checker (zero client writes)
+    // Read-only config for app updates and live payment gateway toggles (zero client writes)
     match /app_config/{configId} {
-      allow get: if configId == 'customer_android_update';
+      allow get: if configId == 'customer_android_update' || configId == 'payment_gateways';
       allow list, create, update, delete: if false;
     }
 

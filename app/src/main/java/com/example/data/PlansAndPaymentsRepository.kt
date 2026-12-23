@@ -159,10 +159,14 @@ class PlansAndPaymentsRepository(private val firestore: FirebaseFirestore?) {
 
   private fun DocumentSnapshot.toPaymentRecordOrNull(): PaymentRecord? {
     val data = data ?: return null
-    val txnId =
-      ((data["txnId"] as? String) ?: (data["txnid"] as? String) ?: (data["mihpayid"] as? String))
-        ?.trim()
-        .orEmpty()
+    fun firstNonBlank(vararg keys: String): String {
+      for (key in keys) {
+        val raw = data[key]?.toString()?.trim().orEmpty()
+        if (raw.isNotBlank()) return raw
+      }
+      return ""
+    }
+    val txnId = firstNonBlank("txnId", "txnid", "mihpayid")
     val receiptNo =
       (
         (data["receiptNo"] as? String)
@@ -268,7 +272,15 @@ class PlansAndPaymentsRepository(private val firestore: FirebaseFirestore?) {
     val invoiceNo = ((data["invoiceNo"] as? String) ?: (data["receiptNo"] as? String))?.trim().orEmpty()
     val planPackage = ((data["planPackage"] as? String) ?: (data["itemDescription"] as? String) ?: (data["planName"] as? String))?.trim().orEmpty()
     val paymentMethod = ((data["paymentMethod"] as? String) ?: (data["paymentMode"] as? String))?.trim().orEmpty()
-    val utr = ((data["utr"] as? String) ?: (data["bankRefNum"] as? String) ?: (data["txnId"] as? String))?.trim().orEmpty()
+    val utr =
+      firstNonBlank(
+        "utr",
+        "bank_ref_num",
+        "bankRefNum",
+        "mihpayid",
+        "txnid",
+        "txnId",
+      )
 
     if (receiptNo.isBlank() && txnId.isBlank() && amount <= 0.0) return null
 

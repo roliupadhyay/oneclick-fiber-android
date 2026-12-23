@@ -94,8 +94,10 @@ import androidx.core.content.ContextCompat
 import com.example.R
 import com.example.data.KalyanEastData
 import com.example.data.KycDocumentTypes
+import com.example.payment.PaymentGateway
 import com.example.ui.booking.BookingUiState
 import com.example.ui.components.LottieVerificationBadge
+import com.example.ui.components.PaymentGatewaySelector
 import com.example.ui.components.VerificationBadgeState
 import com.example.ui.theme.VerificationErrorRed
 import com.example.ui.theme.VerificationSuccessEmerald
@@ -126,6 +128,7 @@ fun BookingScreen(
   onSyncPartialLead: () -> Unit = {},
   onDetectLocation: () -> Unit,
   onGpsPermissionDenied: () -> Unit,
+  onGatewaySelected: (PaymentGateway) -> Unit = {},
   onSubmitBooking: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
@@ -883,9 +886,17 @@ fun BookingScreen(
           }
         }
 
+        PaymentGatewaySelector(
+          enabledGateways = uiState.enabledGateways,
+          selectedGateway = uiState.selectedGateway,
+          onGatewaySelected = onGatewaySelected,
+          title = "Select Payment Gateway",
+        )
+
+        val activeGateway = uiState.selectedGateway
         Button(
           onClick = onSubmitBooking,
-          enabled = !uiState.isSubmitting,
+          enabled = !uiState.isSubmitting && activeGateway != null,
           modifier =
             Modifier.fillMaxWidth().height(56.dp).testTag("submit_booking_pay_button"),
           shape = MaterialTheme.shapes.medium,
@@ -915,20 +926,34 @@ fun BookingScreen(
             )
           } else {
             Text(
-              text = stringResource(id = R.string.booking_proceed_pay_button),
+              text =
+                if (activeGateway != null) {
+                  "Proceed to Pay ₹300.00 (${activeGateway.shortName})"
+                } else {
+                  "Payments Temporarily Paused"
+                },
               style = MaterialTheme.typography.labelLarge,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
             )
-            Spacer(modifier = Modifier.size(8.dp))
-            Icon(
-              imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
-              contentDescription = null,
-              modifier = Modifier.size(18.dp),
-            )
+            if (activeGateway != null) {
+              Spacer(modifier = Modifier.size(8.dp))
+              Icon(
+                imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+              )
+            }
           }
         }
 
         Text(
-          text = stringResource(id = R.string.payu_checkout_note),
+          text =
+            if (activeGateway != null) {
+              "Opens ${activeGateway.displayName} checkout securely for UPI apps (GPay, PhonePe, Paytm) & cards."
+            } else {
+              "Admin has temporarily paused online payment gateways. Please contact WhatsApp Support (+91 7208749934)."
+            },
           style = MaterialTheme.typography.labelSmall,
           color = colorScheme.onSurfaceVariant,
           modifier = Modifier.padding(horizontal = 4.dp),
