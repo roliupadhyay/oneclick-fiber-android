@@ -507,17 +507,77 @@ class MainActivity : ComponentActivity() {
         }
 
         fun openSupport(from: AppScreen) {
+          pendingPostLoginScreenName = null
+          setPreviousScreen(from)
           val session = activeSession
-          if (session == null) {
-            pendingPostLoginScreenName = AppScreen.SUPPORT.name
-            setPreviousScreen(from)
-            loginViewModel.resetAll()
-            setCurrentScreen(AppScreen.LOGIN)
-          } else {
-            pendingPostLoginScreenName = null
-            setPreviousScreen(from)
+          if (session != null) {
             supportViewModel.bindSession(session, dashboardUiState.summary.customerName)
-            setCurrentScreen(AppScreen.SUPPORT)
+          }
+          setCurrentScreen(AppScreen.SUPPORT)
+        }
+
+        fun submitInstantComplaint(category: String, priority: String, description: String) {
+          if (submittingComplaintCategory != null) return
+          submittingComplaintCategory = category
+          val session = activeSession
+          val summary = dashboardUiState.summary
+          customerLogTracker.logAction(
+            intent = "1-Tap Instant Complaint ($category)",
+            screenName = "Complaint",
+            typedText = description,
+          )
+          appScope.launch {
+            supportRepository
+              .createInstantComplaintTicket(
+                session = session,
+                customerName = summary.customerName,
+                userId = summary.userId.ifBlank { session?.customerId.orEmpty() },
+                mobile =
+                  summary.mobile.ifBlank {
+                    if (session != null && session.channel != OtpChannel.EMAIL) {
+                      session.identifier
+                    } else {
+                      ""
+                    }
+                  },
+                email =
+                  summary.email.ifBlank {
+                    if (session?.channel == OtpChannel.EMAIL) session.identifier
+                    else ""
+                  },
+                category = category,
+                description = description,
+                priority = priority,
+              )
+              .onSuccess { created ->
+                submittingComplaintCategory = null
+                instantTicketResult = category to created
+                NotificationHelper.showHighPriorityAlert(
+                  context = appInstance,
+                  title = "Ticket Raised: ${created.trackId}",
+                  body =
+                    "$category • Safe Closure OTP: ${created.completionOtp} • Alert sent to AdminSync.",
+                  notificationKey = "instant_ticket_${created.trackId}",
+                  wakeScreen = false,
+                )
+                android.widget.Toast.makeText(
+                  context,
+                  "Ticket ${created.trackId} raised! Safe OTP: ${created.completionOtp}",
+                  android.widget.Toast.LENGTH_LONG,
+                ).show()
+              }
+              .onFailure { error ->
+                submittingComplaintCategory = null
+                val msg =
+                  error.localizedMessage
+                    ?: "Could not submit complaint ticket right now. Please try again."
+                instantTicketError = msg
+                android.widget.Toast.makeText(
+                  context,
+                  msg,
+                  android.widget.Toast.LENGTH_LONG,
+                ).show()
+              }
           }
         }
 
@@ -539,8 +599,7 @@ class MainActivity : ComponentActivity() {
         val targetKey =
           when {
             currentScreen == AppScreen.VIEW_BILL -> "VIEW_BILL"
-            currentScreen == AppScreen.SUPPORT && activeSession != null -> "SUPPORT"
-            currentScreen == AppScreen.SUPPORT && activeSession == null -> "LOGIN"
+            currentScreen == AppScreen.SUPPORT -> "SUPPORT"
             currentScreen == AppScreen.PROFILE && activeSession != null -> "PROFILE"
             currentScreen == AppScreen.PROFILE && activeSession == null -> "LOGIN"
             currentScreen == AppScreen.TRACKER -> "TRACKER"
@@ -688,7 +747,7 @@ class MainActivity : ComponentActivity() {
                     onBackClick = {
                       setCurrentScreen(
                         if (previousScreen == AppScreen.LOGIN || previousScreen == AppScreen.SUPPORT) {
-                          AppScreen.DASHBOARD
+                          if (activeSession != null) AppScreen.DASHBOARD else AppScreen.HOME
                         } else {
                           previousScreen
                         }
@@ -699,6 +758,8 @@ class MainActivity : ComponentActivity() {
                     onMobileChange = supportViewModel::onMobileChange,
                     onDescriptionChange = supportViewModel::onDescriptionChange,
                     onSubmitClick = supportViewModel::submitTicket,
+                    submittingComplaintCategory = submittingComplaintCategory,
+                    onInstantComplaintClick = ::submitInstantComplaint,
                   )
                 }
 
@@ -1092,60 +1153,7 @@ class MainActivity : ComponentActivity() {
                     submittingComplaintCategory = submittingComplaintCategory,
                     instantTicketResult = instantTicketResult,
                     instantTicketError = instantTicketError,
-                    onInstantComplaintClick = { category, priority, description ->
-                      if (submittingComplaintCategory == null) {
-                        submittingComplaintCategory = category
-                        val session = activeSession
-                        val summary = dashboardUiState.summary
-                        customerLogTracker.logAction(
-                          intent = "1-Tap Instant Complaint ($category)",
-                          screenName = "Complaint",
-                          typedText = description,
-                        )
-                        appScope.launch {
-                          supportRepository
-                            .createInstantComplaintTicket(
-                              session = session,
-                              customerName = summary.customerName,
-                              userId = summary.userId.ifBlank { session?.customerId.orEmpty() },
-                              mobile =
-                                summary.mobile.ifBlank {
-                                  if (session != null && session.channel != OtpChannel.EMAIL) {
-                                    session.identifier
-                                  } else {
-                                    ""
-                                  }
-                                },
-                              email =
-                                summary.email.ifBlank {
-                                  if (session?.channel == OtpChannel.EMAIL) session.identifier
-                                  else ""
-                                },
-                              category = category,
-                              description = description,
-                              priority = priority,
-                            )
-                            .onSuccess { created ->
-                              submittingComplaintCategory = null
-                              instantTicketResult = category to created
-                              NotificationHelper.showHighPriorityAlert(
-                                context = appInstance,
-                                title = "Ticket Raised: ${created.trackId}",
-                                body =
-                                  "$category • Safe Closure OTP: ${created.completionOtp} • Alert sent to AdminSync.",
-                                notificationKey = "instant_ticket_${created.trackId}",
-                                wakeScreen = false,
-                              )
-                            }
-                            .onFailure { error ->
-                              submittingComplaintCategory = null
-                              instantTicketError =
-                                error.localizedMessage
-                                  ?: "Could not submit complaint ticket right now. Please try again."
-                            }
-                        }
-                      }
-                    },
+                    onInstantComplaintClick = ::submitInstantComplaint,
                     onDismissInstantTicketDialog = { instantTicketResult = null },
                     onConsumeInstantTicketError = { instantTicketError = null },
                   )

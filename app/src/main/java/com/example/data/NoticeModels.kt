@@ -131,7 +131,11 @@ object OneClickLinks {
   const val GITHUB_LATEST_RELEASE_API =
     "https://api.github.com/repos/roliupadhyay/oneclick-fiber-android/releases/latest"
   const val SUPPORT_WHATSAPP_NUMBER = "917208749934"
+  const val SUPPORT_PHONE_RAW = "7208749934"
   const val SUPPORT_WHATSAPP_DISPLAY = "+91 7208749934"
+  const val SUPPORT_EMAIL = "support@oneclickinternetbroadbandservices.com"
+  const val SUPPORT_WHATSAPP_PREFILL = "Hello OneClick Internet Broadband, I need support."
+  const val SUPPORT_EMAIL_SUBJECT = "OneClick Fiber Support Request"
   const val FCM_TOPIC_ALL_CUSTOMERS = "all_customers"
   const val GOOGLE_REVIEWS_URL = "https://share.google/aIKSZfDkHM8kPh8c7"
   const val WEBSITE_URL = "https://oneclickinternetbroadbandservices.com"

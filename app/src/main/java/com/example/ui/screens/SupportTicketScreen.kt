@@ -1,8 +1,13 @@
 package com.example.ui.screens
 
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.net.Uri
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,6 +20,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -25,7 +31,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.Chat
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.ConfirmationNumber
+import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material.icons.rounded.ReportProblem
 import androidx.compose.material.icons.rounded.Send
 import androidx.compose.material3.Button
@@ -46,7 +56,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -54,13 +68,18 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.data.OneClickLinks
 import com.example.data.SupportCategories
 import com.example.data.SupportTicket
+import com.example.ui.components.INSTANT_CAT_NO_INTERNET
+import com.example.ui.components.INSTANT_CAT_RED_LOS
 import com.example.ui.components.LottieVerificationBadge
+import com.example.ui.components.RedLosSelfCheckCard
 import com.example.ui.components.SafeCompletionOtpBox
 import com.example.ui.components.TechnicianStepProgressBar
 import com.example.ui.components.VerificationBadgeState
 import com.example.ui.support.SupportUiState
+import com.example.ui.theme.RoyalBluePrimary
 import com.example.ui.theme.VerificationErrorRed
 import com.example.ui.theme.VerificationSuccessEmerald
 import java.text.SimpleDateFormat
@@ -76,10 +95,13 @@ fun SupportTicketScreen(
   onMobileChange: (String) -> Unit,
   onDescriptionChange: (String) -> Unit,
   onSubmitClick: () -> Unit,
+  submittingComplaintCategory: String? = null,
+  onInstantComplaintClick: (category: String, priority: String, description: String) -> Unit = { _, _, _ -> },
   modifier: Modifier = Modifier,
 ) {
   BackHandler { onBackClick() }
 
+  val context = LocalContext.current
   val colorScheme = MaterialTheme.colorScheme
   val dateFormatter = remember { SimpleDateFormat("dd MMM, hh:mm a", Locale.getDefault()) }
   val fieldColors =
@@ -151,6 +173,137 @@ fun SupportTicketScreen(
           contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
           verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
+          // 1. Direct 1-Tap Contact Action Cards (WhatsApp, Call, Email)
+          item {
+            Column(
+              modifier = Modifier.fillMaxWidth(),
+              verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+              Text(
+                text = "Direct 1-Tap Helpdesk",
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                color = colorScheme.onBackground,
+              )
+
+              DirectContactActionCard(
+                title = "💬 WhatsApp Support • ${OneClickLinks.SUPPORT_PHONE_RAW}",
+                subtitle = "Fast chat reply from OneClick Broadband team",
+                icon = Icons.AutoMirrored.Rounded.Chat,
+                containerColor = VerificationSuccessEmerald,
+                contentColor = Color.White,
+                borderColor = VerificationSuccessEmerald,
+                testTag = "support_whatsapp_card",
+                onClick = {
+                  val encoded = Uri.encode(OneClickLinks.SUPPORT_WHATSAPP_PREFILL)
+                  val uri =
+                    Uri.parse("https://wa.me/${OneClickLinks.SUPPORT_WHATSAPP_NUMBER}?text=$encoded")
+                  val intent = Intent(Intent.ACTION_VIEW, uri)
+                  try {
+                    context.startActivity(intent)
+                  } catch (_: ActivityNotFoundException) {
+                    Toast.makeText(
+                      context,
+                      "WhatsApp is not installed. Please call ${OneClickLinks.SUPPORT_PHONE_RAW}.",
+                      Toast.LENGTH_LONG,
+                    ).show()
+                  } catch (_: Exception) {
+                    Toast.makeText(
+                      context,
+                      "Unable to open WhatsApp. Please call ${OneClickLinks.SUPPORT_PHONE_RAW}.",
+                      Toast.LENGTH_LONG,
+                    ).show()
+                  }
+                },
+              )
+
+              DirectContactActionCard(
+                title = "📞 Call Support • ${OneClickLinks.SUPPORT_PHONE_RAW}",
+                subtitle = "Open dialer to speak directly with our team",
+                icon = Icons.Rounded.Call,
+                containerColor = RoyalBluePrimary,
+                contentColor = Color.White,
+                borderColor = RoyalBluePrimary,
+                testTag = "support_call_card",
+                onClick = {
+                  val dialIntent =
+                    Intent(
+                      Intent.ACTION_DIAL,
+                      Uri.parse("tel:+${OneClickLinks.SUPPORT_WHATSAPP_NUMBER}"),
+                    )
+                  try {
+                    context.startActivity(dialIntent)
+                  } catch (_: ActivityNotFoundException) {
+                    Toast.makeText(
+                      context,
+                      "No phone dialer found. Dial ${OneClickLinks.SUPPORT_PHONE_RAW}.",
+                      Toast.LENGTH_LONG,
+                    ).show()
+                  } catch (_: Exception) {
+                    Toast.makeText(
+                      context,
+                      "Unable to open dialer. Call ${OneClickLinks.SUPPORT_PHONE_RAW}.",
+                      Toast.LENGTH_LONG,
+                    ).show()
+                  }
+                },
+              )
+
+              DirectContactActionCard(
+                title = "Email Support: ${OneClickLinks.SUPPORT_EMAIL}",
+                subtitle = "oneclickinternetbroadbandservices.com",
+                icon = Icons.Rounded.Email,
+                containerColor = colorScheme.surface,
+                contentColor = colorScheme.onSurface,
+                borderColor = colorScheme.primary.copy(alpha = 0.45f),
+                iconTint = colorScheme.primary,
+                testTag = "support_email_card",
+                onClick = {
+                  val encodedSubject = Uri.encode(OneClickLinks.SUPPORT_EMAIL_SUBJECT)
+                  val mailUri =
+                    Uri.parse("mailto:${OneClickLinks.SUPPORT_EMAIL}?subject=$encodedSubject")
+                  val mailIntent = Intent(Intent.ACTION_SENDTO, mailUri)
+                  try {
+                    context.startActivity(mailIntent)
+                  } catch (_: ActivityNotFoundException) {
+                    Toast.makeText(
+                      context,
+                      "No email app found. Email ${OneClickLinks.SUPPORT_EMAIL}.",
+                      Toast.LENGTH_LONG,
+                    ).show()
+                  } catch (_: Exception) {
+                    Toast.makeText(
+                      context,
+                      "Unable to open email app. Email ${OneClickLinks.SUPPORT_EMAIL}.",
+                      Toast.LENGTH_LONG,
+                    ).show()
+                  }
+                },
+              )
+            }
+          }
+
+          // 2. Red LOS Light 2-Step Check & 1-Tap Instant Ticket
+          item {
+            RedLosSelfCheckCard(
+              isSubmittingCategory = submittingComplaintCategory,
+              onRedLosClick = {
+                onInstantComplaintClick(
+                  INSTANT_CAT_RED_LOS,
+                  "Urgent",
+                  "Customer completed 2-step router self-check (Power & Fiber Patch Cord). Red LOS light is blinking.",
+                )
+              },
+              onNoInternetClick = {
+                onInstantComplaintClick(
+                  INSTANT_CAT_NO_INTERNET,
+                  "High",
+                  "Customer completed 2-step router self-check (Power & Fiber Patch Cord). Reporting No Internet / Slow Wi-Fi.",
+                )
+              },
+            )
+          }
+
+          // 3. Raise New Complaint Ticket (COMP/XXXXX) Form
           item {
             Surface(
               shape = MaterialTheme.shapes.large,
@@ -357,6 +510,78 @@ fun SupportTicketScreen(
           item { Spacer(modifier = Modifier.height(12.dp)) }
         }
       }
+    }
+  }
+}
+
+@Composable
+private fun DirectContactActionCard(
+  title: String,
+  subtitle: String,
+  icon: ImageVector,
+  containerColor: Color,
+  contentColor: Color,
+  borderColor: Color,
+  onClick: () -> Unit,
+  testTag: String,
+  iconTint: Color = contentColor,
+) {
+  Surface(
+    shape = RoundedCornerShape(16.dp),
+    color = containerColor,
+    border = BorderStroke(1.dp, borderColor),
+    shadowElevation = if (containerColor != MaterialTheme.colorScheme.surface) 3.dp else 1.dp,
+    modifier =
+      Modifier.fillMaxWidth()
+        .heightIn(min = 60.dp)
+        .clip(RoundedCornerShape(16.dp))
+        .clickable(onClick = onClick)
+        .testTag(testTag),
+  ) {
+    Row(
+      modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+      Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = iconTint.copy(alpha = 0.16f),
+        modifier = Modifier.size(42.dp),
+      ) {
+        Box(contentAlignment = Alignment.Center) {
+          Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = iconTint,
+            modifier = Modifier.size(22.dp),
+          )
+        }
+      }
+      Column(
+        modifier = Modifier.weight(1f),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+      ) {
+        Text(
+          text = title,
+          style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+          color = contentColor,
+          maxLines = 2,
+          overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+          text = subtitle,
+          style = MaterialTheme.typography.bodySmall,
+          color = contentColor.copy(alpha = 0.85f),
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+        )
+      }
+      Icon(
+        imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+        contentDescription = null,
+        tint = contentColor.copy(alpha = 0.8f),
+        modifier = Modifier.size(18.dp),
+      )
     }
   }
 }

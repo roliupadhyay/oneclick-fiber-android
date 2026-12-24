@@ -40,7 +40,7 @@ class SupportRepository(
 ) {
 
   suspend fun createSupportTicket(
-    session: VerifiedCustomerSession,
+    session: VerifiedCustomerSession?,
     customerName: String,
     mobile: String,
     category: String,
@@ -50,11 +50,15 @@ class SupportRepository(
       firestore ?: return Result.failure(IllegalStateException("Firestore service is unavailable."))
     val cleanMobile =
       mobile.filter(Char::isDigit).takeLast(10).ifBlank {
-        if (session.channel != OtpChannel.EMAIL) session.identifier.filter(Char::isDigit).takeLast(10)
-        else ""
+        if (session != null && session.channel != OtpChannel.EMAIL) {
+          session.identifier.filter(Char::isDigit).takeLast(10)
+        } else {
+          ""
+        }
       }
-    val cleanEmail = if (session.channel == OtpChannel.EMAIL) session.identifier.trim() else ""
-    val cleanUserId = session.customerId?.trim().orEmpty()
+    val cleanEmail =
+      if (session?.channel == OtpChannel.EMAIL) session.identifier.trim() else ""
+    val cleanUserId = session?.customerId?.trim().orEmpty()
     val ticketNo = "TKT-${System.currentTimeMillis().toString().takeLast(6)}-${Random.nextInt(100, 999)}"
     val trackId = TrackingAndInvoiceHelper.generateTrackId(TrackingAndInvoiceHelper.PREFIX_COMP)
     val invoiceNo = TrackingAndInvoiceHelper.generateInvoiceNo()

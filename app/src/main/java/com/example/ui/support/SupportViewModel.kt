@@ -159,9 +159,19 @@ class SupportViewModel(
   }
 
   fun submitTicket() {
-    val session = activeSession ?: return
+    val session = activeSession
     val state = _uiState.value
     if (state.isSubmitting) return
+
+    if (session == null && !BookingRepository.INDIAN_MOBILE_REGEX.matches(state.contactMobile)) {
+      _uiState.update {
+        it.copy(
+          ticketBadge = VerificationBadgeState.ERROR,
+          submitError = "Enter a valid 10-digit callback mobile number so our engineer can reach you.",
+        )
+      }
+      return
+    }
 
     if (state.contactMobile.isNotBlank() && !BookingRepository.INDIAN_MOBILE_REGEX.matches(state.contactMobile)) {
       _uiState.update {
@@ -196,14 +206,17 @@ class SupportViewModel(
       repository
         .createSupportTicket(
           session = session,
-          customerName = state.customerName,
+          customerName = state.customerName.ifBlank {
+            state.contactMobile.takeIf { it.isNotBlank() }?.let { "Subscriber $it" } ?: "OneClick Subscriber"
+          },
           mobile = state.contactMobile,
           category = state.selectedCategory,
           description = state.description,
         )
         .onSuccess { created ->
+          val displayId = created.trackId.ifBlank { created.ticketNo }
           logTracker?.logAction(
-            intent = "Submitted Complaint Ticket (${created.ticketNo})",
+            intent = "Submitted Complaint Ticket ($displayId)",
             screenName = "Complaint",
             typedText = "${state.selectedCategory}: ${state.description.trim()}",
           )
@@ -213,7 +226,7 @@ class SupportViewModel(
               ticketBadge = VerificationBadgeState.SUCCESS,
               description = "",
               submitFeedback =
-                "Ticket ${created.ticketNo} raised! Safe Completion OTP: ${created.completionOtp}",
+                "Ticket $displayId raised! Safe Completion OTP: ${created.completionOtp}",
             )
           }
         }

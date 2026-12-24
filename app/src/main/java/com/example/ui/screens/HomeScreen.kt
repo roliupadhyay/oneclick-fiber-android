@@ -296,11 +296,17 @@ fun OneClickHomeScreen(
                 }
               },
               onWhatsAppClick = {
-                val encodedText = Uri.encode(whatsappGreeting)
+                val encodedText = Uri.encode(OneClickLinks.SUPPORT_WHATSAPP_PREFILL)
                 val uri = Uri.parse("https://wa.me/${OneClickLinks.SUPPORT_WHATSAPP_NUMBER}?text=$encodedText")
                 try {
                   context.startActivity(Intent(Intent.ACTION_VIEW, uri))
                 } catch (_: ActivityNotFoundException) {
+                  android.widget.Toast.makeText(
+                    context,
+                    "WhatsApp is not installed. Please call ${OneClickLinks.SUPPORT_PHONE_RAW}.",
+                    android.widget.Toast.LENGTH_LONG,
+                  ).show()
+                } catch (_: Exception) {
                   scope.launch {
                     snackbarHostState.currentSnackbarData?.dismiss()
                     snackbarHostState.showSnackbar(message = whatsappError, duration = SnackbarDuration.Short)
