@@ -84,6 +84,7 @@ import com.example.ui.screens.CustomerProfileScreen
 import com.example.ui.screens.FiberPlansScreen
 import com.example.ui.screens.InstallationTrackerScreen
 import com.example.ui.screens.OneClickHomeScreen
+import com.example.ui.screens.PayUCheckoutScreen
 import com.example.ui.screens.ReceiptScreen
 import com.example.ui.screens.RouterHelpAndReferralScreen
 import com.example.ui.screens.SupportTicketScreen
@@ -612,11 +613,28 @@ class MainActivity : ComponentActivity() {
           }
         ) { innerPadding ->
           Box(modifier = Modifier.padding(innerPadding).fillMaxSize()) {
-            AnimatedContent(
-              targetState = targetKey,
-              transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(180)) },
-              label = "app_screen_transition",
-            ) { target ->
+            val payUHtml = plansUiState.payUCheckoutHtml
+            if (payUHtml != null) {
+              PayUCheckoutScreen(
+                amount = plansUiState.lockedPlan?.amountInr?.toDouble() ?: 0.0,
+                htmlFormContent = payUHtml,
+                onSuccess = { _ ->
+                  plansViewModel.clearPayUCheckoutHtml()
+                  openViewBill(AppScreen.RENEW)
+                },
+                onFailure = { _ ->
+                  plansViewModel.clearPayUCheckoutHtml()
+                },
+                onCancel = {
+                  plansViewModel.clearPayUCheckoutHtml()
+                },
+              )
+            } else {
+              AnimatedContent(
+                targetState = targetKey,
+                transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(180)) },
+                label = "app_screen_transition",
+              ) { target ->
               when (target) {
                 "SUPPORT" -> {
                   SupportTicketScreen(
@@ -1034,8 +1052,9 @@ class MainActivity : ComponentActivity() {
             }
           }
         }
+      }
 
-        if (homeHubState.isNoticeSheetOpen) {
+      if (homeHubState.isNoticeSheetOpen) {
           NoticeCenterSheet(
             notices = homeHubState.notices,
             onDismiss = homeHubViewModel::closeNoticeSheet,

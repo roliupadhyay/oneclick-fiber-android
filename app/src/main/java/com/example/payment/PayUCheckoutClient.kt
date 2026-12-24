@@ -81,6 +81,62 @@ object PayUCheckoutClient {
     )
   }
 
+  suspend fun createPlanAutoSubmitHtml(
+    txnId: String,
+    amount: Int,
+    productInfo: String,
+    customerIdentifier: String,
+    mobile: String?,
+    email: String?,
+    planId: String,
+    speedMbps: Int,
+    validityDays: Int,
+    isRenewal: Boolean,
+    modeConfig: GatewayModeConfig = GatewayModeConfig(enabled = true),
+  ): Result<String> {
+    val safeMobile = mobile?.filter(Char::isDigit)?.takeLast(10).orEmpty()
+    val safeName = customerIdentifier.trim().ifBlank { "OneClick Customer" }
+    val resolvedEmail = email?.trim()?.takeIf { it.isNotBlank() } ?: "$safeMobile@oneclickinternetbroadbandservices.com"
+    val udf1 = if (isRenewal) "RENEWAL" else "NEW_PLAN"
+    val udf2 = customerIdentifier.trim()
+    val udf3 = planId
+    val udf4 = "$speedMbps"
+    val udf5 = "android_app"
+
+    return createGenericCheckoutSession(
+      txnId = txnId,
+      amount = amount,
+      productInfo = productInfo,
+      fullName = safeName,
+      mobile = safeMobile.ifBlank { "9999999999" },
+      email = resolvedEmail,
+      udf1 = udf1,
+      udf2 = udf2,
+      udf3 = udf3,
+      udf4 = udf4,
+      udf5 = udf5,
+      modeConfig = modeConfig,
+    ).map { session ->
+      buildAutoSubmitHtml(
+        actionUrl = PAYU_PAYMENT_URL,
+        txnId = txnId,
+        amount = amount,
+        productInfo = productInfo,
+        fullName = safeName,
+        mobile = safeMobile.ifBlank { "9999999999" },
+        email = resolvedEmail,
+        udf1 = udf1,
+        udf2 = udf2,
+        udf3 = udf3,
+        udf4 = udf4,
+        udf5 = udf5,
+        key = session.merchantKey,
+        hash = session.hash,
+        enforcePayMethod = modeConfig.payUEnforcePayMethod(),
+      )
+    }
+  }
+
   private suspend fun createGenericCheckoutSession(
     txnId: String,
     amount: Int,
@@ -267,6 +323,69 @@ object PayUCheckoutClient {
   }
 
   private fun encode(value: String): String = URLEncoder.encode(value, Charsets.UTF_8.name())
+
+  fun buildAutoSubmitHtml(
+    actionUrl: String,
+    txnId: String,
+    amount: Int,
+    productInfo: String,
+    fullName: String,
+    mobile: String,
+    email: String?,
+    udf1: String,
+    udf2: String,
+    udf3: String,
+    udf4: String,
+    udf5: String,
+    key: String?,
+    hash: String?,
+    enforcePayMethod: String?,
+  ): String {
+    val resolvedEmail = email?.trim()?.takeIf { it.isNotBlank() } ?: "$mobile@oneclickinternetbroadbandservices.com"
+    val params = linkedMapOf(
+      "key" to key,
+      "txnid" to txnId,
+      "amount" to "$amount.00",
+      "productinfo" to productInfo,
+      "firstname" to fullName,
+      "email" to resolvedEmail,
+      "phone" to mobile,
+      "surl" to SUCCESS_URL,
+      "furl" to FAILURE_URL,
+      "udf1" to udf1,
+      "udf2" to udf2,
+      "udf3" to udf3,
+      "udf4" to udf4,
+      "udf5" to udf5,
+      "hash" to hash,
+      "enforce_paymethod" to enforcePayMethod,
+    )
+    val formInputs = StringBuilder()
+    for ((k, v) in params) {
+      if (!v.isNullOrBlank()) {
+        val escaped = v.replace("\"", "&quot;")
+        formInputs.append("<input type=\"hidden\" name=\"$k\" value=\"$escaped\" />\n")
+      }
+    }
+    return """
+      <html>
+      <body onload="document.forms['payuForm'].submit();">
+        <div style="display:flex;flex-direction:column;justify-content:center;align-items:center;height:100vh;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;background:#F8FAFC;color:#0F172A;">
+          <div style="text-align:center;padding:24px;background:#FFFFFF;border-radius:16px;box-shadow:0 4px 12px rgba(0,0,0,0.08);max-width:320px;width:100%;">
+            <div style="font-size:36px;margin-bottom:12px;">🔒</div>
+            <h3 style="margin:0 0 8px 0;font-size:18px;color:#0F172A;">Secure PayU Checkout</h3>
+            <p style="margin:0 0 16px 0;color:#475569;font-size:13px;">Preparing encrypted payment session for ₹$amount.00…</p>
+            <div style="width:32px;height:32px;border:3px solid #E2E8F0;border-top:3px solid #0284C7;border-radius:50%;animation:spin 1s linear infinite;margin:0 auto;"></div>
+          </div>
+        </div>
+        <style>@keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }</style>
+        <form id="payuForm" action="$actionUrl" method="POST">
+          $formInputs
+        </form>
+      </body>
+      </html>
+    """.trimIndent()
+  }
 
   fun launchInCustomTab(context: Context, checkoutUrl: String): Boolean {
     return try {

@@ -16,6 +16,7 @@ import com.example.data.PlansAndPaymentsRepository
 import com.example.data.TrackingAndInvoiceHelper
 import com.example.data.VerifiedCustomerDetails
 import com.example.payment.MultiGatewayCheckoutClient
+import com.example.payment.PayUCheckoutClient
 import com.example.payment.PaymentGateway
 import com.example.payment.PaymentGatewaysConfig
 import com.example.receipt.PdfReceiptGenerator
@@ -65,6 +66,7 @@ data class FiberPlansUiState(
   val gatewayConfig: PaymentGatewaysConfig = PaymentGatewaysConfig(),
   val enabledGateways: List<PaymentGateway> = PaymentGatewaysConfig().enabledGateways(),
   val selectedGateway: PaymentGateway? = PaymentGateway.PAYU,
+  val payUCheckoutHtml: String? = null,
 )
 
 class FiberPlansViewModel(
@@ -439,6 +441,24 @@ class FiberPlansViewModel(
       mobileOverride = customer.mobile,
     )
 
+    val localRecord = PaymentRecord(
+      id = txnId,
+      txnId = txnId,
+      trackId = trackId,
+      invoiceNo = invoiceNo,
+      customerName = customer.customerName,
+      userId = customer.userId,
+      mobile = customer.mobile,
+      email = customer.email,
+      planName = locked.planName,
+      planPackage = planPackage,
+      speedMbps = locked.speedMbps,
+      validityDays = locked.validityDays,
+      amount = locked.amountInr.toDouble(),
+      paymentMethod = activeGateway.displayName,
+      status = "SUCCESS",
+    )
+
     viewModelScope.launch(safeHandler) {
       runCatching {
         repository.recordRenewalPayment(
@@ -458,10 +478,8 @@ class FiberPlansViewModel(
         )
       }
 
-      val result =
-        MultiGatewayCheckoutClient.createPlanCheckoutSession(
-          gateway = activeGateway,
-          config = current.gatewayConfig,
+      if (activeGateway == PaymentGateway.PAYU) {
+        PayUCheckoutClient.createPlanAutoSubmitHtml(
           txnId = txnId,
           amount = locked.amountInr,
           productInfo = productInfo,
@@ -472,77 +490,77 @@ class FiberPlansViewModel(
           speedMbps = locked.speedMbps,
           validityDays = locked.validityDays,
           isRenewal = true,
+          modeConfig = current.gatewayConfig.configFor(activeGateway),
         )
-
-      result
-        .onSuccess { session ->
-          activityRepository?.let { activityRepo ->
-            launch {
-              activityRepo.logActivity(
-                type = ActivityAndServiceRepository.TYPE_PLAN_RENEWAL,
-                customerName = customer.customerName,
-                userId = customer.userId,
-                mobile = customer.mobile,
-                email = customer.email,
-                details = "[ADMINSYNC ALERT] $trackId • $planPackage • ₹${locked.amountInr} via ${activeGateway.displayName} • Invoice: $invoiceNo • Txn: $txnId",
-                status = "Initiated",
+          .onSuccess { html ->
+            _uiState.update {
+              it.copy(
+                payingPlanId = null,
+                lastPaymentRecord = localRecord,
+                payUCheckoutHtml = html,
               )
             }
           }
-          val localRecord =
-            PaymentRecord(
-              id = txnId,
-              receiptNo = invoiceNo,
-              txnId = txnId,
-              trackId = trackId,
-              invoiceNo = invoiceNo,
-              planPackage = planPackage,
-              customerName = customer.customerName,
-              userId = customer.userId,
-              mobile = customer.mobile,
-              email = customer.email,
-              address = customer.address,
-              planName = locked.planName,
-              itemDescription = planPackage,
-              speedMbps = locked.speedMbps,
-              validityDays = locked.validityDays,
-              validityLabel = "${locked.validityDays} Days",
-              amount = locked.amountInr.toDouble(),
-              paymentMode = activeGateway.displayName,
-              paymentMethod = activeGateway.displayName,
-              utr = txnId,
-              status = "INITIATED",
-              billType = "Plan Renewal",
-              paidAt = Timestamp.now(),
-            )
-          val launched = MultiGatewayCheckoutClient.launchCheckoutUrl(context, session.checkoutUrl)
-          _uiState.update {
-            it.copy(
-              payingPlanId = null,
-              lastPaymentRecord = localRecord,
-              checkoutMessage =
-                if (launched) {
-                  "${activeGateway.displayName} checkout opened for $planPackage (₹${locked.amountInr}). Track ID: $trackId | Invoice: $invoiceNo • Alert sent to AdminSync."
-                } else {
-                  null
-                },
-              checkoutError =
-                if (launched) null
-                else "Could not open ${activeGateway.displayName} checkout. Please try again.",
-            )
+          .onFailure { error ->
+            _uiState.update {
+              it.copy(
+                payingPlanId = null,
+                checkoutError = error.message ?: "Unable to initialize PayU in-app checkout.",
+              )
+            }
           }
-        }
-        .onFailure { error ->
-          _uiState.update {
-            it.copy(
-              payingPlanId = null,
-              checkoutError =
-                error.message?.takeIf(String::isNotBlank)
-                  ?: "Unable to connect to ${activeGateway.displayName} checkout service.",
-            )
+      } else {
+        val result =
+          MultiGatewayCheckoutClient.createPlanCheckoutSession(
+            gateway = activeGateway,
+            config = current.gatewayConfig,
+            txnId = txnId,
+            amount = locked.amountInr,
+            productInfo = productInfo,
+            customerIdentifier = customer.customerName.ifBlank { customer.userId },
+            mobile = customer.mobile,
+            email = customer.email.ifBlank { null },
+            planId = locked.planId,
+            speedMbps = locked.speedMbps,
+            validityDays = locked.validityDays,
+            isRenewal = true,
+          )
+
+        result
+          .onSuccess { session ->
+            val launched = MultiGatewayCheckoutClient.launchCheckoutUrl(context, session.checkoutUrl)
+            _uiState.update {
+              it.copy(
+                payingPlanId = null,
+                lastPaymentRecord = localRecord,
+                checkoutMessage =
+                  if (launched) {
+                    "${activeGateway.displayName} checkout opened for $planPackage (₹${locked.amountInr}). Track ID: $trackId | Invoice: $invoiceNo • Alert sent to AdminSync."
+                  } else {
+                    null
+                  },
+                checkoutError =
+                  if (launched) null
+                  else "Could not open ${activeGateway.displayName} checkout. Please try again.",
+              )
+            }
           }
-        }
+          .onFailure { error ->
+            _uiState.update {
+              it.copy(
+                payingPlanId = null,
+                checkoutError =
+                  error.message?.takeIf(String::isNotBlank)
+                    ?: "Unable to connect to ${activeGateway.displayName} checkout service.",
+              )
+            }
+          }
+      }
     }
+  }
+
+  fun clearPayUCheckoutHtml() {
+    _uiState.update { it.copy(payUCheckoutHtml = null) }
   }
 
   fun openLastInvoicePdf(context: Context) {
