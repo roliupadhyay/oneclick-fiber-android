@@ -15,7 +15,10 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -102,11 +105,23 @@ fun BilingualNoticeDialog(
     }
 
   val categoryLabel =
-    rawCategory
-      .ifBlank {
-        if (isUrgentAlert) "SERVICE ALERT" else if (isOffer) "SPECIAL OFFER" else "NOTICE"
+    when {
+      isUrgentAlert -> {
+        val normalized = rawCategory.uppercase(Locale.ROOT)
+        if (normalized.isBlank() || normalized == "ALERT") "⚠️ SERVICE ALERT"
+        else "⚠️ $normalized"
       }
-      .uppercase(Locale.ROOT)
+      isOffer -> {
+        val normalized = rawCategory.uppercase(Locale.ROOT)
+        if (normalized.isBlank() || normalized == "OFFER" || normalized == "PROMO") "🎉 OFFER"
+        else "🎉 $normalized"
+      }
+      else -> {
+        val normalized = rawCategory.uppercase(Locale.ROOT)
+        if (normalized.isBlank() || normalized == "NOTICE") "🔔 NOTICE"
+        else "🔔 $normalized"
+      }
+    }
 
   val cleanArea = notice.area.trim().ifBlank { "Kalyan East" }
   val areaPillText =
@@ -117,13 +132,15 @@ fun BilingualNoticeDialog(
     properties = DialogProperties(usePlatformDefaultWidth = false),
   ) {
     Surface(
-      shape = RoundedCornerShape(24.dp),
+      shape = RoundedCornerShape(20.dp),
       color = colorScheme.surface,
       border = BorderStroke(1.25.dp, accentColor.copy(alpha = 0.35f)),
       shadowElevation = 12.dp,
       modifier =
         Modifier.fillMaxWidth()
           .padding(horizontal = 20.dp)
+          .widthIn(max = 360.dp)
+          .wrapContentHeight()
           .testTag("bilingual_notice_popup_dialog"),
     ) {
       Column(modifier = Modifier.fillMaxWidth()) {
@@ -187,12 +204,21 @@ fun BilingualNoticeDialog(
               onClick = onGotItClick,
               modifier = Modifier.testTag("bilingual_popup_close_button"),
             ) {
-              Icon(
-                imageVector = Icons.Rounded.Close,
-                contentDescription = "Close announcement",
-                tint = Color.White,
-                modifier = Modifier.size(20.dp),
-              )
+              Surface(
+                shape = CircleShape,
+                color = Color.White.copy(alpha = 0.24f),
+                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.55f)),
+                modifier = Modifier.size(34.dp),
+              ) {
+                Box(contentAlignment = Alignment.Center) {
+                  Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = "Cut / Close notice",
+                    tint = Color.White,
+                    modifier = Modifier.size(18.dp),
+                  )
+                }
+              }
             }
           }
         }
@@ -201,7 +227,7 @@ fun BilingualNoticeDialog(
         Column(
           modifier =
             Modifier.fillMaxWidth()
-              .heightIn(max = 420.dp)
+              .heightIn(max = 330.dp)
               .verticalScroll(rememberScrollState())
               .padding(horizontal = 18.dp, vertical = 16.dp),
           verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -366,47 +392,55 @@ fun BilingualNoticeDialog(
           modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 14.dp),
           verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-          Button(
-            onClick = onRenewOrViewOfferClick,
-            shape = RoundedCornerShape(14.dp),
-            colors =
-              ButtonDefaults.buttonColors(
-                containerColor = accentColor,
-                contentColor = Color.White,
-              ),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-            modifier =
-              Modifier.fillMaxWidth()
-                .heightIn(min = 48.dp)
-                .testTag("bilingual_popup_renew_offer_button"),
-          ) {
-            Text(
-              text = "Renew / View Offer",
-              style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
-              maxLines = 1,
-              overflow = TextOverflow.Ellipsis,
-            )
-            Spacer(modifier = Modifier.width(6.dp))
-            Icon(
-              imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
-              contentDescription = null,
-              modifier = Modifier.size(18.dp),
-            )
+          if (isOffer) {
+            Button(
+              onClick = onRenewOrViewOfferClick,
+              shape = RoundedCornerShape(14.dp),
+              colors =
+                ButtonDefaults.buttonColors(
+                  containerColor = accentColor,
+                  contentColor = Color.White,
+                ),
+              contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+              modifier =
+                Modifier.fillMaxWidth()
+                  .heightIn(min = 48.dp)
+                  .testTag("bilingual_popup_renew_offer_button"),
+            ) {
+              Text(
+                text = "Renew / View Offer",
+                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
+              Spacer(modifier = Modifier.width(6.dp))
+              Icon(
+                imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+              )
+            }
           }
 
           OutlinedButton(
             onClick = onGotItClick,
             shape = RoundedCornerShape(14.dp),
-            border = BorderStroke(1.25.dp, colorScheme.outline),
-            colors = ButtonDefaults.outlinedButtonColors(contentColor = colorScheme.onSurface),
+            border = BorderStroke(1.25.dp, accentColor.copy(alpha = 0.65f)),
+            colors = ButtonDefaults.outlinedButtonColors(contentColor = accentColor),
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
             modifier =
               Modifier.fillMaxWidth()
                 .heightIn(min = 48.dp)
                 .testTag("bilingual_popup_got_it_button"),
           ) {
+            Icon(
+              imageVector = Icons.Rounded.Close,
+              contentDescription = null,
+              modifier = Modifier.size(16.dp),
+            )
+            Spacer(modifier = Modifier.width(6.dp))
             Text(
-              text = "Got It / ठीक आहे",
+              text = "Cut / Close",
               style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
               maxLines = 1,
               overflow = TextOverflow.Ellipsis,

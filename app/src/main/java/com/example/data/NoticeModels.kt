@@ -55,6 +55,27 @@ data class AppNotice(
         else -> body
       }
 
+  /** Single-line ticker text formatted as "📢 {Area}: {Title} — {Message}" for the Home marquee strip. */
+  val marqueeSegmentText: String
+    get() {
+      val cleanArea = area.trim().ifBlank { "Kalyan East" }
+      val cleanTitle = displayTitleEn.replace('\n', ' ').replace(Regex("\\s+"), " ").trim()
+      val enBody = displayMessageEn.replace('\n', ' ').replace(Regex("\\s+"), " ").trim()
+      val mrBody = messageMr.replace('\n', ' ').replace(Regex("\\s+"), " ").trim()
+      val cleanMessage =
+        when {
+          enBody.isNotBlank() && mrBody.isNotBlank() && !enBody.equals(mrBody, ignoreCase = true) ->
+            "$enBody / $mrBody"
+          enBody.isNotBlank() -> enBody
+          else -> mrBody
+        }
+      return if (cleanMessage.isNotBlank()) {
+        "📢 $cleanArea: $cleanTitle — $cleanMessage"
+      } else {
+        "📢 $cleanArea: $cleanTitle"
+      }
+    }
+
   /** Returns true when this notice is targeted at a single customer User ID. */
   val isTargeted: Boolean
     get() = normalizedTargetUserId.isNotEmpty()

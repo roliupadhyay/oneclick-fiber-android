@@ -47,6 +47,79 @@ data class LockedPlanSelection(
     get() = "$planName ($validityDays Days) — ₹$amountInr"
 }
 
+data class RenewalPlanOption(
+  val key: String,
+  val planId: String,
+  val title: String,
+  val durationLabel: String,
+  val detailSubtitle: String,
+  val speedMbps: Int,
+  val validityDays: Int,
+  val amountInr: Int,
+  val isIptv: Boolean,
+  val badge: String? = null,
+) {
+  val anchorText: String
+    get() =
+      if (isIptv) "$title • $durationLabel — ₹$amountInr"
+      else "$title • $validityDays Days — ₹$amountInr"
+
+  fun toLockedPlanSelection(): LockedPlanSelection =
+    LockedPlanSelection(
+      planId = planId,
+      planName = title,
+      speedMbps = speedMbps,
+      validityDays = validityDays,
+      amountInr = amountInr,
+      isIptv = isIptv,
+      subtitle = detailSubtitle,
+    )
+
+  companion object {
+    fun buildAll(
+      fiberPlans: List<FiberPlan>,
+      iptvPlans: List<IptvPlan>,
+    ): List<RenewalPlanOption> {
+      val resolvedFiber = fiberPlans.ifEmpty { FiberPlanCatalog.getCompletePlans() }
+      val resolvedIptv = iptvPlans.ifEmpty { IptvPlanCatalog.plans }
+      val fiberOptions =
+        resolvedFiber.flatMap { plan ->
+          plan.rates.map { rate ->
+            RenewalPlanOption(
+              key = "fiber_${plan.speedMbps}_${rate.duration.days}",
+              planId = plan.id,
+              title = plan.title,
+              durationLabel = rate.duration.label,
+              detailSubtitle = "${rate.duration.label} • ${rate.monthlyRateText} • ${rate.savingsBadge}",
+              speedMbps = plan.speedMbps,
+              validityDays = rate.duration.days,
+              amountInr = rate.priceInr,
+              isIptv = false,
+              badge = if (plan.isPopular) "POPULAR" else null,
+            )
+          }
+        }
+      val iptvOptions =
+        resolvedIptv.map { pack ->
+          val days = if (pack.validityLabel.contains("3")) 90 else 30
+          RenewalPlanOption(
+            key = "iptv_${pack.id}",
+            planId = pack.id,
+            title = pack.title,
+            durationLabel = pack.validityLabel,
+            detailSubtitle = "${pack.validityLabel} • ${pack.subtitle}",
+            speedMbps = 0,
+            validityDays = days,
+            amountInr = pack.priceInr,
+            isIptv = true,
+            badge = if (pack.isBestValue) "BEST VALUE" else "IPTV",
+          )
+        }
+      return fiberOptions + iptvOptions
+    }
+  }
+}
+
 data class FiberPlansUiState(
   val selectedTab: Int = 0, // 0: Only Internet Plans, 1: One IPTV & OTT
   val selectedDuration: PlanDuration = PlanDuration.DAYS_30,
@@ -56,6 +129,7 @@ data class FiberPlansUiState(
   val selectedIptvCategory: String = "Live TV HD Channels",
   val isRenewalMode: Boolean = false,
   val lockedPlan: LockedPlanSelection? = null,
+  val planSelectionError: String? = null,
   val identifierInput: String = "",
   val identifierError: String? = null,
   val isVerifyingDetails: Boolean = false,
@@ -75,7 +149,10 @@ data class FiberPlansUiState(
   val enabledGateways: List<PaymentGateway> = PaymentGatewaysConfig().enabledGateways(),
   val selectedGateway: PaymentGateway? = PaymentGateway.PAYU,
   val inAppCheckoutSession: InAppCheckoutSession? = null,
-)
+) {
+  val renewalDropdownOptions: List<RenewalPlanOption>
+    get() = RenewalPlanOption.buildAll(plans, iptvPlans)
+}
 
 class FiberPlansViewModel(
   private val repository: PlansAndPaymentsRepository,
@@ -123,6 +200,7 @@ class FiberPlansViewModel(
     prefillIdentifier: String = "",
     preselectDays: Int? = null,
     preselectSpeedMbps: Int? = null,
+    preselectPlanId: String? = null,
     initialTab: Int = 0,
   ) {
     _uiState.update { state ->
@@ -136,22 +214,43 @@ class FiberPlansViewModel(
           ?: state.selectedDuration
 
       val autoLockedPlan =
-        if (isRenewal && preselectSpeedMbps != null && preselectDays != null) {
-          val catalogPlans = state.plans.ifEmpty { FiberPlanCatalog.getCompletePlans() }
-          val matchedPlan = catalogPlans.firstOrNull { it.speedMbps == preselectSpeedMbps }
-          val matchedRate =
-            matchedPlan?.rates?.firstOrNull { it.duration.days == preselectDays }
-              ?: matchedPlan?.rates?.firstOrNull()
-          if (matchedPlan != null && matchedRate != null) {
+        if (isRenewal) {
+          val iptvCatalog = state.iptvPlans.ifEmpty { IptvPlanCatalog.plans }
+          val matchedIptv =
+            preselectPlanId?.let { targetId ->
+              iptvCatalog.firstOrNull { it.id.equals(targetId, ignoreCase = true) }
+            }
+          if (matchedIptv != null) {
+            val validityDays = if (matchedIptv.validityLabel.contains("3")) 90 else 30
             LockedPlanSelection(
-              planId = matchedPlan.id,
-              planName = matchedPlan.title,
-              speedMbps = matchedPlan.speedMbps,
-              validityDays = matchedRate.duration.days,
-              amountInr = matchedRate.priceInr,
-              isIptv = false,
-              subtitle = "${matchedRate.duration.label} • No Extra GST",
+              planId = matchedIptv.id,
+              planName = matchedIptv.title,
+              speedMbps = 0,
+              validityDays = validityDays,
+              amountInr = matchedIptv.priceInr,
+              isIptv = true,
+              subtitle = "${matchedIptv.validityLabel} • ${matchedIptv.subtitle}",
             )
+          } else if (preselectSpeedMbps != null && preselectSpeedMbps > 0) {
+            val catalogPlans = state.plans.ifEmpty { FiberPlanCatalog.getCompletePlans() }
+            val matchedPlan = catalogPlans.firstOrNull { it.speedMbps == preselectSpeedMbps }
+            val targetDays = preselectDays ?: PlanDuration.DAYS_30.days
+            val matchedRate =
+              matchedPlan?.rates?.firstOrNull { it.duration.days == targetDays }
+                ?: matchedPlan?.rates?.firstOrNull()
+            if (matchedPlan != null && matchedRate != null) {
+              LockedPlanSelection(
+                planId = matchedPlan.id,
+                planName = matchedPlan.title,
+                speedMbps = matchedPlan.speedMbps,
+                validityDays = matchedRate.duration.days,
+                amountInr = matchedRate.priceInr,
+                isIptv = false,
+                subtitle = "${matchedRate.duration.label} • ${matchedRate.monthlyRateText} • ${matchedRate.savingsBadge}",
+              )
+            } else {
+              null
+            }
           } else {
             null
           }
@@ -160,10 +259,12 @@ class FiberPlansViewModel(
         }
 
       state.copy(
-        selectedTab = initialTab.coerceIn(0, 1),
+        selectedTab =
+          if (autoLockedPlan?.isIptv == true) 1 else initialTab.coerceIn(0, 1),
         isRenewalMode = isRenewal,
         selectedDuration = nextDuration,
         lockedPlan = autoLockedPlan,
+        planSelectionError = null,
         identifierInput = nextIdentifier,
         identifierError = null,
         isVerifyingDetails = false,
@@ -246,6 +347,7 @@ class FiberPlansViewModel(
         isRenewalMode = true,
         selectedTab = tabIndex,
         lockedPlan = locked,
+        planSelectionError = null,
         identifierInput = nextIdentifier,
         identifierError = null,
         isVerifyingDetails = false,
@@ -261,11 +363,54 @@ class FiberPlansViewModel(
     }
   }
 
+  fun selectRenewalPlanFromDropdown(option: RenewalPlanOption) {
+    val locked = option.toLockedPlanSelection()
+    _uiState.update { state ->
+      state.copy(
+        isRenewalMode = true,
+        selectedTab = if (option.isIptv) 1 else 0,
+        selectedDuration =
+          if (!option.isIptv) {
+            PlanDuration.entries.firstOrNull { it.days == option.validityDays }
+              ?: state.selectedDuration
+          } else {
+            state.selectedDuration
+          },
+        lockedPlan = locked,
+        planSelectionError = null,
+        checkoutError = null,
+        checkoutMessage = null,
+      )
+    }
+    logTracker?.updateSelectedPlan(locked.summaryLabel)
+    logTracker?.logAction(
+      intent = "Selected Plan in Renew Dropdown",
+      screenName = "Renew Plan",
+      selectedPlan = locked.summaryLabel,
+    )
+  }
+
+  fun switchToBrowsePlans() {
+    verifyCountdownJob?.cancel()
+    _uiState.update {
+      it.copy(
+        isRenewalMode = false,
+        lockedPlan = null,
+        planSelectionError = null,
+        isVerifyingDetails = false,
+        verifyingSecondsLeft = 0,
+        checkoutError = null,
+        checkoutMessage = null,
+      )
+    }
+  }
+
   fun unlockPlanSelection() {
     verifyCountdownJob?.cancel()
     _uiState.update {
       it.copy(
         lockedPlan = null,
+        planSelectionError = null,
         isVerifyingDetails = false,
         verifyingSecondsLeft = 0,
         checkoutError = null,
@@ -356,6 +501,7 @@ class FiberPlansViewModel(
 
         result
           .onSuccess { customer ->
+            val latestPlan = _uiState.value.lockedPlan
             logTracker?.updateIdentity(
               userId = customer.userId,
               customerName = customer.customerName,
@@ -363,9 +509,9 @@ class FiberPlansViewModel(
             )
             logTracker?.logAction(
               intent = "Verified Customer Details for Renewal",
-              screenName = if (state.lockedPlan?.isIptv == true) "IPTV & OTT" else "Renew Plan",
+              screenName = if (latestPlan?.isIptv == true) "IPTV & OTT" else "Renew Plan",
               typedText = "${customer.customerName} (${customer.userId})",
-              selectedPlan = state.lockedPlan?.summaryLabel,
+              selectedPlan = latestPlan?.summaryLabel,
               userIdOverride = customer.userId,
               customerNameOverride = customer.customerName,
               mobileOverride = customer.mobile,
@@ -382,11 +528,12 @@ class FiberPlansViewModel(
             }
           }
           .onFailure { error ->
+            val latestPlan = _uiState.value.lockedPlan
             logTracker?.logAction(
               intent = "Customer Verification Failed in Renew",
-              screenName = if (state.lockedPlan?.isIptv == true) "IPTV & OTT" else "Renew Plan",
+              screenName = if (latestPlan?.isIptv == true) "IPTV & OTT" else "Renew Plan",
               typedText = cleanInput,
-              selectedPlan = state.lockedPlan?.summaryLabel,
+              selectedPlan = latestPlan?.summaryLabel,
               userIdOverride = cleanInput,
             )
             _uiState.update {
@@ -438,7 +585,10 @@ class FiberPlansViewModel(
     val customer = current.verifiedCustomer
     if (locked == null) {
       _uiState.update {
-        it.copy(checkoutError = "Please select one plan first to lock your renewal amount.")
+        it.copy(
+          planSelectionError = "Please select a Fiber Broadband or One IPTV plan first.",
+          checkoutError = "Please select a plan from the Select Plan dropdown above first.",
+        )
       }
       return
     }

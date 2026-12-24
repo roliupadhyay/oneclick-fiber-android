@@ -13,6 +13,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -68,6 +69,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -120,6 +122,7 @@ import kotlinx.coroutines.launch
 fun OneClickHomeScreen(
   versionName: String,
   notices: List<AppNotice> = emptyList(),
+  marqueeNotices: List<AppNotice> = emptyList(),
   unreadNoticeCount: Int = 0,
   activeSession: VerifiedCustomerSession? = null,
   availableUpdate: AppUpdateConfig? = null,
@@ -232,10 +235,9 @@ fun OneClickHomeScreen(
               )
             }
 
-            val latestNotice = notices.firstOrNull()
-            if (latestNotice != null) {
-              LiveAnnouncementBanner(
-                notice = latestNotice,
+            if (marqueeNotices.isNotEmpty()) {
+              RunningMarqueeNewsStrip(
+                notices = marqueeNotices,
                 onClick = onBellClick,
               )
             }
@@ -935,67 +937,92 @@ private fun UpdateAvailableBanner(
 }
 
 @Composable
-private fun LiveAnnouncementBanner(
-  notice: AppNotice,
+private fun RunningMarqueeNewsStrip(
+  notices: List<AppNotice>,
   onClick: () -> Unit,
 ) {
-  val colorScheme = MaterialTheme.colorScheme
-  val isHighPriority = notice.priority.equals("high", ignoreCase = true)
-  val accentColor = if (isHighPriority) GoldAmber else RoyalBluePrimary
+  val tickerText =
+    remember(notices) {
+      val singlePass = notices.joinToString("   •   ") { it.marqueeSegmentText } + "   •   "
+      if (singlePass.length < 95) "$singlePass$singlePass" else singlePass
+    }
 
-  Surface(
+  Box(
     modifier =
       Modifier.fillMaxWidth()
-        .clip(MaterialTheme.shapes.medium)
+        .minimumInteractiveComponentSize()
+        .clip(RoundedCornerShape(50))
         .clickable(onClick = onClick)
         .testTag("live_announcement_banner"),
-    shape = MaterialTheme.shapes.medium,
-    color = colorScheme.surface,
-    border = BorderStroke(1.dp, accentColor.copy(alpha = 0.5f)),
+    contentAlignment = Alignment.Center,
   ) {
-    Row(
-      modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
-      verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(12.dp),
+    Surface(
+      shape = RoundedCornerShape(50),
+      color = RoyalBluePrimary,
+      border = BorderStroke(1.25.dp, GoldAmber),
+      shadowElevation = 3.dp,
+      modifier = Modifier.fillMaxWidth().height(34.dp),
     ) {
-      Surface(
-        shape = RoundedCornerShape(10.dp),
-        color = accentColor.copy(alpha = 0.14f),
-        modifier = Modifier.size(38.dp),
+      Row(
+        modifier =
+          Modifier.fillMaxSize()
+            .background(
+              Brush.horizontalGradient(
+                colors = listOf(Color(0xFF0A2885), RoyalBluePrimary, Color(0xFF1D4ED8))
+              )
+            )
+            .padding(horizontal = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
       ) {
-        Box(contentAlignment = Alignment.Center) {
-          Icon(
-            imageVector = Icons.Rounded.Campaign,
-            contentDescription = null,
-            tint = accentColor,
-            modifier = Modifier.size(20.dp),
-          )
+        Surface(
+          shape = RoundedCornerShape(50),
+          color = GoldAmber,
+        ) {
+          Row(
+            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
+          ) {
+            Icon(
+              imageVector = Icons.Rounded.Campaign,
+              contentDescription = null,
+              tint = Color(0xFF0F172A),
+              modifier = Modifier.size(13.dp),
+            )
+            Text(
+              text = "LIVE",
+              style =
+                MaterialTheme.typography.labelSmall.copy(
+                  fontSize = 10.sp,
+                  fontWeight = FontWeight.ExtraBold,
+                  letterSpacing = 0.5.sp,
+                ),
+              color = Color(0xFF0F172A),
+              maxLines = 1,
+              softWrap = false,
+            )
+          }
         }
-      }
 
-      Column(
-        modifier = Modifier.weight(1f),
-        verticalArrangement = Arrangement.spacedBy(2.dp),
-      ) {
         Text(
-          text = stringResource(id = R.string.notices_live_eyebrow),
-          style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-          color = accentColor,
-        )
-        Text(
-          text = notice.title,
-          style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-          color = colorScheme.onSurface,
+          text = tickerText,
+          style =
+            MaterialTheme.typography.labelMedium.copy(
+              fontWeight = FontWeight.SemiBold,
+              color = Color.White,
+            ),
           maxLines = 1,
-          overflow = TextOverflow.Ellipsis,
+          softWrap = false,
+          modifier =
+            Modifier.weight(1f)
+              .basicMarquee(
+                iterations = Int.MAX_VALUE,
+                velocity = 44.dp,
+              )
+              .testTag("home_marquee_ticker_text"),
         )
       }
-
-      Text(
-        text = stringResource(id = R.string.notices_view_all),
-        style = MaterialTheme.typography.labelMedium,
-        color = accentColor,
-      )
     }
   }
 }

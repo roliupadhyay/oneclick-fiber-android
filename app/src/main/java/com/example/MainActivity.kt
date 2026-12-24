@@ -442,6 +442,8 @@ class MainActivity : ComponentActivity() {
           from: AppScreen,
           prefillOverride: String? = null,
           preselectDays: Int? = null,
+          preselectSpeedMbps: Int? = null,
+          preselectPlanId: String? = null,
           initialTab: Int = 0,
         ) {
           setPreviousScreen(from)
@@ -452,6 +454,8 @@ class MainActivity : ComponentActivity() {
             isRenewal = isRenewal,
             prefillIdentifier = identifier,
             preselectDays = preselectDays,
+            preselectSpeedMbps = preselectSpeedMbps,
+            preselectPlanId = preselectPlanId,
             initialTab = initialTab,
           )
           setCurrentScreen(if (isRenewal) AppScreen.RENEW else AppScreen.PLANS)
@@ -901,6 +905,8 @@ class MainActivity : ComponentActivity() {
                     onLockFiberPlan = plansViewModel::lockFiberPlanForRenewal,
                     onLockIptvPlan = plansViewModel::lockIptvPlanForRenewal,
                     onUnlockPlan = plansViewModel::unlockPlanSelection,
+                    onDropdownPlanSelected = plansViewModel::selectRenewalPlanFromDropdown,
+                    onBrowsePlansClick = plansViewModel::switchToBrowsePlans,
                     onIdentifierInputChange = plansViewModel::onIdentifierInputChange,
                     onVerifyDetails = plansViewModel::verifyCustomerDetails,
                     onPayNowClick = { plansViewModel.payNowLockedPlan(context) },
@@ -933,6 +939,8 @@ class MainActivity : ComponentActivity() {
                           from = AppScreen.DASHBOARD,
                           prefillOverride = summary.userId.ifBlank { session.identifier },
                           preselectDays = summary.validityDays.takeIf { it > 0 },
+                          preselectSpeedMbps = summary.speedMbps.takeIf { it > 0 },
+                          preselectPlanId = summary.matchingPlanId,
                         )
                       },
                       onViewReceiptClick = { openViewBill(AppScreen.DASHBOARD) },
@@ -1041,6 +1049,7 @@ class MainActivity : ComponentActivity() {
                   OneClickHomeScreen(
                     versionName = BuildConfig.VERSION_NAME,
                     notices = homeHubState.notices,
+                    marqueeNotices = homeHubState.marqueeNotices,
                     unreadNoticeCount = homeHubState.unreadCount,
                     activeSession = activeSession,
                     availableUpdate = homeHubState.availableUpdate,
@@ -1177,6 +1186,8 @@ class MainActivity : ComponentActivity() {
 
         val popupNotice = homeHubState.activePopupNotice
         val availableUpdate = homeHubState.availableUpdate
+        val isCheckoutActive =
+          plansUiState.inAppCheckoutSession != null || bookingUiState.inAppCheckoutSession != null
         if (homeHubState.isUpdateDialogVisible && availableUpdate != null) {
           AppUpdateDialog(
             installedVersionName = BuildConfig.VERSION_NAME,
@@ -1186,7 +1197,7 @@ class MainActivity : ComponentActivity() {
             onInstallNow = homeHubViewModel::installReadyUpdate,
             onDismiss = homeHubViewModel::dismissUpdateDialog,
           )
-        } else if (popupNotice != null) {
+        } else if (popupNotice != null && !isCheckoutActive) {
           BilingualNoticeDialog(
             notice = popupNotice,
             onGotItClick = { homeHubViewModel.dismissPopupNotice(popupNotice.id) },

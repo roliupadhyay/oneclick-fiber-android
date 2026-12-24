@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -30,7 +31,6 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Payment
 import androidx.compose.material.icons.rounded.PictureAsPdf
@@ -40,7 +40,11 @@ import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuAnchorType
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -53,6 +57,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
@@ -82,7 +87,7 @@ import com.example.payment.PaymentGateway
 import com.example.ui.components.AnimatedVerificationEmblem
 import com.example.ui.components.PaymentGatewaySelector
 import com.example.ui.plans.FiberPlansUiState
-import com.example.ui.plans.LockedPlanSelection
+import com.example.ui.plans.RenewalPlanOption
 import com.example.ui.theme.GoldAmber
 import com.example.ui.theme.RoyalBluePrimary
 import com.example.ui.theme.VerificationErrorRed
@@ -99,6 +104,8 @@ fun FiberPlansScreen(
   onLockFiberPlan: (FiberPlan, PlanDuration) -> Unit,
   onLockIptvPlan: (IptvPlan) -> Unit,
   onUnlockPlan: () -> Unit,
+  onDropdownPlanSelected: (RenewalPlanOption) -> Unit = {},
+  onBrowsePlansClick: () -> Unit = onUnlockPlan,
   onIdentifierInputChange: (String) -> Unit,
   onVerifyDetails: () -> Unit,
   onPayNowClick: () -> Unit,
@@ -121,6 +128,9 @@ fun FiberPlansScreen(
   }
   val iptvPlans = remember(uiState.iptvPlans) {
     if (uiState.iptvPlans.isNotEmpty()) uiState.iptvPlans else IptvPlanCatalog.plans
+  }
+  val dropdownOptions = remember(fiberPlans, iptvPlans) {
+    RenewalPlanOption.buildAll(fiberPlans, iptvPlans)
   }
 
   Scaffold(
@@ -173,100 +183,123 @@ fun FiberPlansScreen(
               overflow = TextOverflow.Ellipsis,
             )
             Text(
-              text = if (uiState.lockedPlan != null) "Locked Plan Checkout • ₹${uiState.lockedPlan.amountInr}" else "Only Internet Fiber & Standalone One IPTV Packs",
+              text =
+                when {
+                  uiState.lockedPlan != null ->
+                    "Selected Plan • ₹${uiState.lockedPlan.amountInr}"
+                  uiState.isRenewalMode ->
+                    "Select Any Fiber Broadband or One IPTV Plan"
+                  else ->
+                    "Only Internet Fiber & Standalone One IPTV Packs"
+                },
               style = MaterialTheme.typography.labelSmall,
               color = RoyalBluePrimary,
               maxLines = 1,
               overflow = TextOverflow.Ellipsis,
             )
           }
+          if (uiState.isRenewalMode) {
+            TextButton(
+              onClick = onBrowsePlansClick,
+              modifier = Modifier.testTag("renew_browse_cards_button"),
+            ) {
+              Text(
+                text = "Browse Plans",
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                maxLines = 1,
+                softWrap = false,
+              )
+            }
+          }
         }
 
         HorizontalDivider(color = colorScheme.outline.copy(alpha = 0.7f))
 
-        // Plans Screen — Strictly 2 Dedicated Category Tabs (Only Internet Plans | One IPTV & OTT)
-        TabRow(
-          selectedTabIndex = uiState.selectedTab.coerceIn(0, 1),
-          containerColor = colorScheme.surface,
-          contentColor = RoyalBluePrimary,
-          modifier = Modifier.fillMaxWidth().testTag("plans_category_tab_row"),
-        ) {
-          Tab(
-            selected = uiState.selectedTab == 0,
-            onClick = { onTabSelected(0) },
-            text = {
-              Text(
-                text = "Only Internet Plans",
-                style = MaterialTheme.typography.labelMedium.copy(
-                  fontWeight = if (uiState.selectedTab == 0) FontWeight.Bold else FontWeight.Medium
-                ),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-              )
-            },
-            modifier = Modifier.testTag("tab_only_internet"),
-          )
-          Tab(
-            selected = uiState.selectedTab == 1,
-            onClick = { onTabSelected(1) },
-            text = {
-              Text(
-                text = "One IPTV & OTT",
-                style = MaterialTheme.typography.labelMedium.copy(
-                  fontWeight = if (uiState.selectedTab == 1) FontWeight.Bold else FontWeight.Medium
-                ),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-              )
-            },
-            modifier = Modifier.testTag("tab_iptv_ott"),
-          )
-        }
-
-        if (uiState.selectedTab == 0 && uiState.lockedPlan == null) {
-          ScrollableTabRow(
-            selectedTabIndex = durations.indexOf(uiState.selectedDuration).coerceAtLeast(0),
-            edgePadding = 16.dp,
-            containerColor = colorScheme.surfaceVariant.copy(alpha = 0.5f),
-            modifier = Modifier.fillMaxWidth(),
+        if (!uiState.isRenewalMode) {
+          // Plans Screen — Strictly 2 Dedicated Category Tabs (Only Internet Plans | One IPTV & OTT)
+          TabRow(
+            selectedTabIndex = uiState.selectedTab.coerceIn(0, 1),
+            containerColor = colorScheme.surface,
+            contentColor = RoyalBluePrimary,
+            modifier = Modifier.fillMaxWidth().testTag("plans_category_tab_row"),
           ) {
-            durations.forEach { duration ->
-              val isSelected = uiState.selectedDuration == duration
-              Tab(
-                selected = isSelected,
-                onClick = {
-                  onDurationSelected(duration)
-                  fiberPlans.forEach { p -> selectedCardDurations[p.id] = duration }
-                },
-                text = {
-                  Text(
-                    text = duration.label,
-                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                  )
-                },
-              )
-            }
+            Tab(
+              selected = uiState.selectedTab == 0,
+              onClick = { onTabSelected(0) },
+              text = {
+                Text(
+                  text = "Only Internet Plans",
+                  style = MaterialTheme.typography.labelMedium.copy(
+                    fontWeight = if (uiState.selectedTab == 0) FontWeight.Bold else FontWeight.Medium
+                  ),
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                )
+              },
+              modifier = Modifier.testTag("tab_only_internet"),
+            )
+            Tab(
+              selected = uiState.selectedTab == 1,
+              onClick = { onTabSelected(1) },
+              text = {
+                Text(
+                  text = "One IPTV & OTT",
+                  style = MaterialTheme.typography.labelMedium.copy(
+                    fontWeight = if (uiState.selectedTab == 1) FontWeight.Bold else FontWeight.Medium
+                  ),
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                )
+              },
+              modifier = Modifier.testTag("tab_iptv_ott"),
+            )
           }
-        } else if (uiState.selectedTab == 1 && uiState.lockedPlan == null) {
-          val selectedIdx = IptvPlanCatalog.categories.indexOf(uiState.selectedIptvCategory).coerceAtLeast(0)
-          ScrollableTabRow(
-            selectedTabIndex = selectedIdx,
-            edgePadding = 16.dp,
-            containerColor = colorScheme.surfaceVariant.copy(alpha = 0.5f),
-            modifier = Modifier.fillMaxWidth(),
-          ) {
-            IptvPlanCatalog.categories.forEach { category ->
-              val isSelected = uiState.selectedIptvCategory == category
-              Tab(
-                selected = isSelected,
-                onClick = { onIptvCategorySelected(category) },
-                text = {
-                  Text(
-                    text = category,
-                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                  )
-                },
-              )
+
+          if (uiState.selectedTab == 0) {
+            ScrollableTabRow(
+              selectedTabIndex = durations.indexOf(uiState.selectedDuration).coerceAtLeast(0),
+              edgePadding = 16.dp,
+              containerColor = colorScheme.surfaceVariant.copy(alpha = 0.5f),
+              modifier = Modifier.fillMaxWidth(),
+            ) {
+              durations.forEach { duration ->
+                val isSelected = uiState.selectedDuration == duration
+                Tab(
+                  selected = isSelected,
+                  onClick = {
+                    onDurationSelected(duration)
+                    fiberPlans.forEach { p -> selectedCardDurations[p.id] = duration }
+                  },
+                  text = {
+                    Text(
+                      text = duration.label,
+                      fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                    )
+                  },
+                )
+              }
+            }
+          } else {
+            val selectedIdx = IptvPlanCatalog.categories.indexOf(uiState.selectedIptvCategory).coerceAtLeast(0)
+            ScrollableTabRow(
+              selectedTabIndex = selectedIdx,
+              edgePadding = 16.dp,
+              containerColor = colorScheme.surfaceVariant.copy(alpha = 0.5f),
+              modifier = Modifier.fillMaxWidth(),
+            ) {
+              IptvPlanCatalog.categories.forEach { category ->
+                val isSelected = uiState.selectedIptvCategory == category
+                Tab(
+                  selected = isSelected,
+                  onClick = { onIptvCategorySelected(category) },
+                  text = {
+                    Text(
+                      text = category,
+                      fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                    )
+                  },
+                )
+              }
             }
           }
         }
@@ -276,9 +309,28 @@ fun FiberPlansScreen(
           contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
           verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
-          // Strict Single-Plan Lock & Verification Flow
-          if (uiState.lockedPlan != null) {
-            item {
+          // Renew Plan Screen — Select Plan Dropdown + User ID/Mobile Verification + Pay Now
+          if (uiState.isRenewalMode || uiState.lockedPlan != null) {
+            item(key = "renew_plan_checkout_card") {
+              val selectedDropdownOption =
+                remember(uiState.lockedPlan, dropdownOptions) {
+                  val locked = uiState.lockedPlan ?: return@remember null
+                  dropdownOptions.firstOrNull { opt ->
+                    (opt.planId == locked.planId &&
+                      opt.validityDays == locked.validityDays &&
+                      opt.isIptv == locked.isIptv) ||
+                      (!opt.isIptv &&
+                        !locked.isIptv &&
+                        opt.speedMbps == locked.speedMbps &&
+                        opt.validityDays == locked.validityDays)
+                  }
+                }
+              var planDropdownExpanded by remember { mutableStateOf(false) }
+              val fiberDropdownItems =
+                remember(dropdownOptions) { dropdownOptions.filter { !it.isIptv } }
+              val iptvDropdownItems =
+                remember(dropdownOptions) { dropdownOptions.filter { it.isIptv } }
+
               Surface(
                 shape = MaterialTheme.shapes.large,
                 color = colorScheme.surface,
@@ -287,7 +339,7 @@ fun FiberPlansScreen(
                 modifier = Modifier.fillMaxWidth().testTag("locked_plan_checkout_section"),
               ) {
                 Column(
-                  modifier = Modifier.fillMaxWidth().padding(18.dp),
+                  modifier = Modifier.fillMaxWidth().padding(16.dp),
                   verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
                   Row(
@@ -296,6 +348,7 @@ fun FiberPlansScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                   ) {
                     Row(
+                      modifier = Modifier.weight(1f).padding(end = 8.dp),
                       verticalAlignment = Alignment.CenterVertically,
                       horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
@@ -306,52 +359,181 @@ fun FiberPlansScreen(
                         modifier = Modifier.size(20.dp),
                       )
                       Text(
-                        text = "Locked Plan & Checkout",
+                        text = "Renew Plan & Instant Pay",
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                         color = colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                       )
                     }
-                    OutlinedButton(
-                      onClick = onUnlockPlan,
-                      shape = RoundedCornerShape(12.dp),
-                      contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                      modifier = Modifier.height(36.dp).testTag("change_locked_plan_button"),
+                    Surface(
+                      shape = RoundedCornerShape(50),
+                      color = RoyalBluePrimary.copy(alpha = 0.12f),
                     ) {
-                      Icon(imageVector = Icons.Rounded.Edit, contentDescription = null, modifier = Modifier.size(14.dp))
-                      Spacer(modifier = Modifier.size(4.dp))
-                      Text(text = "Change Plan", style = MaterialTheme.typography.labelMedium)
+                      Text(
+                        text = "${dropdownOptions.size} Plans",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = RoyalBluePrimary,
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                      )
                     }
                   }
 
-                  // Locked Plan Summary Box
-                  Surface(
-                    shape = MaterialTheme.shapes.medium,
-                    color = RoyalBluePrimary.copy(alpha = 0.08f),
-                    border = BorderStroke(1.dp, RoyalBluePrimary.copy(alpha = 0.3f)),
-                    modifier = Modifier.fillMaxWidth(),
+                  Text(
+                    text = "Step 1: Select Plan (Fiber & One IPTV)",
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                    color = colorScheme.onSurface,
+                  )
+
+                  ExposedDropdownMenuBox(
+                    expanded = planDropdownExpanded,
+                    onExpandedChange = { planDropdownExpanded = !planDropdownExpanded },
+                    modifier = Modifier.fillMaxWidth().testTag("renew_plan_dropdown_box"),
                   ) {
-                    Row(
-                      modifier = Modifier.fillMaxWidth().padding(14.dp),
-                      verticalAlignment = Alignment.CenterVertically,
-                      horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                      Column(modifier = Modifier.weight(1f)) {
+                    OutlinedTextField(
+                      value = selectedDropdownOption?.anchorText ?: "",
+                      onValueChange = {},
+                      readOnly = true,
+                      label = { Text("Select Plan") },
+                      placeholder = {
                         Text(
-                          text = uiState.lockedPlan.planName,
-                          style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                          color = RoyalBluePrimary,
+                          text = "Choose Fiber Broadband or One IPTV Plan",
+                          maxLines = 1,
+                          overflow = TextOverflow.Ellipsis,
                         )
+                      },
+                      leadingIcon = {
+                        Icon(
+                          imageVector =
+                            if (selectedDropdownOption?.isIptv == true) Icons.Rounded.Tv
+                            else Icons.Rounded.Speed,
+                          contentDescription = null,
+                          tint = RoyalBluePrimary,
+                        )
+                      },
+                      trailingIcon = {
+                        ExposedDropdownMenuDefaults.TrailingIcon(expanded = planDropdownExpanded)
+                      },
+                      singleLine = false,
+                      maxLines = 2,
+                      isError = uiState.planSelectionError != null,
+                      supportingText = uiState.planSelectionError?.let { err -> { Text(err) } },
+                      shape = MaterialTheme.shapes.medium,
+                      modifier =
+                        Modifier.fillMaxWidth()
+                          .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable, enabled = true)
+                          .testTag("renew_plan_dropdown_field"),
+                    )
+
+                    ExposedDropdownMenu(
+                      expanded = planDropdownExpanded,
+                      onDismissRequest = { planDropdownExpanded = false },
+                      modifier = Modifier.background(colorScheme.surface).heightIn(max = 380.dp),
+                    ) {
+                      Surface(
+                        color = RoyalBluePrimary.copy(alpha = 0.1f),
+                        modifier = Modifier.fillMaxWidth(),
+                      ) {
                         Text(
-                          text = uiState.lockedPlan.subtitle,
-                          style = MaterialTheme.typography.bodySmall,
-                          color = colorScheme.onSurfaceVariant,
+                          text = "FIBER BROADBAND PLANS (50 – 500 Mbps)",
+                          style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                          color = RoyalBluePrimary,
+                          maxLines = 1,
+                          overflow = TextOverflow.Ellipsis,
+                          modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                         )
                       }
-                      Text(
-                        text = "₹${uiState.lockedPlan.amountInr}",
-                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold),
-                        color = colorScheme.onSurface,
-                      )
+
+                      fiberDropdownItems.forEachIndexed { index, option ->
+                        val isOptionSelected = option.key == selectedDropdownOption?.key
+                        RenewalPlanDropdownMenuRow(
+                          option = option,
+                          isSelected = isOptionSelected,
+                          accentColor = RoyalBluePrimary,
+                          onClick = {
+                            onDropdownPlanSelected(option)
+                            planDropdownExpanded = false
+                          },
+                        )
+                        if (index < fiberDropdownItems.lastIndex) {
+                          HorizontalDivider(color = colorScheme.outline.copy(alpha = 0.2f))
+                        }
+                      }
+
+                      Surface(
+                        color = Color(0xFFEA580C).copy(alpha = 0.12f),
+                        modifier = Modifier.fillMaxWidth(),
+                      ) {
+                        Text(
+                          text = "ONE IPTV & OTT PACKS (${iptvDropdownItems.size} PACKS)",
+                          style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                          color = Color(0xFFEA580C),
+                          maxLines = 1,
+                          overflow = TextOverflow.Ellipsis,
+                          modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                        )
+                      }
+
+                      iptvDropdownItems.forEachIndexed { index, option ->
+                        val isOptionSelected = option.key == selectedDropdownOption?.key
+                        RenewalPlanDropdownMenuRow(
+                          option = option,
+                          isSelected = isOptionSelected,
+                          accentColor = Color(0xFFEA580C),
+                          onClick = {
+                            onDropdownPlanSelected(option)
+                            planDropdownExpanded = false
+                          },
+                        )
+                        if (index < iptvDropdownItems.lastIndex) {
+                          HorizontalDivider(color = colorScheme.outline.copy(alpha = 0.2f))
+                        }
+                      }
+                    }
+                  }
+
+                  // Selected Plan Summary Card
+                  if (uiState.lockedPlan != null) {
+                    Surface(
+                      shape = MaterialTheme.shapes.medium,
+                      color = RoyalBluePrimary.copy(alpha = 0.08f),
+                      border = BorderStroke(1.dp, RoyalBluePrimary.copy(alpha = 0.3f)),
+                      modifier = Modifier.fillMaxWidth().testTag("selected_plan_summary_box"),
+                    ) {
+                      Row(
+                        modifier = Modifier.fillMaxWidth().padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                      ) {
+                        Column(
+                          modifier = Modifier.weight(1f).padding(end = 10.dp),
+                          verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                          Text(
+                            text = uiState.lockedPlan.planName,
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                            color = RoyalBluePrimary,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                          )
+                          Text(
+                            text = uiState.lockedPlan.subtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                          )
+                        }
+                        Text(
+                          text = "₹${uiState.lockedPlan.amountInr}",
+                          style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold),
+                          color = colorScheme.onSurface,
+                          maxLines = 1,
+                          softWrap = false,
+                        )
+                      }
                     }
                   }
 
@@ -375,7 +557,7 @@ fun FiberPlansScreen(
                   }
 
                   Text(
-                    text = "Step 1: Enter User ID or Mobile Number",
+                    text = "Step 2: Enter User ID or Mobile Number",
                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                     color = colorScheme.onSurface,
                   )
@@ -405,8 +587,17 @@ fun FiberPlansScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                       ) {
-                        Icon(imageVector = Icons.Rounded.ErrorOutline, contentDescription = null, tint = VerificationErrorRed, modifier = Modifier.size(18.dp))
-                        Text(text = uiState.verifyError, style = MaterialTheme.typography.bodySmall, color = VerificationErrorRed)
+                        Icon(
+                          imageVector = Icons.Rounded.ErrorOutline,
+                          contentDescription = null,
+                          tint = VerificationErrorRed,
+                          modifier = Modifier.size(18.dp),
+                        )
+                        Text(
+                          text = uiState.verifyError,
+                          style = MaterialTheme.typography.bodySmall,
+                          color = VerificationErrorRed,
+                        )
                       }
                     }
                   }
@@ -434,7 +625,7 @@ fun FiberPlansScreen(
                       }
                     }
                   } else {
-                    // Customer & Plan Confirmation Box (MyJio style)
+                    // Customer & Plan Confirmation Box
                     Surface(
                       shape = MaterialTheme.shapes.medium,
                       color = VerificationSuccessEmerald.copy(alpha = 0.14f),
@@ -449,7 +640,12 @@ fun FiberPlansScreen(
                           verticalAlignment = Alignment.CenterVertically,
                           horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                          Icon(imageVector = Icons.Rounded.CheckCircle, contentDescription = null, tint = VerificationSuccessEmerald, modifier = Modifier.size(18.dp))
+                          Icon(
+                            imageVector = Icons.Rounded.CheckCircle,
+                            contentDescription = null,
+                            tint = VerificationSuccessEmerald,
+                            modifier = Modifier.size(18.dp),
+                          )
                           Text(
                             text = "Customer Verified Successfully",
                             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
@@ -462,20 +658,20 @@ fun FiberPlansScreen(
                           style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
                           color = colorScheme.onSurface,
                         )
-                        if (uiState.verifiedCustomer.email.isNotBlank()) {
-                          Text(
-                            text = "Registered Email: ${uiState.verifiedCustomer.email}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colorScheme.onSurfaceVariant,
-                          )
-                        }
+                        Text(
+                          text = "Email: ${uiState.verifiedCustomer.email.ifBlank { "Not registered" }}",
+                          style = MaterialTheme.typography.bodySmall,
+                          color = colorScheme.onSurfaceVariant,
+                        )
                         Text(
                           text = "User ID & Mobile: ${uiState.verifiedCustomer.userId} • +91 ${uiState.verifiedCustomer.mobile}",
                           style = MaterialTheme.typography.bodySmall,
                           color = colorScheme.onSurfaceVariant,
                         )
                         Text(
-                          text = "Locked Plan: ${uiState.lockedPlan.summaryLabel}",
+                          text =
+                            "Selected Plan: " +
+                              (uiState.lockedPlan?.summaryLabel ?: "Please select a plan above"),
                           style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
                           color = RoyalBluePrimary,
                         )
@@ -497,7 +693,9 @@ fun FiberPlansScreen(
                         Icon(imageVector = Icons.Rounded.Payment, contentDescription = null, modifier = Modifier.size(20.dp))
                         Spacer(modifier = Modifier.size(8.dp))
                         Text(
-                          text = "⚡ Pay Now (₹${uiState.lockedPlan.amountInr}) →",
+                          text =
+                            if (uiState.lockedPlan != null) "⚡ Pay Now (₹${uiState.lockedPlan.amountInr}) →"
+                            else "⚡ Pay Now →",
                           style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                           maxLines = 1,
                           overflow = TextOverflow.Ellipsis,
@@ -615,8 +813,8 @@ fun FiberPlansScreen(
 
           val canPay = uiState.selectedGateway != null
 
-          // Render Plans list only if no plan is locked yet
-          if (uiState.lockedPlan == null) {
+          // Render Plan cards only in Browse Plans mode
+          if (!uiState.isRenewalMode && uiState.lockedPlan == null) {
             when (uiState.selectedTab.coerceIn(0, 1)) {
               0 -> {
                 item {
@@ -689,6 +887,84 @@ fun FiberPlansScreen(
       }
     }
   }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun RenewalPlanDropdownMenuRow(
+  option: RenewalPlanOption,
+  isSelected: Boolean,
+  accentColor: Color,
+  onClick: () -> Unit,
+) {
+  val colorScheme = MaterialTheme.colorScheme
+  DropdownMenuItem(
+    onClick = onClick,
+    contentPadding = ExposedDropdownMenuDefaults.ItemContentPadding,
+    modifier =
+      Modifier.fillMaxWidth()
+        .background(if (isSelected) accentColor.copy(alpha = 0.08f) else Color.Transparent)
+        .testTag("renew_plan_option_${option.key}"),
+    text = {
+      Column(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+      ) {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          Text(
+            text = option.title,
+            style =
+              MaterialTheme.typography.bodyMedium.copy(
+                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold
+              ),
+            color = if (isSelected) accentColor else colorScheme.onSurface,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+          )
+          Surface(
+            shape = RoundedCornerShape(8.dp),
+            color = accentColor.copy(alpha = 0.14f),
+          ) {
+            Text(
+              text = "₹${option.amountInr}",
+              style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
+              color = accentColor,
+              maxLines = 1,
+              softWrap = false,
+              modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+            )
+          }
+        }
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+          Text(
+            text = option.detailSubtitle,
+            style = MaterialTheme.typography.bodySmall,
+            color = colorScheme.onSurfaceVariant,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+          )
+          if (isSelected) {
+            Icon(
+              imageVector = Icons.Rounded.Check,
+              contentDescription = "Selected plan",
+              tint = accentColor,
+              modifier = Modifier.size(16.dp),
+            )
+          }
+        }
+      }
+    },
+  )
 }
 
 @OptIn(ExperimentalLayoutApi::class)

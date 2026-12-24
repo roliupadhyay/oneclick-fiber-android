@@ -31,6 +31,7 @@ import kotlinx.coroutines.launch
 
 data class HomeHubUiState(
   val notices: List<AppNotice> = emptyList(),
+  val marqueeNotices: List<AppNotice> = emptyList(),
   val unreadCount: Int = 0,
   val isNoticeSheetOpen: Boolean = false,
   val activePopupNotice: AppNotice? = null,
@@ -187,9 +188,15 @@ class HomeHubViewModel(application: Application) : AndroidViewModel(application)
               notice.id.isNotBlank() && notice.id !in acknowledgedPopupIds
             }
 
+        val marqueeNotices =
+          visibleNotices.filter { notice ->
+            notice.id.isNotBlank() && notice.id in acknowledgedPopupIds
+          }
+
         _uiState.update { state ->
           state.copy(
             notices = visibleNotices,
+            marqueeNotices = marqueeNotices,
             unreadCount = unreadCount,
             activePopupNotice = validatedManualPopup ?: nextAutoPopup,
           )
@@ -201,20 +208,43 @@ class HomeHubViewModel(application: Application) : AndroidViewModel(application)
   fun dismissPopupNotice(noticeId: String) {
     val cleanId = noticeId.trim()
     manuallyOpenedPopup.value = null
-    if (cleanId.isNotBlank()) {
-      val updatedDismissed = readStringSet(KEY_DISMISSED_POPUP_IDS) + cleanId
-      saveStringSet(KEY_DISMISSED_POPUP_IDS, updatedDismissed)
-      val updatedSeen = readStringSet(KEY_SEEN_NOTICE_IDS) + cleanId
-      saveStringSet(KEY_SEEN_NOTICE_IDS, updatedSeen)
-      manuallyDismissedPopupIds.update { it + cleanId }
-    }
+    val updatedDismissed =
+      if (cleanId.isNotBlank()) {
+        val next = readStringSet(KEY_DISMISSED_POPUP_IDS) + cleanId
+        saveStringSet(KEY_DISMISSED_POPUP_IDS, next)
+        val updatedSeen = readStringSet(KEY_SEEN_NOTICE_IDS) + cleanId
+        saveStringSet(KEY_SEEN_NOTICE_IDS, updatedSeen)
+        manuallyDismissedPopupIds.update { it + cleanId }
+        next
+      } else {
+        readStringSet(KEY_DISMISSED_POPUP_IDS)
+      }
+    val sessionDismissed = manuallyDismissedPopupIds.value
     _uiState.update { state ->
       val currentId = state.activePopupNotice?.id
-      if (cleanId.isBlank() || currentId == cleanId) {
-        state.copy(activePopupNotice = null)
-      } else {
-        state
-      }
+      val acknowledged = updatedDismissed + sessionDismissed
+      val nextMarquee =
+        state.notices.filter { notice ->
+          notice.id.isNotBlank() && (notice.id in acknowledged || notice.id == cleanId)
+        }
+      val nextActivePopup =
+        if (cleanId.isBlank() || currentId == cleanId) {
+          state.notices
+            .sortedWith(
+              compareByDescending<AppNotice> { it.isTargeted }
+                .thenByDescending { it.priority.equals("high", ignoreCase = true) }
+                .thenByDescending { it.createdAt?.toDate()?.time ?: 0L }
+            )
+            .firstOrNull { notice ->
+              notice.id.isNotBlank() && notice.id !in acknowledged && notice.id != cleanId
+            }
+        } else {
+          state.activePopupNotice
+        }
+      state.copy(
+        activePopupNotice = nextActivePopup,
+        marqueeNotices = nextMarquee,
+      )
     }
   }
 
