@@ -31,7 +31,7 @@ data class NativeEnvironmentInfo(
 /**
  * Central Firebase accessor for OneClick Fiber.
  * Strictly connects Firestore to the `(default)` database in project `oneclick-internet`
- * so bookings, payments, notices, and updates sync directly with the live website and AdminSync app.
+ * so bookings, payments, notices, and updates sync directly with the live website and OneClickAdmin_Sync app.
  */
 object FirebaseProvider {
   const val DEFAULT_DATABASE_ID = "(default)"

@@ -377,6 +377,6 @@
     <string name="self_check_btn_red_los">Red LOS Light Blinking</string>
     <string name="self_check_btn_no_internet">No Internet / Slow Wi-Fi</string>
     <string name="self_check_ticket_dialog_title">Live Complaint Ticket Raised</string>
-    <string name="self_check_ticket_dialog_alert_note">Instant lock-screen alert dispatched to OneClick AdminSync &amp; our local Kalyan East fiber team.</string>
+    <string name="self_check_ticket_dialog_alert_note">Instant lock-screen alert dispatched to OneClickAdmin_Sync &amp; our local Kalyan East fiber team.</string>
     <string name="self_check_ticket_otp_note">Share this 4-digit Safe Closure OTP with our technician ONLY after your connection is restored.</string>
 </resources>

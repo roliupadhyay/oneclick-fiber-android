@@ -556,7 +556,7 @@ class MainActivity : ComponentActivity() {
                   context = appInstance,
                   title = "Ticket Raised: ${created.trackId}",
                   body =
-                    "$category • Safe Closure OTP: ${created.completionOtp} • Alert sent to AdminSync.",
+                    "$category • Safe Closure OTP: ${created.completionOtp} • Alert sent to OneClickAdmin_Sync.",
                   notificationKey = "instant_ticket_${created.trackId}",
                   wakeScreen = false,
                 )

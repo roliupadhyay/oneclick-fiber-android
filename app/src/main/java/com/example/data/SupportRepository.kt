@@ -112,7 +112,7 @@ class SupportRepository(
   /**
    * 1-tap instant complaint ticket from the Home Screen 2-step Self-Check card.
    * Writes directly to `(default)` Firestore `tickets` collection (project `oneclick-internet`)
-   * with `COMP/XXXXX` Track ID, 4-digit Safe Closure OTP, and `AdminSync` lock-screen alert flags.
+   * with `COMP/XXXXX` Track ID, 4-digit Safe Closure OTP, and `OneClickAdmin_Sync` lock-screen alert flags.
    */
   suspend fun createInstantComplaintTicket(
     session: VerifiedCustomerSession?,

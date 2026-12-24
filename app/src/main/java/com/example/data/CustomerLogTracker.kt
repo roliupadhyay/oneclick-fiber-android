@@ -161,7 +161,7 @@ class CustomerLogTracker(
 
   /**
    * Captures even 1 character typed into any input field using a 1-second debounce so
-   * Operator Portal & AdminSync see live customer intent without write flooding.
+   * Operator Portal & OneClickAdmin_Sync see live customer intent without write flooding.
    */
   fun scheduleTypingLog(
     fieldKey: String,
