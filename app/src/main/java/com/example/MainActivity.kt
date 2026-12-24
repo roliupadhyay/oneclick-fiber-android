@@ -55,8 +55,10 @@ import com.example.data.BookingRepository
 import com.example.data.CustomerLogTracker
 import com.example.data.OneClickLinks
 import com.example.data.PlansAndPaymentsRepository
+import com.example.data.PromoBannerConfig
 import com.example.data.SupportRepository
 import com.example.data.SupportTicketCreatedResult
+import java.util.Locale
 import com.example.firebase.FirebaseProvider
 import com.example.notifications.NotificationHealthWorker
 import com.example.notifications.NotificationHelper
@@ -83,8 +85,8 @@ import com.example.ui.screens.CustomerLoginScreen
 import com.example.ui.screens.CustomerProfileScreen
 import com.example.ui.screens.FiberPlansScreen
 import com.example.ui.screens.InstallationTrackerScreen
+import com.example.ui.screens.InAppPaymentScreen
 import com.example.ui.screens.OneClickHomeScreen
-import com.example.ui.screens.PayUCheckoutScreen
 import com.example.ui.screens.ReceiptScreen
 import com.example.ui.screens.RouterHelpAndReferralScreen
 import com.example.ui.screens.SupportTicketScreen
@@ -482,20 +484,26 @@ class MainActivity : ComponentActivity() {
           }
         }
 
-        fun openViewBill(from: AppScreen) {
+        var billsSubTab by rememberSaveable { androidx.compose.runtime.mutableIntStateOf(0) }
+
+        fun openViewBill(from: AppScreen, subTab: Int = 0) {
+          billsSubTab = subTab
+          pendingPostLoginScreenName = null
+          setPreviousScreen(from)
           val session = activeSession
-          if (session == null) {
-            pendingPostLoginScreenName = AppScreen.VIEW_BILL.name
-            setPreviousScreen(from)
-            loginViewModel.resetAll()
-            setCurrentScreen(AppScreen.LOGIN)
-          } else {
-            pendingPostLoginScreenName = null
-            setPreviousScreen(from)
+          if (session != null) {
             receiptViewModel.resetFeedback()
             receiptViewModel.bindSession(session)
-            setCurrentScreen(AppScreen.VIEW_BILL)
+          } else {
+            receiptViewModel.resetFeedback()
           }
+          if (subTab == 1) {
+            trackerViewModel.trackForSessionOrPrefill(
+              session = session,
+              prefillQuery = bookingUiState.confirmation?.mobile,
+            )
+          }
+          setCurrentScreen(AppScreen.VIEW_BILL)
         }
 
         fun openSupport(from: AppScreen) {
@@ -514,12 +522,13 @@ class MainActivity : ComponentActivity() {
         }
 
         fun openTracker(from: AppScreen, prefill: String? = null) {
+          billsSubTab = 1
           setPreviousScreen(from)
           trackerViewModel.trackForSessionOrPrefill(
             session = activeSession,
             prefillQuery = prefill ?: bookingUiState.confirmation?.mobile,
           )
-          setCurrentScreen(AppScreen.TRACKER)
+          setCurrentScreen(AppScreen.VIEW_BILL)
         }
 
         fun openHelpAndRefer(from: AppScreen) {
@@ -529,8 +538,7 @@ class MainActivity : ComponentActivity() {
 
         val targetKey =
           when {
-            currentScreen == AppScreen.VIEW_BILL && activeSession != null -> "VIEW_BILL"
-            currentScreen == AppScreen.VIEW_BILL && activeSession == null -> "LOGIN"
+            currentScreen == AppScreen.VIEW_BILL -> "VIEW_BILL"
             currentScreen == AppScreen.SUPPORT && activeSession != null -> "SUPPORT"
             currentScreen == AppScreen.SUPPORT && activeSession == null -> "LOGIN"
             currentScreen == AppScreen.PROFILE && activeSession != null -> "PROFILE"
@@ -547,8 +555,8 @@ class MainActivity : ComponentActivity() {
           }
 
         val currentTab = when (currentScreen) {
-          AppScreen.PLANS -> AppBottomTab.PLANS
-          AppScreen.RENEW -> AppBottomTab.RENEW
+          AppScreen.PLANS, AppScreen.RENEW -> AppBottomTab.PLANS
+          AppScreen.VIEW_BILL, AppScreen.TRACKER -> AppBottomTab.BILLS
           AppScreen.SUPPORT -> AppBottomTab.SUPPORT
           AppScreen.DASHBOARD, AppScreen.LOGIN, AppScreen.PROFILE -> AppBottomTab.ACCOUNT
           else -> AppBottomTab.HOME
@@ -598,7 +606,7 @@ class MainActivity : ComponentActivity() {
                 when (tab) {
                   AppBottomTab.HOME -> setCurrentScreen(AppScreen.HOME)
                   AppBottomTab.PLANS -> openPlans(isRenewal = false, from = currentScreen)
-                  AppBottomTab.RENEW -> openPlans(isRenewal = true, from = currentScreen)
+                  AppBottomTab.BILLS -> openViewBill(currentScreen, subTab = 0)
                   AppBottomTab.SUPPORT -> openSupport(currentScreen)
                   AppBottomTab.ACCOUNT -> {
                     if (activeSession != null) setCurrentScreen(AppScreen.DASHBOARD)
@@ -613,20 +621,58 @@ class MainActivity : ComponentActivity() {
           }
         ) { innerPadding ->
           Box(modifier = Modifier.padding(innerPadding).fillMaxSize()) {
-            val payUHtml = plansUiState.payUCheckoutHtml
-            if (payUHtml != null) {
-              PayUCheckoutScreen(
-                amount = plansUiState.lockedPlan?.amountInr?.toDouble() ?: 0.0,
-                htmlFormContent = payUHtml,
-                onSuccess = { _ ->
-                  plansViewModel.clearPayUCheckoutHtml()
-                  openViewBill(AppScreen.RENEW)
+            val activeInAppSession = plansUiState.inAppCheckoutSession ?: bookingUiState.inAppCheckoutSession
+            if (activeInAppSession != null) {
+              InAppPaymentScreen(
+                gatewayTitle = activeInAppSession.title,
+                amount = activeInAppSession.amount,
+                htmlFormContent = activeInAppSession.htmlContent,
+                checkoutUrl = activeInAppSession.checkoutUrl,
+                onSuccess = { callbackUrl ->
+                  plansViewModel.clearInAppCheckoutSession()
+                  bookingViewModel.clearInAppCheckoutSession()
+                  if (activeInAppSession.isBooking) {
+                    setCurrentScreen(AppScreen.CONFIRM)
+                  } else {
+                    openViewBill(AppScreen.RENEW)
+                    val parsedPayload = PayUReturnHandler.parseReturnUrl(callbackUrl)
+                    val baseRecord = activeInAppSession.paymentRecord
+                    if (parsedPayload != null) {
+                      appScope.launch {
+                        val verifiedRecord =
+                          plansAndPaymentsRepository.upsertVerifiedPayUReturnPayment(
+                            payload = parsedPayload,
+                            fallbackSession = activeSession,
+                          )
+                        receiptViewModel.recordVerifiedPaymentAndOpenPdf(context, verifiedRecord)
+                        NotificationHelper.showHighPriorityAlert(
+                          context = appInstance,
+                          title = "Payment Received: ${verifiedRecord.displayTrackId}",
+                          body = "₹${verifiedRecord.amount} verified • Invoice ${verifiedRecord.displayInvoiceNo} generated • UTR: ${verifiedRecord.utr}",
+                          notificationKey = "payment_${verifiedRecord.id}",
+                          wakeScreen = true,
+                        )
+                      }
+                    } else if (baseRecord != null) {
+                      val verifiedRecord = baseRecord.copy(status = "SUCCESS")
+                      receiptViewModel.recordVerifiedPaymentAndOpenPdf(context, verifiedRecord)
+                      NotificationHelper.showHighPriorityAlert(
+                        context = appInstance,
+                        title = "Payment Received: ${verifiedRecord.displayTrackId}",
+                        body = "₹${verifiedRecord.amount} verified • Invoice ${verifiedRecord.displayInvoiceNo} generated",
+                        notificationKey = "payment_${verifiedRecord.id}",
+                        wakeScreen = true,
+                      )
+                    }
+                  }
                 },
                 onFailure = { _ ->
-                  plansViewModel.clearPayUCheckoutHtml()
+                  plansViewModel.clearInAppCheckoutSession()
+                  bookingViewModel.clearInAppCheckoutSession()
                 },
                 onCancel = {
-                  plansViewModel.clearPayUCheckoutHtml()
+                  plansViewModel.clearInAppCheckoutSession()
+                  bookingViewModel.clearInAppCheckoutSession()
                 },
               )
             } else {
@@ -742,30 +788,46 @@ class MainActivity : ComponentActivity() {
                 }
 
                 "VIEW_BILL" -> {
-                  val session = activeSession
-                  if (session != null) {
-                    ReceiptScreen(
-                      session = session,
-                      uiState = receiptUiState,
-                      onBackClick = {
-                        setCurrentScreen(
-                          if (previousScreen == AppScreen.LOGIN || previousScreen == AppScreen.VIEW_BILL) {
-                            AppScreen.DASHBOARD
-                          } else {
-                            previousScreen
-                          }
-                        )
-                      },
-                      onPrintClick = { activity, bill ->
-                        receiptViewModel.downloadAndPrintBill(activity, bill)
-                      },
-                      onDownloadPdfClick = { ctx, bill ->
-                        receiptViewModel.downloadPdfToDownloadsFolder(ctx, bill)
-                      },
-                      onShareClick = { ctx, bill -> receiptViewModel.shareBillPdf(ctx, bill) },
-                      onOpenPdfClick = { ctx, bill -> receiptViewModel.openBillPdf(ctx, bill) },
-                    )
-                  }
+                  ReceiptScreen(
+                    session = activeSession,
+                    uiState = receiptUiState,
+                    onBackClick = {
+                      setCurrentScreen(
+                        if (previousScreen == AppScreen.LOGIN || previousScreen == AppScreen.VIEW_BILL) {
+                          if (activeSession != null) AppScreen.DASHBOARD else AppScreen.HOME
+                        } else {
+                          previousScreen
+                        }
+                      )
+                    },
+                    onPrintClick = { activity, bill ->
+                      receiptViewModel.downloadAndPrintBill(activity, bill)
+                    },
+                    onDownloadPdfClick = { ctx, bill ->
+                      receiptViewModel.downloadPdfToDownloadsFolder(ctx, bill)
+                    },
+                    onShareClick = { ctx, bill -> receiptViewModel.shareBillPdf(ctx, bill) },
+                    onOpenPdfClick = { ctx, bill -> receiptViewModel.openBillPdf(ctx, bill) },
+                    selectedSubTab = billsSubTab,
+                    onSubTabSelected = { newTab ->
+                      billsSubTab = newTab
+                      if (newTab == 1 && activeSession != null && trackerUiState.unifiedItems.isEmpty() && !trackerUiState.isLoading) {
+                        trackerViewModel.trackForSessionOrPrefill(session = activeSession)
+                      }
+                    },
+                    onLookupQueryChange = receiptViewModel::onLookupQueryChange,
+                    onLookupBillsClick = receiptViewModel::lookupBillsByQuery,
+                    onClearLookupClick = receiptViewModel::clearLookup,
+                    onLoginClick = {
+                      pendingPostLoginScreenName = AppScreen.VIEW_BILL.name
+                      setPreviousScreen(AppScreen.VIEW_BILL)
+                      loginViewModel.resetAll()
+                      setCurrentScreen(AppScreen.LOGIN)
+                    },
+                    trackerUiState = trackerUiState,
+                    onTrackerQueryChange = trackerViewModel::onSearchQueryChange,
+                    onTrackerSearchClick = { trackerViewModel.search(activeSession) },
+                  )
                 }
 
                 "PLANS" -> {
@@ -837,11 +899,11 @@ class MainActivity : ComponentActivity() {
                     onBackClick = { setCurrentScreen(previousScreen) },
                     onChannelSelect = loginViewModel::selectChannel,
                     onIdentifierChange = loginViewModel::onIdentifierChange,
-                    onIdentifierFocusChange = {},
+                    onIdentifierFocusChange = loginViewModel::onIdentifierFocusChange,
                     onSendOtp = loginViewModel::sendOtp,
                     onResendOtp = loginViewModel::resendOtp,
                     onOtpChange = loginViewModel::onOtpChange,
-                    onOtpFocusChange = {},
+                    onOtpFocusChange = loginViewModel::onOtpFocusChange,
                     onVerifyOtp = {
                       loginViewModel.verifyOtp { session ->
                         activeSession = session
@@ -851,6 +913,10 @@ class MainActivity : ComponentActivity() {
                         if (postLogin != null) {
                           runCatching {
                             val targetEnum = AppScreen.valueOf(postLogin)
+                            if (targetEnum == AppScreen.VIEW_BILL) {
+                              receiptViewModel.resetFeedback()
+                              receiptViewModel.bindSession(session)
+                            }
                             setCurrentScreen(targetEnum)
                           }.onFailure { setCurrentScreen(AppScreen.DASHBOARD) }
                         } else {
@@ -933,19 +999,55 @@ class MainActivity : ComponentActivity() {
                     },
                     onOpenDashboardClick = { setCurrentScreen(AppScreen.DASHBOARD) },
                     onFiberPlansClick = { openPlans(isRenewal = false, from = AppScreen.HOME, initialTab = 0) },
+                    promoBanner = homeHubState.promoBanner,
                     onFlagshipOfferClick = {
-                      customerLogTracker.updateSelectedPlan("200 Mbps Unlimited Fiber @ ₹400/mo*")
+                      val banner = homeHubState.promoBanner
+                      val actionKey =
+                        if (banner.shouldUseRemotePoster) {
+                          banner.actionType.trim().uppercase(Locale.US)
+                        } else {
+                          PromoBannerConfig.ACTION_BOOK_CONNECTION
+                        }
+                      val selectedLabel =
+                        if (banner.shouldUseRemotePoster) "Promo Banner ($actionKey)"
+                        else "200 Mbps Unlimited Fiber @ ₹400/mo*"
+                      customerLogTracker.updateSelectedPlan(selectedLabel)
                       customerLogTracker.logAction(
-                        intent = "Tapped Flagship 200 Mbps Offer",
+                        intent = "Tapped Home Hero Poster ($actionKey)",
                         screenName = "Home",
-                        selectedPlan = "200 Mbps Unlimited Fiber @ ₹400/mo*",
+                        selectedPlan = selectedLabel,
                       )
-                      openPlans(
-                        isRenewal = false,
-                        from = AppScreen.HOME,
-                        preselectDays = 730,
-                        initialTab = 0,
-                      )
+                      when (actionKey) {
+                        "PLANS", "FIBER_PLANS", "INTERNET_PLANS", "ONLY_INTERNET" ->
+                          openPlans(isRenewal = false, from = AppScreen.HOME, initialTab = 0)
+                        "RENEW", "RENEW_PLAN" ->
+                          openPlans(isRenewal = true, from = AppScreen.HOME, initialTab = 0)
+                        "IPTV", "IPTV_PLANS", "OTT" ->
+                          openPlans(isRenewal = false, from = AppScreen.HOME, initialTab = 1)
+                        "SUPPORT", "COMPLAINT", "TICKET" ->
+                          openSupport(AppScreen.HOME)
+                        "VIEW_BILL", "BILL", "RECEIPT", "INVOICE" ->
+                          openViewBill(AppScreen.HOME)
+                        "TRACK", "TRACK_ID", "TRACK_CONNECTION" ->
+                          openTracker(AppScreen.HOME)
+                        "WIFI_RADAR", "RADAR", "SPEED_TEST" -> {
+                          setPreviousScreen(AppScreen.HOME)
+                          setCurrentScreen(AppScreen.WIFI_RADAR)
+                        }
+                        "LOGIN", "ACCOUNT", "DASHBOARD" -> {
+                          if (activeSession != null) {
+                            setCurrentScreen(AppScreen.DASHBOARD)
+                          } else {
+                            pendingPostLoginScreenName = null
+                            loginViewModel.resetAll()
+                            setCurrentScreen(AppScreen.LOGIN)
+                          }
+                        }
+                        else -> {
+                          bookingViewModel.resetForm()
+                          setCurrentScreen(AppScreen.BOOKING)
+                        }
+                      }
                     },
                     onOpenInternetPlansClick = { openPlans(isRenewal = false, from = AppScreen.HOME, initialTab = 0) },
                     onOpenIptvPlansClick = { openPlans(isRenewal = false, from = AppScreen.HOME, initialTab = 1) },

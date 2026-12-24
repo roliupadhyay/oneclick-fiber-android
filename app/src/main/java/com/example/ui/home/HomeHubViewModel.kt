@@ -12,6 +12,7 @@ import com.example.data.AppNotice
 import com.example.data.AppUpdateConfig
 import com.example.data.NoticeAndUpdateRepository
 import com.example.data.OneClickLinks
+import com.example.data.PromoBannerConfig
 import com.example.firebase.FirebaseProvider
 import com.example.notifications.NotificationHelper
 import com.example.update.ApkUpdateDownloader
@@ -36,6 +37,7 @@ data class HomeHubUiState(
   val availableUpdate: AppUpdateConfig? = null,
   val isUpdateDialogVisible: Boolean = false,
   val updateDownloadState: UpdateDownloadState = UpdateDownloadState.Idle,
+  val promoBanner: PromoBannerConfig = PromoBannerConfig(),
 )
 
 class HomeHubViewModel(application: Application) : AndroidViewModel(application) {
@@ -75,6 +77,7 @@ class HomeHubViewModel(application: Application) : AndroidViewModel(application)
     subscribeToCustomerTopic()
     observeLiveNotices()
     observeSerialUpdates()
+    observeLivePromoBanner()
   }
 
   fun bindCustomerIdentity(
@@ -94,24 +97,42 @@ class HomeHubViewModel(application: Application) : AndroidViewModel(application)
   private fun observeLiveNotices() {
     viewModelScope.launch(safeCoroutineHandler) {
       combine(
-        repository.observeNotices().catch { error ->
+        repository.observeNoticeEvents().catch { error ->
           Log.w(TAG, "Notices listener error: ${error.message}")
-          emit(emptyList())
+          emit(NoticeAndUpdateRepository.NoticesSnapshotEvent(emptyList()))
         },
         customerIdsFlow,
         manuallyDismissedPopupIds,
         manuallyOpenedPopup,
-      ) { allActiveNotices, customerIds, sessionDismissed, manualPopup ->
+      ) { event, customerIds, sessionDismissed, manualPopup ->
         Quadruple(
-          allActiveNotices.filter { it.isVisibleTo(customerIds) },
+          event.activeNotices.filter { it.isVisibleTo(customerIds) },
+          event.removedIds,
           sessionDismissed,
           manualPopup,
-          customerIds,
         )
-      }.collect { (visibleNotices, sessionDismissed, manualPopup, _) ->
-        val seenIds = readStringSet(KEY_SEEN_NOTICE_IDS)
+      }.collect { (visibleNotices, removedIds, sessionDismissed, manualPopup) ->
+        val seenIds = readStringSet(KEY_SEEN_NOTICE_IDS).toMutableSet()
         val notifiedIds = readStringSet(KEY_NOTIFIED_NOTICE_IDS).toMutableSet()
-        val acknowledgedPopupIds = readStringSet(KEY_DISMISSED_POPUP_IDS) + sessionDismissed
+        val persistedDismissed = readStringSet(KEY_DISMISSED_POPUP_IDS).toMutableSet()
+
+        if (removedIds.isNotEmpty()) {
+          // Immediately cancel any lingering system notification & clear tracking sets
+          removedIds.forEach { removedId ->
+            NotificationHelper.cancelAlert(getApplication(), "notice_$removedId")
+          }
+          val removedNotified = notifiedIds.removeAll(removedIds)
+          val removedSeen = seenIds.removeAll(removedIds)
+          val removedDismissed = persistedDismissed.removeAll(removedIds)
+          if (removedNotified) saveStringSet(KEY_NOTIFIED_NOTICE_IDS, notifiedIds)
+          if (removedSeen) saveStringSet(KEY_SEEN_NOTICE_IDS, seenIds)
+          if (removedDismissed) saveStringSet(KEY_DISMISSED_POPUP_IDS, persistedDismissed)
+          if (sessionDismissed.any { it in removedIds }) {
+            manuallyDismissedPopupIds.update { it - removedIds }
+          }
+        }
+
+        val acknowledgedPopupIds = persistedDismissed + (sessionDismissed - removedIds)
 
         if (!hasCompletedInitialNoticeSync) {
           hasCompletedInitialNoticeSync = true
@@ -143,6 +164,18 @@ class HomeHubViewModel(application: Application) : AndroidViewModel(application)
             visibleNotices.count { it.id.isNotBlank() && it.id !in seenIds }
           }
 
+        // Validate any manually opened popup against the live active visibleNotices snapshot.
+        // If deleted (`DocumentChange.Type.REMOVED`), toggled OFF, or retargeted away, close instantly!
+        val visibleById = visibleNotices.associateBy { it.id }
+        val validatedManualPopup =
+          manualPopup?.let { opened ->
+            if (opened.id in removedIds) null else visibleById[opened.id]
+          }
+        if (manualPopup != null && validatedManualPopup == null) {
+          NotificationHelper.cancelAlert(getApplication(), "notice_${manualPopup.id}")
+          manuallyOpenedPopup.value = null
+        }
+
         val nextAutoPopup =
           visibleNotices
             .sortedWith(
@@ -158,7 +191,7 @@ class HomeHubViewModel(application: Application) : AndroidViewModel(application)
           state.copy(
             notices = visibleNotices,
             unreadCount = unreadCount,
-            activePopupNotice = manualPopup ?: nextAutoPopup,
+            activePopupNotice = validatedManualPopup ?: nextAutoPopup,
           )
         }
       }
@@ -186,7 +219,12 @@ class HomeHubViewModel(application: Application) : AndroidViewModel(application)
   }
 
   fun showPopupNotice(notice: AppNotice) {
-    manuallyOpenedPopup.value = notice
+    val liveMatch = _uiState.value.notices.firstOrNull { it.id == notice.id && it.active }
+    if (liveMatch != null) {
+      manuallyOpenedPopup.value = liveMatch
+    } else {
+      manuallyOpenedPopup.value = null
+    }
   }
 
   private fun observeSerialUpdates() {
@@ -225,6 +263,20 @@ class HomeHubViewModel(application: Application) : AndroidViewModel(application)
                   (state.isUpdateDialogVisible || config?.versionCode != dismissedUpdateVersionCode),
             )
           }
+        }
+    }
+  }
+
+  private fun observeLivePromoBanner() {
+    viewModelScope.launch(safeCoroutineHandler) {
+      repository
+        .observePromoBannerConfig()
+        .catch { error ->
+          Log.w(TAG, "Promo banner listener error: ${error.message}")
+          emit(PromoBannerConfig())
+        }
+        .collect { config ->
+          _uiState.update { state -> state.copy(promoBanner = config) }
         }
     }
   }

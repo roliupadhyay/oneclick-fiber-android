@@ -203,6 +203,15 @@ object NotificationHelper {
     }
   }
 
+  fun cancelAlert(context: Context, notificationKey: String) {
+    runCatching {
+      val appContext = context.applicationContext ?: context
+      NotificationManagerCompat.from(appContext).cancel(notificationKey.hashCode())
+    }.onFailure { error ->
+      Log.w(TAG, "Alert notification cancel skipped: ${error.message}")
+    }
+  }
+
   fun showUpdateAvailableNotification(
     context: Context,
     versionLabel: String,

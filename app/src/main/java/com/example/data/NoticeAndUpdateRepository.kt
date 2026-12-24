@@ -1,6 +1,7 @@
 package com.example.data
 
 import com.google.firebase.Timestamp
+import com.google.firebase.firestore.DocumentChange
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestore
 import java.net.HttpURLConnection
@@ -16,34 +17,93 @@ import org.json.JSONObject
 
 class NoticeAndUpdateRepository(private val firestore: FirebaseFirestore?) {
 
+  data class NoticesSnapshotEvent(
+    val activeNotices: List<AppNotice>,
+    val removedIds: Set<String> = emptySet(),
+  )
+
   fun observeNotices(): Flow<List<AppNotice>> = callbackFlow {
+    observeNoticeEvents().collect { event -> trySend(event.activeNotices) }
+  }
+
+  /**
+   * Real-time listener on `(default)` Firestore DB `notices` collection (project `oneclick-internet`).
+   * Explicitly handles [DocumentChange.Type.REMOVED] and any toggled-OFF state (`active = false`,
+   * `isActive = false`, `enabled = false`, `visible = false`, or inactive `status`) so deleted or
+   * deactivated broadcast (`All Customers`) and targeted (`Single User ID`) notices vanish instantly.
+   */
+  fun observeNoticeEvents(): Flow<NoticesSnapshotEvent> = callbackFlow {
     val db = firestore
     if (db == null) {
-      trySend(emptyList())
+      trySend(NoticesSnapshotEvent(emptyList()))
       awaitClose {}
       return@callbackFlow
     }
     val path = OneClickLinks.NOTICES_COLLECTION
+    val liveNotices = linkedMapOf<String, AppNotice>()
+
     val registration =
       db
         .collection(path)
-        .whereEqualTo("active", true)
         .limit(50)
         .addSnapshotListener { snapshot, error ->
           if (error != null) {
             handleFirestoreError(error, OperationType.LIST, path)
-            trySend(emptyList())
+            val removed = liveNotices.keys.toSet()
+            liveNotices.clear()
+            trySend(NoticesSnapshotEvent(activeNotices = emptyList(), removedIds = removed))
             return@addSnapshotListener
           }
 
-          val notices =
-            snapshot
-              ?.documents
-              ?.mapNotNull { doc -> doc.toAppNoticeOrNull() }
-              ?.sortedByDescending { it.createdAt?.toDate()?.time ?: 0L }
-              .orEmpty()
+          if (snapshot == null) return@addSnapshotListener
 
-          trySend(notices)
+          val removedIds = linkedSetOf<String>()
+
+          // 1. Explicitly handle incremental document changes (especially REMOVED / toggled-OFF)
+          for (change in snapshot.documentChanges) {
+            val doc = change.document
+            val docId = doc.id
+            when (change.type) {
+              DocumentChange.Type.REMOVED -> {
+                liveNotices.remove(docId)
+                removedIds.add(docId)
+              }
+              DocumentChange.Type.ADDED,
+              DocumentChange.Type.MODIFIED -> {
+                val parsed = doc.toAppNoticeOrNull()
+                if (parsed == null) {
+                  if (liveNotices.remove(docId) != null || change.type == DocumentChange.Type.MODIFIED) {
+                    removedIds.add(docId)
+                  }
+                } else {
+                  liveNotices[docId] = parsed
+                }
+              }
+            }
+          }
+
+          // 2. Full snapshot reconciliation so zero stale notice IDs can ever linger
+          val activeDocIds = snapshot.documents.map { it.id }.toSet()
+          val staleKeys = liveNotices.keys.filter { it !in activeDocIds }
+          staleKeys.forEach { staleId ->
+            liveNotices.remove(staleId)
+            removedIds.add(staleId)
+          }
+          snapshot.documents.forEach { doc ->
+            val parsed = doc.toAppNoticeOrNull()
+            if (parsed == null) {
+              if (liveNotices.remove(doc.id) != null) {
+                removedIds.add(doc.id)
+              }
+            } else {
+              liveNotices[doc.id] = parsed
+            }
+          }
+
+          val sorted =
+            liveNotices.values.sortedByDescending { it.createdAt?.toDate()?.time ?: 0L }
+
+          trySend(NoticesSnapshotEvent(activeNotices = sorted, removedIds = removedIds))
         }
 
     awaitClose { registration.remove() }
@@ -101,6 +161,38 @@ class NoticeAndUpdateRepository(private val firestore: FirebaseFirestore?) {
     awaitClose { registration.remove() }
   }
 
+  /**
+   * Real-time listener on `app_config/promo_banners` inside `(default)` Firestore DB
+   * (project `oneclick-internet`). Emits default inactive config when missing or on error so
+   * the Home Screen falls back cleanly to `R.drawable.promo_banner_main`.
+   */
+  fun observePromoBannerConfig(): Flow<PromoBannerConfig> = callbackFlow {
+    val db = firestore
+    if (db == null) {
+      trySend(PromoBannerConfig())
+      awaitClose {}
+      return@callbackFlow
+    }
+    val path = "${OneClickLinks.UPDATE_CONFIG_COLLECTION}/${OneClickLinks.PROMO_BANNERS_DOCUMENT}"
+    val registration =
+      db
+        .collection(OneClickLinks.UPDATE_CONFIG_COLLECTION)
+        .document(OneClickLinks.PROMO_BANNERS_DOCUMENT)
+        .addSnapshotListener { snapshot, error ->
+          if (error != null) {
+            handleFirestoreError(error, OperationType.GET, path)
+            trySend(PromoBannerConfig())
+            return@addSnapshotListener
+          }
+
+          val config =
+            snapshot?.takeIf { it.exists() }?.toPromoBannerConfig() ?: PromoBannerConfig()
+          trySend(config)
+        }
+
+    awaitClose { registration.remove() }
+  }
+
   private suspend fun fetchLatestGitHubReleaseConfig(): AppUpdateConfig? =
     withContext(Dispatchers.IO) {
       runCatching {
@@ -122,10 +214,33 @@ class NoticeAndUpdateRepository(private val firestore: FirebaseFirestore?) {
       }.getOrNull()
     }
 
+  private fun isFlagOff(raw: Any?): Boolean =
+    when (raw) {
+      is Boolean -> !raw
+      is Number -> raw.toInt() == 0
+      is String -> {
+        val norm = raw.trim().lowercase()
+        norm == "false" || norm == "0" || norm == "off" || norm == "no" ||
+          norm == "inactive" || norm == "disabled" || norm == "hidden" || norm == "deleted"
+      }
+      else -> false
+    }
+
   private fun DocumentSnapshot.toAppNoticeOrNull(): AppNotice? {
     val data = data ?: return null
-    val active = (data["active"] as? Boolean) ?: true
-    if (!active) return null
+    val statusStr = (data["status"] as? String)?.trim()?.lowercase().orEmpty()
+    val statusOff =
+      statusStr in setOf("inactive", "off", "disabled", "deleted", "archived", "hidden", "expired")
+    if (
+      statusOff ||
+        isFlagOff(data["active"]) ||
+        isFlagOff(data["isActive"]) ||
+        isFlagOff(data["enabled"]) ||
+        isFlagOff(data["visible"])
+    ) {
+      return null
+    }
+    val active = true
 
     val titleEn = (data["titleEn"] as? String)?.trim().orEmpty()
     val titleMr = (data["titleMr"] as? String)?.trim().orEmpty()
@@ -163,7 +278,22 @@ class NoticeAndUpdateRepository(private val firestore: FirebaseFirestore?) {
           "normal"
         }
       }
-    val targetUserId = (data["targetUserId"] as? String)?.trim().orEmpty()
+    val rawTargetUserId =
+      listOf("targetUserId", "targetUser", "userId", "subscriberId", "customerId")
+        .firstNotNullOfOrNull { key -> (data[key] as? String)?.trim()?.takeIf(String::isNotBlank) }
+        .orEmpty()
+    val targetUserId =
+      if (
+        rawTargetUserId.equals("all", ignoreCase = true) ||
+          rawTargetUserId.equals("all_customers", ignoreCase = true) ||
+          rawTargetUserId.equals("all customers", ignoreCase = true) ||
+          rawTargetUserId.equals("broadcast", ignoreCase = true) ||
+          rawTargetUserId.equals("everyone", ignoreCase = true)
+      ) {
+        ""
+      } else {
+        rawTargetUserId
+      }
     val area = (data["area"] as? String)?.trim().orEmpty()
 
     return AppNotice(
@@ -207,6 +337,21 @@ class NoticeAndUpdateRepository(private val firestore: FirebaseFirestore?) {
       apkUrl = apkUrl.ifBlank { OneClickLinks.DEFAULT_APK_UPDATE_URL },
       releaseNotes = releaseNotes,
       updatedAt = updatedAt,
+    )
+  }
+
+  private fun DocumentSnapshot.toPromoBannerConfig(): PromoBannerConfig {
+    val data = data ?: return PromoBannerConfig()
+    val active = (data["active"] as? Boolean) ?: false
+    val imageUrl = (data["imageUrl"] as? String)?.trim().orEmpty()
+    val actionType =
+      (data["actionType"] as? String)?.trim().orEmpty().ifBlank {
+        PromoBannerConfig.ACTION_BOOK_CONNECTION
+      }
+    return PromoBannerConfig(
+      imageUrl = imageUrl,
+      active = active,
+      actionType = actionType,
     )
   }
 

@@ -208,7 +208,7 @@ fun InstallationTrackerScreen(
               }
             }
 
-            uiState.bookings.isEmpty() -> {
+            uiState.unifiedItems.isEmpty() && uiState.bookings.isEmpty() -> {
               item {
                 Surface(
                   shape = MaterialTheme.shapes.large,
@@ -248,6 +248,12 @@ fun InstallationTrackerScreen(
               }
             }
 
+            uiState.unifiedItems.isNotEmpty() -> {
+              items(items = uiState.unifiedItems, key = { it.uniqueKey }) { item ->
+                TrackedRequestCard(item = item, dateFormatter = dateFormatter)
+              }
+            }
+
             else -> {
               items(items = uiState.bookings, key = { it.bookingId }) { booking ->
                 TrackedBookingCard(booking = booking, dateFormatter = dateFormatter)
@@ -256,6 +262,235 @@ fun InstallationTrackerScreen(
           }
         }
       }
+    }
+  }
+}
+
+@Composable
+fun TrackedRequestCard(
+  item: com.example.data.BookingRepository.TrackedRequestItem,
+  dateFormatter: SimpleDateFormat,
+  modifier: Modifier = Modifier,
+) {
+  val colorScheme = MaterialTheme.colorScheme
+  val dateText =
+    remember(item.timestampMillis) {
+      if (item.timestampMillis > 0L) dateFormatter.format(java.util.Date(item.timestampMillis))
+      else "Recently updated"
+    }
+  val isDone = item.stepIndex >= 3
+  val badgeTint =
+    when (item.type) {
+      com.example.data.BookingRepository.TrackedRequestType.NEW_CONNECTION -> colorScheme.primary
+      com.example.data.BookingRepository.TrackedRequestType.RENEWAL -> VerificationSuccessEmerald
+      com.example.data.BookingRepository.TrackedRequestType.COMPLAINT -> VerificationErrorRed
+    }
+
+  Surface(
+    shape = MaterialTheme.shapes.large,
+    color = colorScheme.surface,
+    border = BorderStroke(1.dp, if (isDone) VerificationSuccessEmerald.copy(alpha = 0.55f) else colorScheme.primary.copy(alpha = 0.35f)),
+    modifier = modifier.fillMaxWidth().testTag("tracked_request_card_${item.uniqueKey}"),
+  ) {
+    Column(
+      modifier = Modifier.fillMaxWidth().padding(16.dp),
+      verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Row(
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          modifier = Modifier.weight(1f),
+        ) {
+          Surface(
+            shape = RoundedCornerShape(8.dp),
+            color = badgeTint.copy(alpha = 0.14f),
+          ) {
+            Text(
+              text = item.type.badgeLabel,
+              style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+              color = badgeTint,
+              modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+            )
+          }
+          Column(modifier = Modifier.weight(1f)) {
+            Text(
+              text = item.trackId,
+              style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+              color = colorScheme.onSurface,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+              text = dateText,
+              style = MaterialTheme.typography.labelSmall,
+              color = colorScheme.onSurfaceVariant,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+            )
+          }
+        }
+        Surface(
+          shape = RoundedCornerShape(50),
+          color =
+            if (isDone) VerificationSuccessEmerald.copy(alpha = 0.16f)
+            else colorScheme.secondaryContainer,
+        ) {
+          Text(
+            text = item.statusLabel.uppercase(Locale.ROOT),
+            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+            color = if (isDone) VerificationSuccessEmerald else colorScheme.secondary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+          )
+        }
+      }
+
+      Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(
+          text = item.title,
+          style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+          color = colorScheme.onSurface,
+        )
+        if (item.subtitle.isNotBlank()) {
+          Text(
+            text = item.subtitle,
+            style = MaterialTheme.typography.bodySmall,
+            color = colorScheme.onSurfaceVariant,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+          )
+        }
+        if (item.extraMeta.isNotBlank()) {
+          Text(
+            text = item.extraMeta,
+            style = MaterialTheme.typography.labelSmall,
+            color = colorScheme.primary,
+          )
+        }
+      }
+
+      HorizontalDivider(color = colorScheme.outline.copy(alpha = 0.6f))
+
+      FourStepProgressBar(
+        currentStep = item.stepIndex,
+        finalStepLabel = item.finalStepLabel,
+        technicianName = item.technicianName,
+        technicianPhone = item.technicianPhone,
+      )
+
+      if (item.completionOtp.isNotBlank()) {
+        SafeCompletionOtpBox(
+          completionOtp = item.completionOtp,
+          testTag = "tracker_safe_otp_box_${item.uniqueKey}",
+        )
+      }
+    }
+  }
+}
+
+@Composable
+private fun FourStepProgressBar(
+  currentStep: Int,
+  finalStepLabel: String,
+  technicianName: String,
+  technicianPhone: String,
+) {
+  val colorScheme = MaterialTheme.colorScheme
+  val steps =
+    listOf(
+      "Submitted",
+      "Verified",
+      "Technician Assigned",
+      finalStepLabel,
+    )
+
+  Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      steps.forEachIndexed { index, _ ->
+        val active = index <= currentStep
+        val isCurrent = index == currentStep
+        val dotColor =
+          when {
+            active && index == 3 -> VerificationSuccessEmerald
+            active -> colorScheme.primary
+            else -> colorScheme.outline
+          }
+
+        Box(
+          modifier =
+            Modifier.size(if (isCurrent) 22.dp else 18.dp)
+              .background(dotColor, shape = androidx.compose.foundation.shape.CircleShape),
+          contentAlignment = Alignment.Center,
+        ) {
+          Text(
+            text = if (active) "✓" else "${index + 1}",
+            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+            color = if (active) colorScheme.onPrimary else colorScheme.onSurfaceVariant,
+          )
+        }
+
+        if (index < steps.lastIndex) {
+          Box(
+            modifier =
+              Modifier.weight(1f)
+                .height(3.dp)
+                .background(
+                  if (index < currentStep) colorScheme.primary
+                  else colorScheme.outline.copy(alpha = 0.5f)
+                )
+          )
+        }
+      }
+    }
+
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+      steps.forEachIndexed { index, label ->
+        val active = index <= currentStep
+        Text(
+          text = label,
+          style = MaterialTheme.typography.labelSmall.copy(
+            fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
+          ),
+          color =
+            when {
+              active && index == 3 -> VerificationSuccessEmerald
+              active -> colorScheme.onSurface
+              else -> colorScheme.onSurfaceVariant
+            },
+          textAlign =
+            when (index) {
+              0 -> TextAlign.Start
+              steps.lastIndex -> TextAlign.End
+              else -> TextAlign.Center
+            },
+          maxLines = 2,
+          overflow = TextOverflow.Ellipsis,
+          modifier = Modifier.weight(1f).padding(horizontal = 2.dp),
+        )
+      }
+    }
+
+    if (technicianName.isNotBlank()) {
+      val techLine =
+        if (technicianPhone.isNotBlank()) "Assigned Technician: $technicianName ($technicianPhone)"
+        else "Assigned Technician: $technicianName"
+      Text(
+        text = techLine,
+        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+        color = colorScheme.primary,
+      )
     }
   }
 }

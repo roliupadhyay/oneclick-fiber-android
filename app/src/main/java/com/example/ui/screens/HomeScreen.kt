@@ -100,6 +100,7 @@ import com.example.auth.VerifiedCustomerSession
 import com.example.data.AppNotice
 import com.example.data.AppUpdateConfig
 import com.example.data.OneClickLinks
+import com.example.data.PromoBannerConfig
 import com.example.data.SupportTicketCreatedResult
 import com.example.ui.components.AnimatedFlagshipOfferHeroCard
 import com.example.ui.components.GoogleReviewsSectionCard
@@ -128,6 +129,7 @@ fun OneClickHomeScreen(
   onCustomerLoginClick: (() -> Unit)? = null,
   onOpenDashboardClick: () -> Unit = {},
   onFiberPlansClick: () -> Unit = {},
+  promoBanner: PromoBannerConfig = PromoBannerConfig(),
   onFlagshipOfferClick: () -> Unit = onFiberPlansClick,
   onOpenInternetPlansClick: () -> Unit = onFiberPlansClick,
   onOpenIptvPlansClick: () -> Unit = onFiberPlansClick,
@@ -238,8 +240,9 @@ fun OneClickHomeScreen(
               )
             }
 
-            // MyJio-Style Animated "200 Mbps Unlimited Fiber @ ₹400/month*" Hero Card
+            // MyJio-Style Animated Hero Poster Banner (live from app_config/promo_banners with default fallback)
             AnimatedFlagshipOfferHeroCard(
+              promoBanner = promoBanner,
               onOfferClick = onFlagshipOfferClick,
             )
 
@@ -849,7 +852,7 @@ private fun RoyalBlueOfferBanner(
           color = Color.White,
         )
         Text(
-          text = "Plans starting from ₹500/mo • Free Dual-Band Router on Long-Term Subscriptions",
+          text = "Plans starting from ₹500/mo • High Speed • Unlimited Data • Stable Connection",
           style = MaterialTheme.typography.bodyMedium,
           color = Color.White.copy(alpha = 0.85f),
         )

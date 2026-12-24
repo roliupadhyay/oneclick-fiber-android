@@ -34,6 +34,10 @@ val OnElectricCyanContainer = RoyalBluePrimary
 val VerificationErrorRed = Color(0xFFEF4444)
 val VerificationSuccessEmerald = Color(0xFF10B981)
 
+val EmblemElectricCyan = Color(0xFF00D4FF)
+val EmblemRoseRed = Color(0xFFDC2626)
+val EmblemEmeraldGreen = Color(0xFF16A34A)
+
 val ReceiptPaperWhite = Color(0xFFFFFFFF)
 val ReceiptPaperSubtle = Color(0xFFF8FAFC)
 val ReceiptPaperBorder = Color(0xFFCBD5E1)

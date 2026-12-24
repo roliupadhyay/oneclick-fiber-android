@@ -57,17 +57,40 @@ data class AppNotice(
 
   /** Returns true when this notice is targeted at a single customer User ID. */
   val isTargeted: Boolean
-    get() = targetUserId.isNotBlank()
+    get() = normalizedTargetUserId.isNotEmpty()
+
+  /** Normalized target User ID; empty for All Customers broadcasts. */
+  val normalizedTargetUserId: String
+    get() {
+      val t = targetUserId.trim()
+      return if (
+        t.isEmpty() ||
+          t.equals("all", ignoreCase = true) ||
+          t.equals("all_customers", ignoreCase = true) ||
+          t.equals("all customers", ignoreCase = true) ||
+          t.equals("broadcast", ignoreCase = true) ||
+          t.equals("everyone", ignoreCase = true)
+      ) {
+        ""
+      } else {
+        t
+      }
+    }
 
   /**
    * Returns true if this active notice should be visible to a customer holding [customerIds].
-   * Broadcast notices (blank `targetUserId`) are visible to all customers.
+   * Broadcast notices (blank / "all" `targetUserId`) are visible to all customers.
    */
   fun isVisibleTo(customerIds: Set<String>): Boolean {
     if (!active) return false
-    val target = targetUserId.trim()
+    val target = normalizedTargetUserId
     if (target.isEmpty()) return true
-    return customerIds.any { it.trim().equals(target, ignoreCase = true) }
+    val targetDigits = target.filter(Char::isDigit).takeLast(10)
+    return customerIds.any { id ->
+      val clean = id.trim()
+      clean.equals(target, ignoreCase = true) ||
+        (targetDigits.length == 10 && clean.filter(Char::isDigit).takeLast(10) == targetDigits)
+    }
   }
 }
 
@@ -81,6 +104,27 @@ data class AppUpdateConfig(
   val updatedAt: Timestamp? = null,
 )
 
+@Keep
+@IgnoreExtraProperties
+data class PromoBannerConfig(
+  val imageUrl: String = "",
+  val active: Boolean = false,
+  val actionType: String = ACTION_BOOK_CONNECTION,
+) {
+  /** True only when the operator activated a remote banner with a valid HTTP/HTTPS poster URL. */
+  val shouldUseRemotePoster: Boolean
+    get() {
+      val trimmed = imageUrl.trim()
+      return active &&
+        (trimmed.startsWith("https://", ignoreCase = true) ||
+          trimmed.startsWith("http://", ignoreCase = true))
+    }
+
+  companion object {
+    const val ACTION_BOOK_CONNECTION = "BOOK_CONNECTION"
+  }
+}
+
 object OneClickLinks {
   const val DEFAULT_APK_UPDATE_URL =
     "https://github.com/roliupadhyay/oneclick-fiber-android/releases/latest/download/OneClickFiber-latest.apk"
@@ -93,5 +137,6 @@ object OneClickLinks {
   const val WEBSITE_URL = "https://oneclickinternetbroadbandservices.com"
   const val UPDATE_CONFIG_COLLECTION = "app_config"
   const val UPDATE_CONFIG_DOCUMENT = "customer_android_update"
+  const val PROMO_BANNERS_DOCUMENT = "promo_banners"
   const val NOTICES_COLLECTION = "notices"
 }

@@ -245,6 +245,7 @@ fun CustomerProfileScreen(
                 value = uiState.userId,
                 onValueChange = onUserIdChange,
                 label = { Text(stringResource(id = R.string.profile_field_userid)) },
+                placeholder = { Text(stringResource(id = R.string.profile_field_userid_hint)) },
                 singleLine = true,
                 shape = MaterialTheme.shapes.medium,
                 colors = fieldColors,

@@ -345,18 +345,5 @@ object MultiGatewayCheckoutClient {
       }
     }
 
-  fun launchCheckoutUrl(context: Context, checkoutUrl: String): Boolean {
-    return if (checkoutUrl.startsWith("upi://", ignoreCase = true)) {
-      runCatching {
-        val upiIntent =
-          Intent(Intent.ACTION_VIEW, Uri.parse(checkoutUrl)).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-          }
-        context.startActivity(upiIntent)
-        true
-      }.getOrDefault(false)
-    } else {
-      PayUCheckoutClient.launchInCustomTab(context, checkoutUrl)
-    }
-  }
+
 }

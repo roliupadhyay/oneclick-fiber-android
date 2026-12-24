@@ -164,7 +164,7 @@
     <string name="renew_identifier_title">Enter Account to Renew</string>
     <string name="plans_identifier_optional_title">Optional: Link User ID or Mobile</string>
     <string name="field_userid_or_mobile">User ID or Registered Mobile</string>
-    <string name="field_userid_or_mobile_hint">e.g. ocf_user123 or 9876543210</string>
+    <string name="field_userid_or_mobile_hint">Enter User ID or Mobile Number</string>
     <string name="plan_popular_badge">POPULAR</string>
     <string name="plan_no_extra_gst">No Extra GST</string>
     <string name="plan_rate_on_request">Ask for Rate</string>
@@ -172,8 +172,20 @@
     <string name="plan_ask_whatsapp_rate">Confirm Rate on WhatsApp</string>
 
     <string name="receipt_cta_button">View Bill</string>
-    <string name="receipt_screen_title">View Bill</string>
-    <string name="receipt_screen_subtitle">Verified customer PDF bills • Login protected</string>
+    <string name="receipt_screen_title">Bills &amp; Track</string>
+    <string name="receipt_screen_subtitle">A4 PDF Invoices • Live Request Tracker</string>
+    <string name="bills_tab_invoices">🧾 My A4 Bills</string>
+    <string name="bills_tab_tracker">📍 Live Track ID</string>
+    <string name="bills_lookup_title">Find Your A4 Invoices</string>
+    <string name="bills_lookup_subtitle">Enter your User ID or registered Mobile Number to view &amp; download invoices, or log in with OTP.</string>
+    <string name="bills_lookup_button">Find My Bills</string>
+    <string name="bills_lookup_otp_button">Login with OTP</string>
+    <string name="bills_lookup_or">OR</string>
+    <string name="bills_lookup_active_label">Showing bills for %1$s</string>
+    <string name="bills_lookup_change">Change</string>
+    <string name="bills_invoice_no_label">Invoice No.</string>
+    <string name="bills_gateway_label">Gateway</string>
+    <string name="bills_utr_label">Bank UTR</string>
     <string name="bills_current_heading">Current / Latest Bill</string>
     <string name="bills_previous_heading">Previous Bills History</string>
     <string name="bills_empty_title">No bills found yet</string>
@@ -194,6 +206,7 @@
     <string name="profile_screen_subtitle">Manage account details &amp; router requests</string>
     <string name="profile_section_title">Account Details</string>
     <string name="profile_field_userid">User ID / Subscriber ID</string>
+    <string name="profile_field_userid_hint">Enter User ID</string>
     <string name="profile_field_current_address">Current Building / Area</string>
     <string name="profile_save_button">Save Profile</string>
 
@@ -248,12 +261,12 @@
     <!-- Connection Installation Tracker -->
     <string name="tracker_screen_title">Track Connection</string>
     <string name="tracker_screen_subtitle">Live installation status • Kalyan East (421306)</string>
-    <string name="tracker_search_label">Registered Mobile or Booking ID</string>
-    <string name="tracker_search_hint">e.g. 9876543210 or Booking ID</string>
+    <string name="tracker_search_label">Track ID or Mobile Number</string>
+    <string name="tracker_search_hint">Enter Track ID or Mobile Number</string>
     <string name="tracker_search_button">Track Status</string>
-    <string name="tracker_empty_title">No booking found</string>
-    <string name="tracker_empty_subtitle">Enter the 10-digit mobile number or Booking ID used for your ₹300/- connection booking.</string>
-    <string name="tracker_prompt_subtitle">Enter your 10-digit mobile number or Booking ID above to check real-time installation progress.</string>
+    <string name="tracker_empty_title">No request found</string>
+    <string name="tracker_empty_subtitle">Double-check your Track ID or registered 10-digit Mobile Number and try again.</string>
+    <string name="tracker_prompt_subtitle">Track any new connection, renewal, or complaint request live from Submitted to Activated / Resolved.</string>
     <string name="home_track_connection_button">Track Booking</string>
     <string name="dashboard_tracker_button">Track Booking</string>
     <string name="dashboard_help_refer_button">Refer (1 Month Free) &amp; Router Help</string>

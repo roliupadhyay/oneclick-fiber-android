@@ -8,6 +8,7 @@ import com.example.data.IptvPlan
 import com.example.data.IptvPlanCatalog
 import com.example.data.PlansAndPaymentsRepository
 import com.example.data.TrackingAndInvoiceHelper
+import com.example.payment.InAppCheckoutSession
 import com.example.payment.MultiGatewayCheckoutClient
 import com.example.payment.PaymentGateway
 import com.example.payment.PaymentGatewaysConfig
@@ -27,6 +28,7 @@ data class IptvPlansUiState(
   val gatewayConfig: PaymentGatewaysConfig = PaymentGatewaysConfig(),
   val enabledGateways: List<PaymentGateway> = PaymentGatewaysConfig().enabledGateways(),
   val selectedGateway: PaymentGateway? = PaymentGateway.PAYU,
+  val inAppCheckoutSession: InAppCheckoutSession? = null,
 )
 
 class IptvPlansViewModel(
@@ -133,19 +135,14 @@ class IptvPlansViewModel(
               )
             }
           }
-          val launched = MultiGatewayCheckoutClient.launchCheckoutUrl(context, session.checkoutUrl)
           _uiState.update {
             it.copy(
               payingPlanId = null,
-              checkoutMessage =
-                if (launched) {
-                  "${activeGateway.displayName} checkout opened for ${plan.title} (₹$price). Track ID: $trackId | Invoice: $invoiceNo"
-                } else {
-                  null
-                },
-              checkoutError =
-                if (launched) null
-                else "Could not open ${activeGateway.displayName} checkout.",
+              inAppCheckoutSession = InAppCheckoutSession(
+                title = "🔒 Secure ${activeGateway.displayName} Checkout",
+                amount = price.toDouble(),
+                checkoutUrl = session.checkoutUrl,
+              ),
             )
           }
         }
@@ -158,5 +155,9 @@ class IptvPlansViewModel(
           }
         }
     }
+  }
+
+  fun clearInAppCheckoutSession() {
+    _uiState.update { it.copy(inAppCheckoutSession = null) }
   }
 }

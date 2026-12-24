@@ -9,6 +9,8 @@ import com.example.data.BookingRepository
 import com.example.data.CustomerLogTracker
 import com.example.ui.components.VerificationBadgeState
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -31,19 +33,26 @@ data class CustomerLoginUiState(
   val statusMessage: String? = null,
   val isSendingOtp: Boolean = false,
   val isVerifyingOtp: Boolean = false,
+  val verifyingSecondsLeft: Int = 0,
   val resendSecondsLeft: Int = 0,
   val verifiedSession: VerifiedCustomerSession? = null,
 ) {
   val overallBadge: VerificationBadgeState
     get() =
       if (otpSent) {
-        if (otpBadge != VerificationBadgeState.IDLE) otpBadge
-        else if (otpFocused) VerificationBadgeState.SCANNING
-        else VerificationBadgeState.IDLE
+        when {
+          isVerifyingOtp -> VerificationBadgeState.SCANNING
+          otpBadge != VerificationBadgeState.IDLE -> otpBadge
+          otpFocused -> VerificationBadgeState.SCANNING
+          else -> VerificationBadgeState.IDLE
+        }
       } else {
-        if (identifierBadge != VerificationBadgeState.IDLE) identifierBadge
-        else if (identifierFocused) VerificationBadgeState.SCANNING
-        else VerificationBadgeState.IDLE
+        when {
+          isSendingOtp -> VerificationBadgeState.SCANNING
+          identifierBadge != VerificationBadgeState.IDLE -> identifierBadge
+          identifierFocused -> VerificationBadgeState.SCANNING
+          else -> VerificationBadgeState.IDLE
+        }
       }
 }
 
@@ -55,11 +64,13 @@ class CustomerLoginViewModel(
   val uiState: StateFlow<CustomerLoginUiState> = _uiState.asStateFlow()
 
   private var countdownJob: Job? = null
+  private var verifyCountdownJob: Job? = null
   private var successNavigationJob: Job? = null
 
   fun selectChannel(channel: OtpChannel) {
     if (_uiState.value.selectedChannel == channel) return
     countdownJob?.cancel()
+    verifyCountdownJob?.cancel()
     _uiState.update { state ->
       val keepIdentifier =
         (channel == OtpChannel.EMAIL) == (state.selectedChannel == OtpChannel.EMAIL)
@@ -74,6 +85,8 @@ class CustomerLoginViewModel(
         otpBadge = VerificationBadgeState.IDLE,
         otpError = null,
         statusMessage = null,
+        isVerifyingOtp = false,
+        verifyingSecondsLeft = 0,
         resendSecondsLeft = 0,
       )
     }
@@ -251,6 +264,7 @@ class CustomerLoginViewModel(
         it.copy(
           otpBadge = VerificationBadgeState.ERROR,
           otpError = "Please enter the 4 to 6-digit OTP.",
+          verifyingSecondsLeft = 0,
         )
       }
       return
@@ -259,65 +273,82 @@ class CustomerLoginViewModel(
     _uiState.update {
       it.copy(
         isVerifyingOtp = true,
+        verifyingSecondsLeft = 10,
         otpBadge = VerificationBadgeState.SCANNING,
         otpError = null,
+        statusMessage = null,
       )
     }
 
-    viewModelScope.launch {
-      val result =
-        OtpAuthClient.verifyOtp(
-          channel = state.selectedChannel,
-          rawIdentifier = state.identifier,
-          otp = state.otp,
-          requestId = state.requestId,
-        )
-      result
-        .onSuccess { session ->
-          val verifiedMobile =
-            if (session.channel != OtpChannel.EMAIL) session.identifier else null
-          logTracker?.updateIdentity(
-            userId = session.customerId?.takeIf { it.isNotBlank() } ?: session.identifier,
-            mobile = verifiedMobile,
-          )
-          logTracker?.logAction(
-            intent = "Customer Logged In",
-            screenName = "Customer Login",
-            typedText = session.identifier,
-            userIdOverride = session.customerId?.takeIf { it.isNotBlank() } ?: session.identifier,
-            mobileOverride = verifiedMobile,
-          )
-          // Strictly play Yellow Smiley in glowing emerald badge for 1.5s before navigating
-          _uiState.update {
-            it.copy(
-              isVerifyingOtp = false,
-              otpBadge = VerificationBadgeState.SUCCESS,
-              otpError = null,
-              statusMessage = "OTP verified! Opening your dashboard…",
-              verifiedSession = session,
-            )
-          }
-          successNavigationJob?.cancel()
-          successNavigationJob =
-            viewModelScope.launch {
-              delay(1_500L)
-              onVerifiedNavigate(session)
+    verifyCountdownJob?.cancel()
+    verifyCountdownJob =
+      viewModelScope.launch {
+        val result =
+          coroutineScope {
+            val authDeferred = async {
+              OtpAuthClient.verifyOtp(
+                channel = state.selectedChannel,
+                rawIdentifier = state.identifier,
+                otp = state.otp,
+                requestId = state.requestId,
+              )
             }
-        }
-        .onFailure { error ->
-          _uiState.update {
-            it.copy(
-              isVerifyingOtp = false,
-              otpBadge = VerificationBadgeState.ERROR,
-              otpError = error.localizedMessage ?: "Incorrect or expired OTP. Please try again.",
-            )
+            for (sec in 10 downTo 1) {
+              _uiState.update { it.copy(verifyingSecondsLeft = sec) }
+              delay(1_000L)
+            }
+            authDeferred.await()
           }
-        }
-    }
+
+        result
+          .onSuccess { session ->
+            val verifiedMobile =
+              if (session.channel != OtpChannel.EMAIL) session.identifier else null
+            logTracker?.updateIdentity(
+              userId = session.customerId?.takeIf { it.isNotBlank() } ?: session.identifier,
+              mobile = verifiedMobile,
+            )
+            logTracker?.logAction(
+              intent = "Customer Logged In",
+              screenName = "Customer Login",
+              typedText = session.identifier,
+              userIdOverride = session.customerId?.takeIf { it.isNotBlank() } ?: session.identifier,
+              mobileOverride = verifiedMobile,
+            )
+            // Strictly play Happy Smile face in emerald badge for 1.5s before navigating
+            _uiState.update {
+              it.copy(
+                isVerifyingOtp = false,
+                verifyingSecondsLeft = 0,
+                otpBadge = VerificationBadgeState.SUCCESS,
+                otpError = null,
+                statusMessage = "OTP verified! Opening your dashboard…",
+                verifiedSession = session,
+              )
+            }
+            successNavigationJob?.cancel()
+            successNavigationJob =
+              viewModelScope.launch {
+                delay(1_500L)
+                onVerifiedNavigate(session)
+              }
+          }
+          .onFailure { error ->
+            _uiState.update {
+              it.copy(
+                isVerifyingOtp = false,
+                verifyingSecondsLeft = 0,
+                otpBadge = VerificationBadgeState.ERROR,
+                otpError = error.localizedMessage ?: "Incorrect or expired OTP. Please try again.",
+              )
+            }
+          }
+      }
   }
 
   fun editIdentifier() {
     countdownJob?.cancel()
+    verifyCountdownJob?.cancel()
     successNavigationJob?.cancel()
     _uiState.update {
       it.copy(
@@ -326,6 +357,8 @@ class CustomerLoginViewModel(
         otpBadge = VerificationBadgeState.IDLE,
         otpError = null,
         statusMessage = null,
+        isVerifyingOtp = false,
+        verifyingSecondsLeft = 0,
         resendSecondsLeft = 0,
       )
     }
@@ -333,6 +366,7 @@ class CustomerLoginViewModel(
 
   fun resetAll() {
     countdownJob?.cancel()
+    verifyCountdownJob?.cancel()
     successNavigationJob?.cancel()
     _uiState.value = CustomerLoginUiState()
   }
@@ -352,6 +386,7 @@ class CustomerLoginViewModel(
   override fun onCleared() {
     super.onCleared()
     countdownJob?.cancel()
+    verifyCountdownJob?.cancel()
     successNavigationJob?.cancel()
   }
 }

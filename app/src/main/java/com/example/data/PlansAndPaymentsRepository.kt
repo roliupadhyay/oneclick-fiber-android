@@ -47,14 +47,15 @@ class PlansAndPaymentsRepository(private val firestore: FirebaseFirestore?) {
       val digitsOnly = cleanInput.filter(Char::isDigit)
       val cleanMobile = if (digitsOnly.length >= 7) digitsOnly.takeLast(10) else ""
 
-      // 1. Try document ID / userId / username / subscriberId
+      // 1. Try document ID / userId / username / subscriberId / customerId (no prefix/format restriction)
+      val idFields = listOf("userId", "username", "subscriberId", "customerId")
       val variants = listOf(cleanInput, cleanInput.uppercase(Locale.US), cleanInput.lowercase(Locale.US)).distinct()
       for (variant in variants) {
         runCatching {
           val docSnap = db.collection(BookingRepository.COLLECTION_CUSTOMERS).document(variant).get().await()
           if (docSnap.exists()) candidates[docSnap.id] = docSnap
         }
-        for (field in listOf("userId", "username", "subscriberId")) {
+        for (field in idFields) {
           runCatching {
             val snap = db.collection(BookingRepository.COLLECTION_CUSTOMERS)
               .whereEqualTo(field, variant)
@@ -66,9 +67,9 @@ class PlansAndPaymentsRepository(private val firestore: FirebaseFirestore?) {
         }
       }
 
-      // 2. Try mobile / phone if digits entered
+      // 2. Try mobile / phone / whatsapp if digits entered
       if (cleanMobile.length >= 7) {
-        val phoneVariants = listOf(cleanMobile, "+91$cleanMobile", digitsOnly)
+        val phoneVariants = listOf(cleanMobile, "+91$cleanMobile", digitsOnly).distinct()
         for (phoneVal in phoneVariants) {
           for (field in listOf("mobile", "phone", "whatsapp")) {
             runCatching {
@@ -83,6 +84,32 @@ class PlansAndPaymentsRepository(private val firestore: FirebaseFirestore?) {
         }
       }
 
+      // 3. True case-insensitive fallback scan for mixed-case User IDs (e.g. "Rohan102" vs "rohan102")
+      if (candidates.isEmpty()) {
+        runCatching {
+          val snap = db.collection(BookingRepository.COLLECTION_CUSTOMERS)
+            .limit(500)
+            .get()
+            .await()
+          for (doc in snap.documents) {
+            val idMatch =
+              doc.id.trim().equals(cleanInput, ignoreCase = true) ||
+                idFields.any { field ->
+                  doc.get(field)?.toString()?.trim()?.equals(cleanInput, ignoreCase = true) == true
+                }
+            val mobileMatch =
+              cleanMobile.length >= 7 &&
+                listOf("mobile", "phone", "whatsapp").any { field ->
+                  val storedDigits = doc.get(field)?.toString()?.filter(Char::isDigit).orEmpty()
+                  storedDigits.isNotEmpty() && storedDigits.takeLast(10) == cleanMobile
+                }
+            if (idMatch || mobileMatch) {
+              candidates[doc.id] = doc
+            }
+          }
+        }
+      }
+
       if (candidates.isEmpty()) {
         return Result.failure(
           IllegalStateException(
@@ -92,9 +119,10 @@ class PlansAndPaymentsRepository(private val firestore: FirebaseFirestore?) {
       }
 
       val parsedList = candidates.values.mapNotNull { doc -> doc.toVerifiedCustomerDetailsOrNull() }
-      val matched = parsedList.firstOrNull() 
-        ?: parsedList.firstOrNull { it.customerName.isNotBlank() } 
-        ?: candidates.values.firstOrNull()?.toVerifiedCustomerDetailsOrNull()
+      val matched =
+        parsedList.firstOrNull { it.userId.equals(cleanInput, ignoreCase = true) }
+          ?: parsedList.firstOrNull { it.customerName.isNotBlank() }
+          ?: parsedList.firstOrNull()
 
       if (matched != null) {
         Result.success(
@@ -127,7 +155,7 @@ class PlansAndPaymentsRepository(private val firestore: FirebaseFirestore?) {
         .orEmpty()
     val email = (data["email"] as? String)?.trim().orEmpty()
     val userId =
-      listOf("userId", "username", "subscriberId")
+      listOf("userId", "username", "subscriberId", "customerId")
         .firstNotNullOfOrNull { key -> (data[key] as? String)?.trim()?.takeIf(String::isNotBlank) }
         .orEmpty()
     val rawMobile =
@@ -423,6 +451,119 @@ class PlansAndPaymentsRepository(private val firestore: FirebaseFirestore?) {
                 onError(
                   error.message?.takeIf(String::isNotBlank)
                     ?: "Could not load your bills from Firestore."
+                )
+              }
+              return@addSnapshotListener
+            }
+
+            emittedAnySuccess = true
+            val records =
+              snapshot
+                ?.documents
+                ?.mapNotNull { doc -> doc.toPaymentRecordOrNull() }
+                ?.associateBy { it.id }
+                .orEmpty()
+            buckets[index] = records
+            emitMerged()
+          }
+      registrations.add(registration)
+    }
+
+    awaitClose { registrations.forEach { it.remove() } }
+  }
+
+  /**
+   * Looks up invoices in `(default)` Firestore `payments` collection by User ID or Mobile Number
+   * for customers viewing the My A4 Bills tab before logging in with OTP.
+   */
+  fun observeBillsByLookup(
+    query: String,
+    onError: (String) -> Unit = {},
+  ): Flow<List<PaymentRecord>> = callbackFlow {
+    val db = firestore
+    val cleanInput = query.trim()
+    if (db == null) {
+      onError("Firestore service is unavailable.")
+      trySend(emptyList())
+      close()
+      return@callbackFlow
+    }
+    if (cleanInput.isBlank()) {
+      trySend(emptyList())
+      close()
+      return@callbackFlow
+    }
+
+    val digitsOnly = cleanInput.filter(Char::isDigit)
+    val cleanMobile = if (digitsOnly.length >= 7) digitsOnly.takeLast(10) else ""
+    val idVariants = listOf(cleanInput, cleanInput.uppercase(Locale.US), cleanInput.lowercase(Locale.US)).distinct()
+
+    val queries = buildList<Pair<String, String>> {
+      idVariants.forEach { v ->
+        add("userId" to v)
+        add("username" to v)
+        add("subscriberId" to v)
+        add("customerId" to v)
+      }
+      if (cleanMobile.length == 10) {
+        add("mobile" to cleanMobile)
+        add("phone" to cleanMobile)
+        add("mobile" to "+91$cleanMobile")
+        add("userId" to cleanMobile)
+      }
+    }.distinct()
+
+    val buckets = mutableMapOf<Int, Map<String, PaymentRecord>>()
+    val registrations = mutableListOf<ListenerRegistration>()
+    var emittedAnySuccess = false
+    var completedListeners = 0
+    var fallbackAttempted = false
+
+    fun emitMerged() {
+      val merged = linkedMapOf<String, PaymentRecord>()
+      buckets.values.forEach { map -> merged.putAll(map) }
+      val sorted = merged.values.sortedByDescending { it.paidAt?.toDate()?.time ?: 0L }
+      if (sorted.isNotEmpty() || completedListeners < queries.size) {
+        trySend(sorted)
+      } else if (!fallbackAttempted) {
+        fallbackAttempted = true
+        trySend(emptyList())
+        db.collection(PAYMENTS_COLLECTION)
+          .limit(300)
+          .get()
+          .addOnSuccessListener { snap ->
+            val idFields = listOf("userId", "username", "subscriberId", "customerId")
+            val phoneFields = listOf("mobile", "phone", "whatsapp")
+            val matched = snap.documents.mapNotNull { doc ->
+              val idMatch = idFields.any { f ->
+                doc.get(f)?.toString()?.trim()?.equals(cleanInput, ignoreCase = true) == true
+              }
+              val mobileMatch = cleanMobile.length >= 7 && phoneFields.any { f ->
+                val stored = doc.get(f)?.toString()?.filter(Char::isDigit).orEmpty()
+                stored.isNotEmpty() && stored.takeLast(10) == cleanMobile
+              }
+              if (idMatch || mobileMatch) doc.toPaymentRecordOrNull() else null
+            }.sortedByDescending { it.paidAt?.toDate()?.time ?: 0L }
+            trySend(matched)
+          }
+      }
+    }
+
+    val seen = mutableSetOf<Int>()
+    queries.forEachIndexed { index, (field, value) ->
+      val registration =
+        db
+          .collection(PAYMENTS_COLLECTION)
+          .whereEqualTo(field, value)
+          .limit(100)
+          .addSnapshotListener { snapshot, error ->
+            if (seen.add(index)) completedListeners++
+            if (error != null) {
+              handleFirestoreError(error, OperationType.LIST, PAYMENTS_COLLECTION)
+              if (!emittedAnySuccess && completedListeners >= queries.size) {
+                onError(
+                  error.message?.takeIf(String::isNotBlank)
+                    ?: "Could not load bills right now."
                 )
               }
               return@addSnapshotListener

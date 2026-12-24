@@ -6,6 +6,7 @@ import android.content.ContextWrapper
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -27,9 +29,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.OpenInNew
-import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.ReceiptLong
+import androidx.compose.material.icons.rounded.Router
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.Button
@@ -39,14 +43,19 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedIconButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -63,18 +72,28 @@ import com.example.data.PaymentRecord
 import com.example.ui.receipt.ReceiptUiState
 import com.example.ui.theme.VerificationErrorRed
 import com.example.ui.theme.VerificationSuccessEmerald
+import com.example.ui.tracker.InstallationTrackerUiState
 import java.text.SimpleDateFormat
 import java.util.Locale
 
 @Composable
 fun ReceiptScreen(
-  session: VerifiedCustomerSession,
+  session: VerifiedCustomerSession?,
   uiState: ReceiptUiState,
   onBackClick: () -> Unit,
   onPrintClick: (Activity, PaymentRecord) -> Unit,
   onDownloadPdfClick: (Context, PaymentRecord) -> Unit,
   onShareClick: (Context, PaymentRecord) -> Unit,
   onOpenPdfClick: (Context, PaymentRecord) -> Unit,
+  selectedSubTab: Int = 0,
+  onSubTabSelected: (Int) -> Unit = {},
+  onLookupQueryChange: (String) -> Unit = {},
+  onLookupBillsClick: () -> Unit = {},
+  onClearLookupClick: () -> Unit = {},
+  onLoginClick: () -> Unit = {},
+  trackerUiState: InstallationTrackerUiState = InstallationTrackerUiState(),
+  onTrackerQueryChange: (String) -> Unit = {},
+  onTrackerSearchClick: () -> Unit = {},
   modifier: Modifier = Modifier,
 ) {
   BackHandler { onBackClick() }
@@ -84,11 +103,13 @@ fun ReceiptScreen(
   val dateFormatter = remember { SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.getDefault()) }
 
   val accountLabel =
-    buildString {
-      if (session.channel == OtpChannel.EMAIL) append(session.identifier)
-      else append("+91 ${session.identifier}")
-      if (!session.customerId.isNullOrBlank()) {
-        append(" • ID: ${session.customerId}")
+    session?.let { s ->
+      buildString {
+        if (s.channel == OtpChannel.EMAIL) append(s.identifier)
+        else append("+91 ${s.identifier}")
+        if (!s.customerId.isNullOrBlank()) {
+          append(" • ID: ${s.customerId}")
+        }
       }
     }
 
@@ -146,213 +167,537 @@ fun ReceiptScreen(
           }
         }
 
+        // Top Toggle Pills: 🧾 My A4 Bills | 📍 Live Track ID
+        Surface(
+          shape = RoundedCornerShape(50),
+          color = colorScheme.surfaceVariant.copy(alpha = 0.7f),
+          border = BorderStroke(1.dp, colorScheme.outline.copy(alpha = 0.5f)),
+          modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp),
+        ) {
+          Row(
+            modifier = Modifier.fillMaxWidth().padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+          ) {
+            BillsTogglePill(
+              label = stringResource(id = R.string.bills_tab_invoices),
+              selected = selectedSubTab == 0,
+              onClick = { onSubTabSelected(0) },
+              modifier = Modifier.weight(1f).testTag("bills_tab_invoices"),
+            )
+            BillsTogglePill(
+              label = stringResource(id = R.string.bills_tab_tracker),
+              selected = selectedSubTab == 1,
+              onClick = { onSubTabSelected(1) },
+              modifier = Modifier.weight(1f).testTag("bills_tab_tracker"),
+            )
+          }
+        }
+
+        Spacer(modifier = Modifier.height(6.dp))
         HorizontalDivider(color = colorScheme.outline.copy(alpha = 0.7f))
 
-        LazyColumn(
-          modifier = Modifier.fillMaxSize(),
-          contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
-          verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-          // Verified logged-in customer pill (no random public lookup anywhere)
-          item {
-            Surface(
-              shape = RoundedCornerShape(14.dp),
-              color = VerificationSuccessEmerald.copy(alpha = 0.12f),
-              border = BorderStroke(1.dp, VerificationSuccessEmerald.copy(alpha = 0.45f)),
-              modifier = Modifier.fillMaxWidth().testTag("verified_bill_account_banner"),
-            ) {
-              Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-              ) {
-                Icon(
-                  imageVector = Icons.Rounded.VerifiedUser,
-                  contentDescription = null,
-                  tint = VerificationSuccessEmerald,
-                  modifier = Modifier.size(20.dp),
-                )
-                Column(modifier = Modifier.weight(1f)) {
-                  Text(
-                    text = accountLabel,
-                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                    color = colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                  )
-                  Text(
-                    text = "Verified via ${session.channel.label}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = VerificationSuccessEmerald,
-                  )
-                }
-              }
-            }
-          }
-
-          if (uiState.errorMessage != null) {
-            item {
-              Surface(
-                shape = MaterialTheme.shapes.medium,
-                color = VerificationErrorRed.copy(alpha = 0.14f),
-                border = BorderStroke(1.dp, VerificationErrorRed.copy(alpha = 0.55f)),
-                modifier = Modifier.fillMaxWidth(),
-              ) {
-                Row(
-                  modifier = Modifier.padding(14.dp),
-                  verticalAlignment = Alignment.CenterVertically,
-                  horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                  Icon(
-                    imageVector = Icons.Rounded.ErrorOutline,
-                    contentDescription = null,
-                    tint = VerificationErrorRed,
-                    modifier = Modifier.size(20.dp),
-                  )
-                  Text(
-                    text = uiState.errorMessage,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = colorScheme.onSurface,
-                  )
-                }
-              }
-            }
-          }
-
-          if (uiState.actionFeedback != null) {
-            item {
-              Text(
-                text = uiState.actionFeedback,
-                style = MaterialTheme.typography.bodySmall,
-                color = colorScheme.secondary,
-                modifier = Modifier.padding(horizontal = 4.dp),
-              )
-            }
-          }
-
-          if (uiState.isLoading) {
-            item {
-              Box(
-                modifier = Modifier.fillMaxWidth().padding(vertical = 48.dp),
-                contentAlignment = Alignment.Center,
-              ) {
-                CircularProgressIndicator(color = colorScheme.primary)
-              }
-            }
-          } else if (uiState.currentBill == null) {
+        if (selectedSubTab == 1) {
+          // 📍 Live Track ID View
+          LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+          ) {
             item {
               Surface(
                 shape = MaterialTheme.shapes.large,
                 color = colorScheme.surface,
                 border = BorderStroke(1.dp, colorScheme.outline),
-                modifier = Modifier.fillMaxWidth().testTag("bills_empty_state"),
+                modifier = Modifier.fillMaxWidth().testTag("bills_tracker_search_card"),
               ) {
                 Column(
-                  modifier = Modifier.fillMaxWidth().padding(vertical = 40.dp, horizontal = 20.dp),
-                  horizontalAlignment = Alignment.CenterHorizontally,
-                  verticalArrangement = Arrangement.spacedBy(10.dp),
+                  modifier = Modifier.fillMaxWidth().padding(18.dp),
+                  verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                  Icon(
-                    imageVector = Icons.Rounded.ReceiptLong,
-                    contentDescription = null,
-                    tint = colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(44.dp),
+                  OutlinedTextField(
+                    value = trackerUiState.searchQuery,
+                    onValueChange = onTrackerQueryChange,
+                    label = { Text(stringResource(id = R.string.tracker_search_label)) },
+                    placeholder = { Text(stringResource(id = R.string.tracker_search_hint)) },
+                    singleLine = true,
+                    isError = trackerUiState.errorMessage != null,
+                    supportingText =
+                      trackerUiState.errorMessage?.let { msg ->
+                        { Text(msg, color = VerificationErrorRed) }
+                      },
+                    shape = MaterialTheme.shapes.medium,
+                    colors =
+                      OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = colorScheme.primary,
+                        unfocusedBorderColor = colorScheme.outline,
+                        errorBorderColor = VerificationErrorRed,
+                        focusedContainerColor = colorScheme.background,
+                        unfocusedContainerColor = colorScheme.background,
+                      ),
+                    modifier = Modifier.fillMaxWidth().testTag("bills_tracker_input"),
                   )
-                  Text(
-                    text = stringResource(id = R.string.bills_empty_title),
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                    color = colorScheme.onSurface,
-                    textAlign = TextAlign.Center,
-                  )
-                  Text(
-                    text = stringResource(id = R.string.bills_empty_subtitle),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
-                  )
+
+                  Button(
+                    onClick = onTrackerSearchClick,
+                    enabled = !trackerUiState.isLoading,
+                    shape = MaterialTheme.shapes.medium,
+                    colors =
+                      ButtonDefaults.buttonColors(
+                        containerColor = colorScheme.primary,
+                        contentColor = colorScheme.onPrimary,
+                      ),
+                    modifier =
+                      Modifier.fillMaxWidth().height(50.dp).testTag("bills_tracker_button"),
+                  ) {
+                    if (trackerUiState.isLoading) {
+                      CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        strokeWidth = 2.dp,
+                        color = colorScheme.onPrimary,
+                      )
+                    } else {
+                      Icon(
+                        imageVector = Icons.Rounded.Search,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                      )
+                    }
+                    Spacer(modifier = Modifier.size(8.dp))
+                    Text(
+                      text = stringResource(id = R.string.tracker_search_button),
+                      style = MaterialTheme.typography.labelLarge,
+                    )
+                  }
                 }
               }
             }
-          } else {
-            val currentBill = uiState.currentBill
-            if (currentBill != null) {
-            item {
-              Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-              ) {
-                Icon(
-                  imageVector = Icons.Rounded.ReceiptLong,
-                  contentDescription = null,
-                  tint = colorScheme.secondary,
-                  modifier = Modifier.size(18.dp),
-                )
-                Text(
-                  text = stringResource(id = R.string.bills_current_heading),
-                  style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                  color = colorScheme.onBackground,
-                )
-              }
-            }
 
-            item {
-              BillCard(
-                payment = currentBill,
-                isLatest = true,
-                dateFormatter = dateFormatter,
-                isGenerating = uiState.generatingBillId == currentBill.id,
-                anyGenerating = uiState.generatingBillId != null,
-                onDownloadPdfClick = { onDownloadPdfClick(context, currentBill) },
-                onPrintClick = { context.findActivity()?.let { activity -> onPrintClick(activity, currentBill) } },
-                onShareClick = { onShareClick(context, currentBill) },
-                onOpenPdfClick = { onOpenPdfClick(context, currentBill) },
-              )
-            }
-
-            if (uiState.previousBills.isNotEmpty()) {
-              item {
-                Spacer(modifier = Modifier.height(4.dp))
-                Row(
-                  verticalAlignment = Alignment.CenterVertically,
-                  horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                  Icon(
-                    imageVector = Icons.Rounded.History,
-                    contentDescription = null,
-                    tint = colorScheme.primary,
-                    modifier = Modifier.size(18.dp),
-                  )
-                  Text(
-                    text = stringResource(id = R.string.bills_previous_heading),
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                    color = colorScheme.onBackground,
-                  )
+            when {
+              trackerUiState.isLoading -> {
+                item {
+                  Box(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 32.dp),
+                    contentAlignment = Alignment.Center,
+                  ) {
+                    CircularProgressIndicator(color = colorScheme.primary)
+                  }
                 }
               }
 
-              items(
-                items = uiState.previousBills,
-                key = { it.id.ifBlank { it.displayReceiptId } },
-                ) { pastBill ->
-                  BillCard(
-                    payment = pastBill,
-                    isLatest = false,
-                    dateFormatter = dateFormatter,
-                    isGenerating = uiState.generatingBillId == pastBill.id,
-                    anyGenerating = uiState.generatingBillId != null,
-                    onDownloadPdfClick = { onDownloadPdfClick(context, pastBill) },
-                    onPrintClick = { context.findActivity()?.let { activity -> onPrintClick(activity, pastBill) } },
-                    onShareClick = { onShareClick(context, pastBill) },
-                    onOpenPdfClick = { onOpenPdfClick(context, pastBill) },
-                  )
+              trackerUiState.unifiedItems.isEmpty() -> {
+                item {
+                  Surface(
+                    shape = MaterialTheme.shapes.large,
+                    color = colorScheme.surface,
+                    border = BorderStroke(1.dp, colorScheme.outline),
+                    modifier = Modifier.fillMaxWidth().testTag("bills_tracker_empty_card"),
+                  ) {
+                    Column(
+                      modifier = Modifier.fillMaxWidth().padding(24.dp),
+                      horizontalAlignment = Alignment.CenterHorizontally,
+                      verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                      Icon(
+                        imageVector = Icons.Rounded.Router,
+                        contentDescription = null,
+                        tint = colorScheme.primary,
+                        modifier = Modifier.size(34.dp),
+                      )
+                      Text(
+                        text =
+                          if (trackerUiState.hasSearched) stringResource(id = R.string.tracker_empty_title)
+                          else stringResource(id = R.string.bills_tab_tracker),
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        color = colorScheme.onSurface,
+                        textAlign = TextAlign.Center,
+                      )
+                      Text(
+                        text =
+                          if (trackerUiState.hasSearched) stringResource(id = R.string.tracker_empty_subtitle)
+                          else stringResource(id = R.string.tracker_prompt_subtitle),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                      )
+                    }
+                  }
+                }
+              }
+
+              else -> {
+                items(items = trackerUiState.unifiedItems, key = { it.uniqueKey }) { trackedItem ->
+                  TrackedRequestCard(item = trackedItem, dateFormatter = dateFormatter)
                 }
               }
             }
+
+            item { Spacer(modifier = Modifier.height(12.dp)) }
           }
+        } else {
+          // 🧾 My A4 Bills View
+          LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+          ) {
+            if (session != null && accountLabel != null) {
+              item {
+                Surface(
+                  shape = RoundedCornerShape(14.dp),
+                  color = VerificationSuccessEmerald.copy(alpha = 0.12f),
+                  border = BorderStroke(1.dp, VerificationSuccessEmerald.copy(alpha = 0.45f)),
+                  modifier = Modifier.fillMaxWidth().testTag("verified_bill_account_banner"),
+                ) {
+                  Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                  ) {
+                    Icon(
+                      imageVector = Icons.Rounded.VerifiedUser,
+                      contentDescription = null,
+                      tint = VerificationSuccessEmerald,
+                      modifier = Modifier.size(20.dp),
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                      Text(
+                        text = accountLabel,
+                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                      )
+                      Text(
+                        text = "Verified via ${session.channel.label}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = VerificationSuccessEmerald,
+                      )
+                    }
+                  }
+                }
+              }
+            } else if (!uiState.hasLookedUp) {
+              item {
+                Surface(
+                  shape = MaterialTheme.shapes.large,
+                  color = colorScheme.surface,
+                  border = BorderStroke(1.dp, colorScheme.outline),
+                  modifier = Modifier.fillMaxWidth().testTag("bills_guest_lookup_card"),
+                ) {
+                  Column(
+                    modifier = Modifier.fillMaxWidth().padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                  ) {
+                    Text(
+                      text = stringResource(id = R.string.bills_lookup_title),
+                      style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                      color = colorScheme.onSurface,
+                    )
+                    Text(
+                      text = stringResource(id = R.string.bills_lookup_subtitle),
+                      style = MaterialTheme.typography.bodySmall,
+                      color = colorScheme.onSurfaceVariant,
+                    )
+                    OutlinedTextField(
+                      value = uiState.lookupQuery,
+                      onValueChange = onLookupQueryChange,
+                      label = { Text(stringResource(id = R.string.field_userid_or_mobile_hint)) },
+                      placeholder = { Text(stringResource(id = R.string.field_userid_or_mobile_hint)) },
+                      singleLine = true,
+                      isError = uiState.errorMessage != null,
+                      shape = MaterialTheme.shapes.medium,
+                      colors =
+                        OutlinedTextFieldDefaults.colors(
+                          focusedBorderColor = colorScheme.primary,
+                          unfocusedBorderColor = colorScheme.outline,
+                          errorBorderColor = VerificationErrorRed,
+                          focusedContainerColor = colorScheme.background,
+                          unfocusedContainerColor = colorScheme.background,
+                        ),
+                      modifier = Modifier.fillMaxWidth().testTag("bills_lookup_input"),
+                    )
+                    Button(
+                      onClick = onLookupBillsClick,
+                      enabled = !uiState.isLoading,
+                      shape = MaterialTheme.shapes.medium,
+                      modifier = Modifier.fillMaxWidth().height(48.dp).testTag("bills_lookup_button"),
+                    ) {
+                      Icon(
+                        imageVector = Icons.Rounded.Search,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                      )
+                      Spacer(modifier = Modifier.size(8.dp))
+                      Text(stringResource(id = R.string.bills_lookup_button))
+                    }
+                    Row(
+                      modifier = Modifier.fillMaxWidth(),
+                      verticalAlignment = Alignment.CenterVertically,
+                      horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                      HorizontalDivider(modifier = Modifier.weight(1f), color = colorScheme.outline)
+                      Text(
+                        text = stringResource(id = R.string.bills_lookup_or),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colorScheme.onSurfaceVariant,
+                      )
+                      HorizontalDivider(modifier = Modifier.weight(1f), color = colorScheme.outline)
+                    }
+                    OutlinedButton(
+                      onClick = onLoginClick,
+                      shape = MaterialTheme.shapes.medium,
+                      border = BorderStroke(1.dp, colorScheme.primary),
+                      modifier = Modifier.fillMaxWidth().height(48.dp).testTag("bills_login_otp_button"),
+                    ) {
+                      Icon(
+                        imageVector = Icons.Rounded.LockOpen,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                      )
+                      Spacer(modifier = Modifier.size(8.dp))
+                      Text(stringResource(id = R.string.bills_lookup_otp_button))
+                    }
+                  }
+                }
+              }
+            } else {
+              item {
+                Surface(
+                  shape = RoundedCornerShape(14.dp),
+                  color = colorScheme.primaryContainer.copy(alpha = 0.55f),
+                  border = BorderStroke(1.dp, colorScheme.primary.copy(alpha = 0.35f)),
+                  modifier = Modifier.fillMaxWidth().testTag("bills_lookup_active_banner"),
+                ) {
+                  Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                  ) {
+                    Text(
+                      text =
+                        stringResource(
+                          id = R.string.bills_lookup_active_label,
+                          uiState.lookedUpLabel.orEmpty(),
+                        ),
+                      style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                      color = colorScheme.onSurface,
+                      maxLines = 1,
+                      overflow = TextOverflow.Ellipsis,
+                      modifier = Modifier.weight(1f),
+                    )
+                    TextButton(
+                      onClick = onClearLookupClick,
+                      modifier = Modifier.testTag("bills_lookup_change_button"),
+                    ) {
+                      Text(stringResource(id = R.string.bills_lookup_change))
+                    }
+                  }
+                }
+              }
+            }
 
-          item { Spacer(modifier = Modifier.height(12.dp)) }
+            if (uiState.errorMessage != null) {
+              item {
+                Surface(
+                  shape = MaterialTheme.shapes.medium,
+                  color = VerificationErrorRed.copy(alpha = 0.14f),
+                  border = BorderStroke(1.dp, VerificationErrorRed.copy(alpha = 0.55f)),
+                  modifier = Modifier.fillMaxWidth(),
+                ) {
+                  Row(
+                    modifier = Modifier.padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                  ) {
+                    Icon(
+                      imageVector = Icons.Rounded.ErrorOutline,
+                      contentDescription = null,
+                      tint = VerificationErrorRed,
+                      modifier = Modifier.size(20.dp),
+                    )
+                    Text(
+                      text = uiState.errorMessage,
+                      style = MaterialTheme.typography.bodyMedium,
+                      color = colorScheme.onSurface,
+                    )
+                  }
+                }
+              }
+            }
+
+            if (uiState.actionFeedback != null) {
+              item {
+                Text(
+                  text = uiState.actionFeedback,
+                  style = MaterialTheme.typography.bodySmall,
+                  color = colorScheme.secondary,
+                  modifier = Modifier.padding(horizontal = 4.dp),
+                )
+              }
+            }
+
+            if (uiState.isLoading) {
+              item {
+                Box(
+                  modifier = Modifier.fillMaxWidth().padding(vertical = 48.dp),
+                  contentAlignment = Alignment.Center,
+                ) {
+                  CircularProgressIndicator(color = colorScheme.primary)
+                }
+              }
+            } else if (session != null || uiState.hasLookedUp) {
+              val currentBill = uiState.currentBill
+              if (currentBill == null) {
+                item {
+                  Surface(
+                    shape = MaterialTheme.shapes.large,
+                    color = colorScheme.surface,
+                    border = BorderStroke(1.dp, colorScheme.outline),
+                    modifier = Modifier.fillMaxWidth().testTag("bills_empty_state"),
+                  ) {
+                    Column(
+                      modifier = Modifier.fillMaxWidth().padding(vertical = 40.dp, horizontal = 20.dp),
+                      horizontalAlignment = Alignment.CenterHorizontally,
+                      verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                      Icon(
+                        imageVector = Icons.Rounded.ReceiptLong,
+                        contentDescription = null,
+                        tint = colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(44.dp),
+                      )
+                      Text(
+                        text = stringResource(id = R.string.bills_empty_title),
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        color = colorScheme.onSurface,
+                        textAlign = TextAlign.Center,
+                      )
+                      Text(
+                        text = stringResource(id = R.string.bills_empty_subtitle),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                      )
+                    }
+                  }
+                }
+              } else {
+                item {
+                  Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                  ) {
+                    Icon(
+                      imageVector = Icons.Rounded.ReceiptLong,
+                      contentDescription = null,
+                      tint = colorScheme.secondary,
+                      modifier = Modifier.size(18.dp),
+                    )
+                    Text(
+                      text = stringResource(id = R.string.bills_current_heading),
+                      style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                      color = colorScheme.onBackground,
+                    )
+                  }
+                }
+
+                item {
+                  BillCard(
+                    payment = currentBill,
+                    isLatest = true,
+                    dateFormatter = dateFormatter,
+                    isGenerating = uiState.generatingBillId == currentBill.id,
+                    anyGenerating = uiState.generatingBillId != null,
+                    onDownloadPdfClick = { onDownloadPdfClick(context, currentBill) },
+                    onPrintClick = {
+                      context.findActivity()?.let { activity -> onPrintClick(activity, currentBill) }
+                    },
+                    onShareClick = { onShareClick(context, currentBill) },
+                    onOpenPdfClick = { onOpenPdfClick(context, currentBill) },
+                  )
+                }
+
+                if (uiState.previousBills.isNotEmpty()) {
+                  item {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Row(
+                      verticalAlignment = Alignment.CenterVertically,
+                      horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                      Icon(
+                        imageVector = Icons.Rounded.History,
+                        contentDescription = null,
+                        tint = colorScheme.primary,
+                        modifier = Modifier.size(18.dp),
+                      )
+                      Text(
+                        text = stringResource(id = R.string.bills_previous_heading),
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        color = colorScheme.onBackground,
+                      )
+                    }
+                  }
+
+                  items(
+                    items = uiState.previousBills,
+                    key = { it.id.ifBlank { it.displayReceiptId } },
+                  ) { pastBill ->
+                    BillCard(
+                      payment = pastBill,
+                      isLatest = false,
+                      dateFormatter = dateFormatter,
+                      isGenerating = uiState.generatingBillId == pastBill.id,
+                      anyGenerating = uiState.generatingBillId != null,
+                      onDownloadPdfClick = { onDownloadPdfClick(context, pastBill) },
+                      onPrintClick = {
+                        context.findActivity()?.let { activity -> onPrintClick(activity, pastBill) }
+                      },
+                      onShareClick = { onShareClick(context, pastBill) },
+                      onOpenPdfClick = { onOpenPdfClick(context, pastBill) },
+                    )
+                  }
+                }
+              }
+            }
+
+            item { Spacer(modifier = Modifier.height(12.dp)) }
+          }
         }
       }
+    }
+  }
+}
+
+@Composable
+private fun BillsTogglePill(
+  label: String,
+  selected: Boolean,
+  onClick: () -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  val colorScheme = MaterialTheme.colorScheme
+  Surface(
+    shape = RoundedCornerShape(50),
+    color = if (selected) colorScheme.primary else androidx.compose.ui.graphics.Color.Transparent,
+    modifier =
+      modifier
+        .heightIn(min = 48.dp)
+        .clip(RoundedCornerShape(50))
+        .clickable(onClick = onClick),
+  ) {
+    Box(
+      contentAlignment = Alignment.Center,
+      modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+    ) {
+      Text(
+        text = label,
+        style = MaterialTheme.typography.labelLarge.copy(
+          fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+        ),
+        color = if (selected) colorScheme.onPrimary else colorScheme.onSurfaceVariant,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+      )
     }
   }
 }
@@ -444,8 +789,8 @@ private fun BillCard(
 
       Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         BillDetailRow(
-          label = stringResource(id = R.string.bills_receipt_id_label),
-          value = payment.displayReceiptId.ifBlank { "—" },
+          label = stringResource(id = R.string.bills_invoice_no_label),
+          value = payment.displayInvoiceNo,
           monospace = true,
         )
         HorizontalDivider(color = colorScheme.outline.copy(alpha = 0.6f))
@@ -460,21 +805,15 @@ private fun BillCard(
         )
         HorizontalDivider(color = colorScheme.outline.copy(alpha = 0.6f))
         BillDetailRow(
-          label = "Validity",
-          value = payment.displayValidity,
+          label = stringResource(id = R.string.bills_gateway_label),
+          value = payment.displayPaymentMode,
         )
         HorizontalDivider(color = colorScheme.outline.copy(alpha = 0.6f))
         BillDetailRow(
-          label = "Payment Mode",
-          value = payment.displayPaymentMode,
+          label = stringResource(id = R.string.bills_utr_label),
+          value = payment.displayUtr,
+          monospace = true,
         )
-        if (payment.address.isNotBlank()) {
-          HorizontalDivider(color = colorScheme.outline.copy(alpha = 0.6f))
-          BillDetailRow(
-            label = "Address",
-            value = payment.address,
-          )
-        }
         HorizontalDivider(color = colorScheme.outline.copy(alpha = 0.6f))
         BillDetailRow(
           label = stringResource(id = R.string.bills_amount_paid_label),
@@ -552,7 +891,7 @@ private fun BillCard(
           onClick = onShareClick,
           enabled = !anyGenerating,
           border = BorderStroke(1.dp, colorScheme.outline),
-          modifier = Modifier.size(40.dp).testTag("share_bill_pdf_button"),
+          modifier = Modifier.testTag("share_bill_pdf_button"),
         ) {
           Icon(
             imageVector = Icons.Rounded.Share,
@@ -561,12 +900,12 @@ private fun BillCard(
             modifier = Modifier.size(18.dp),
           )
         }
-        Spacer(modifier = Modifier.size(8.dp))
+        Spacer(modifier = Modifier.size(4.dp))
         OutlinedIconButton(
           onClick = onOpenPdfClick,
           enabled = !anyGenerating,
           border = BorderStroke(1.dp, colorScheme.outline),
-          modifier = Modifier.size(40.dp).testTag("open_bill_pdf_button"),
+          modifier = Modifier.testTag("open_bill_pdf_button"),
         ) {
           Icon(
             imageVector = Icons.Rounded.OpenInNew,

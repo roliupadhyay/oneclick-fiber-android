@@ -22,6 +22,7 @@ data class InstallationTrackerUiState(
   val hasSearched: Boolean = false,
   val errorMessage: String? = null,
   val bookings: List<TrackedBookingStatus> = emptyList(),
+  val unifiedItems: List<BookingRepository.TrackedRequestItem> = emptyList(),
 )
 
 class InstallationTrackerViewModel(
@@ -38,7 +39,7 @@ class InstallationTrackerViewModel(
     _uiState.update {
       it.copy(
         isLoading = false,
-        errorMessage = throwable.localizedMessage ?: "Unable to fetch booking status.",
+        errorMessage = throwable.localizedMessage ?: "Unable to fetch request status.",
       )
     }
   }
@@ -48,8 +49,8 @@ class InstallationTrackerViewModel(
     _uiState.update { it.copy(searchQuery = limited, errorMessage = null) }
     logTracker?.scheduleTypingLog(
       fieldKey = "tracker_query",
-      intent = "Typing in Track Booking",
-      screenName = "Track Connection",
+      intent = "Typing in Live Track ID",
+      screenName = "Bills & Track",
       typedText = limited,
     )
   }
@@ -68,19 +69,19 @@ class InstallationTrackerViewModel(
     val q = _uiState.value.searchQuery.trim()
     if (q.isBlank() && session == null) {
       _uiState.update {
-        it.copy(errorMessage = "Enter your 10-digit registered mobile number or Booking ID.")
+        it.copy(errorMessage = "Enter a Track ID or registered 10-digit Mobile Number.")
       }
       return
     }
-    if (q.isNotBlank() && q.length < 6) {
+    if (q.isNotBlank() && q.length < 4) {
       _uiState.update {
-        it.copy(errorMessage = "Enter a valid 10-digit mobile number or full Booking ID.")
+        it.copy(errorMessage = "Enter a valid Track ID or 10-digit Mobile Number.")
       }
       return
     }
     logTracker?.logAction(
-      intent = "Searched Booking Track ID",
-      screenName = "Track Connection",
+      intent = "Searched Live Track ID",
+      screenName = "Bills & Track",
       typedText = q,
     )
     startTracking(query = q.ifBlank { null }, session = session)
@@ -92,13 +93,13 @@ class InstallationTrackerViewModel(
     trackingJob =
       viewModelScope.launch(safeHandler) {
         repository
-          .observeTrackedBookings(query = query, session = session)
+          .observeUnifiedTrackedRequests(query = query, session = session)
           .catch { error ->
             Log.w("TrackerVM", "Tracking stream error: ${error.message}")
             _uiState.update {
               it.copy(
                 isLoading = false,
-                errorMessage = error.localizedMessage ?: "Unable to fetch booking status.",
+                errorMessage = error.localizedMessage ?: "Unable to fetch request status.",
               )
             }
           }
@@ -106,7 +107,8 @@ class InstallationTrackerViewModel(
             _uiState.update {
               it.copy(
                 isLoading = false,
-                bookings = items,
+                unifiedItems = items,
+                bookings = items.mapNotNull { entry -> entry.rawBooking },
                 errorMessage = null,
               )
             }

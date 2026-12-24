@@ -32,8 +32,18 @@ data class PayUReturnPayload(
  */
 object PayUReturnHandler {
 
+  fun parseReturnUrl(url: String?): PayUReturnPayload? {
+    if (url.isNullOrBlank()) return null
+    val uri = runCatching { Uri.parse(url) }.getOrNull() ?: return null
+    return parseReturnUri(uri)
+  }
+
   fun parseReturnIntent(intent: Intent?): PayUReturnPayload? {
     val uri = intent?.data ?: return null
+    return parseReturnUri(uri)
+  }
+
+  fun parseReturnUri(uri: Uri): PayUReturnPayload? {
     if (!isPayUReturnUri(uri)) return null
 
     fun firstParam(vararg keys: String): String {
@@ -125,15 +135,23 @@ object PayUReturnHandler {
     val host = uri.host?.lowercase(Locale.US).orEmpty()
     val path = uri.path?.lowercase(Locale.US).orEmpty()
 
-    if (scheme == "oneclick") {
-      return host in setOf("payment", "payu", "payu-return", "payment-return") ||
+    if (scheme in setOf("oneclick", "oneclickfiber")) {
+      return host in setOf("payment", "payu", "payu-return", "payment-return", "payment-result") ||
         path.contains("payu") ||
-        path.contains("payment")
+        path.contains("payment") ||
+        path.contains("result")
     }
-    if (scheme == "https" && host.endsWith("oneclickinternetbroadbandservices.com")) {
+    if ((scheme == "https" || scheme == "http") && (host.endsWith("oneclickinternetbroadbandservices.com") || host.contains("oneclick"))) {
       return path.startsWith("/api/payu/success") ||
+        path.startsWith("/api/payu/callback") ||
+        path.startsWith("/api/easebuzz/success") ||
+        path.startsWith("/api/easebuzz/callback") ||
+        path.startsWith("/api/paytm/success") ||
+        path.startsWith("/api/zaakpay/success") ||
         path.startsWith("/payu-return") ||
-        path.startsWith("/payment-return")
+        path.startsWith("/payment-return") ||
+        path.contains("callback") ||
+        path.contains("success")
     }
     return false
   }

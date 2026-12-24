@@ -79,6 +79,7 @@ import com.example.data.IptvPlanCatalog
 import com.example.data.PlanDuration
 import com.example.data.PlanRateOption
 import com.example.payment.PaymentGateway
+import com.example.ui.components.AnimatedVerificationEmblem
 import com.example.ui.components.PaymentGatewaySelector
 import com.example.ui.plans.FiberPlansUiState
 import com.example.ui.plans.LockedPlanSelection
@@ -356,7 +357,24 @@ fun FiberPlansScreen(
 
                   HorizontalDivider(color = colorScheme.outline.copy(alpha = 0.3f))
 
-                   Text(
+                  // Centered 92.dp × 92.dp animated Scan / 10s Verifying / Sad / Smile Lock Emblem
+                  Box(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                    contentAlignment = Alignment.Center,
+                  ) {
+                    AnimatedVerificationEmblem(
+                      state = uiState.verifyBadge,
+                      verifyingSecondsLeft =
+                        uiState.verifyingSecondsLeft.takeIf { uiState.isVerifyingDetails && it > 0 },
+                      idleSubtitle = "Enter User ID or Mobile to scan",
+                      scanningSubtitle = "Scanning account details...",
+                      successSubtitle = "Account Verified • Ready to Pay",
+                      errorSubtitle = "Account not found • Please retry",
+                      testTag = "renew_center_verification_emblem",
+                    )
+                  }
+
+                  Text(
                     text = "Step 1: Enter User ID or Mobile Number",
                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                     color = colorScheme.onSurface,
@@ -365,8 +383,9 @@ fun FiberPlansScreen(
                   OutlinedTextField(
                     value = uiState.identifierInput,
                     onValueChange = onIdentifierInputChange,
+                    enabled = !uiState.isVerifyingDetails,
                     label = { Text("Enter User ID or Mobile Number") },
-                    placeholder = { Text("e.g. ocf_user123 or 9876543210") },
+                    placeholder = { Text(stringResource(id = R.string.field_userid_or_mobile_hint)) },
                     singleLine = true,
                     isError = uiState.identifierError != null,
                     supportingText = uiState.identifierError?.let { err -> { Text(err) } },
@@ -401,7 +420,15 @@ fun FiberPlansScreen(
                       modifier = Modifier.fillMaxWidth().height(48.dp).testTag("verify_details_button"),
                     ) {
                       if (uiState.isVerifyingDetails) {
-                        CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp, color = Color.White)
+                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = Color.White)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                          text =
+                            if (uiState.verifyingSecondsLeft > 0)
+                              "Verifying... ${uiState.verifyingSecondsLeft}s"
+                            else "Verifying...",
+                          style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                        )
                       } else {
                         Text(text = "Check Account →", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold))
                       }

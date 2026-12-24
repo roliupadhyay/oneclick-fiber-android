@@ -4,8 +4,6 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Color
 import android.net.Uri
-import androidx.browser.customtabs.CustomTabColorSchemeParams
-import androidx.browser.customtabs.CustomTabsIntent
 import com.example.data.BookingConfirmation
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -385,36 +383,5 @@ object PayUCheckoutClient {
       </body>
       </html>
     """.trimIndent()
-  }
-
-  fun launchInCustomTab(context: Context, checkoutUrl: String): Boolean {
-    return try {
-      val uri = Uri.parse(checkoutUrl)
-      val obsidianColor = Color.parseColor("#090D16")
-      val colorParams =
-        CustomTabColorSchemeParams.Builder()
-          .setToolbarColor(obsidianColor)
-          .setNavigationBarColor(obsidianColor)
-          .build()
-
-      val customTabsIntent =
-        CustomTabsIntent.Builder()
-          .setDefaultColorSchemeParams(colorParams)
-          .setShowTitle(true)
-          .setUrlBarHidingEnabled(false)
-          .build()
-
-      customTabsIntent.launchUrl(context, uri)
-      true
-    } catch (_: Exception) {
-      runCatching {
-        val fallback =
-          Intent(Intent.ACTION_VIEW, Uri.parse(checkoutUrl)).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-          }
-        context.startActivity(fallback)
-        true
-      }.getOrDefault(false)
-    }
   }
 }

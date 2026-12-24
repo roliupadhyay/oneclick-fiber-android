@@ -90,19 +90,40 @@ class NotificationHealthWorker(
 
     var updated = false
     for (doc in docs) {
-      if (doc.id.isBlank() || doc.id in existingIds) continue
-      val active = doc.getBoolean("active") ?: true
-      if (!active) {
-        existingIds.add(doc.id)
-        updated = true
+      if (doc.id.isBlank()) continue
+      val statusStr = doc.getString("status")?.trim()?.lowercase().orEmpty()
+      val isInactive =
+        statusStr in setOf("inactive", "off", "disabled", "deleted", "archived", "hidden", "expired") ||
+          doc.getBoolean("active") == false ||
+          doc.getBoolean("isActive") == false ||
+          doc.getBoolean("enabled") == false ||
+          doc.getBoolean("visible") == false
+      if (isInactive) {
+        NotificationHelper.cancelAlert(context, "notice_${doc.id}")
+        if (existingIds.remove(doc.id)) updated = true
         continue
       }
-      val targetUserId = doc.getString("targetUserId")?.trim().orEmpty()
-      if (
-        targetUserId.isNotBlank() &&
-          targetCandidates.none { it.equals(targetUserId, ignoreCase = true) }
-      ) {
-        continue
+      if (doc.id in existingIds) continue
+
+      val rawTarget =
+        listOf("targetUserId", "targetUser", "userId", "subscriberId", "customerId")
+          .firstNotNullOfOrNull { key -> doc.getString(key)?.trim()?.takeIf(String::isNotBlank) }
+          .orEmpty()
+      val isBroadcast =
+        rawTarget.isEmpty() ||
+          rawTarget.equals("all", ignoreCase = true) ||
+          rawTarget.equals("all_customers", ignoreCase = true) ||
+          rawTarget.equals("all customers", ignoreCase = true) ||
+          rawTarget.equals("broadcast", ignoreCase = true) ||
+          rawTarget.equals("everyone", ignoreCase = true)
+      if (!isBroadcast) {
+        val targetDigits = rawTarget.filter(Char::isDigit).takeLast(10)
+        val matches = targetCandidates.any { candidate ->
+          val clean = candidate.trim()
+          clean.equals(rawTarget, ignoreCase = true) ||
+            (targetDigits.length == 10 && clean.filter(Char::isDigit).takeLast(10) == targetDigits)
+        }
+        if (!matches) continue
       }
 
       val titleEn = doc.getString("titleEn")?.trim().orEmpty()

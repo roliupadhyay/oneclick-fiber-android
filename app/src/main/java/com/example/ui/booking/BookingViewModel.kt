@@ -14,6 +14,7 @@ import com.example.data.KalyanEastData
 import com.example.data.KycDocumentTypes
 import com.example.data.PartialLeadDraft
 import com.example.location.LocationHelper
+import com.example.payment.InAppCheckoutSession
 import com.example.payment.MultiGatewayCheckoutClient
 import com.example.payment.PayUCheckoutClient
 import com.example.payment.PaymentGateway
@@ -76,6 +77,7 @@ data class BookingUiState(
   val gatewayConfig: PaymentGatewaysConfig = PaymentGatewaysConfig(),
   val enabledGateways: List<PaymentGateway> = PaymentGatewaysConfig().enabledGateways(),
   val selectedGateway: PaymentGateway? = PaymentGateway.PAYU,
+  val inAppCheckoutSession: InAppCheckoutSession? = null,
 ) {
   companion object {
     fun newLeadId(): String = "lead_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(8)}"
@@ -707,6 +709,7 @@ class BookingViewModel(
             }
           }
           val activeGateway = _uiState.value.selectedGateway
+          var inAppSessionToLaunch: InAppCheckoutSession? = null
           val updatedConfirmation =
             if (activeGateway == null) {
               savedBooking.copy(
@@ -722,13 +725,13 @@ class BookingViewModel(
                 )
               checkoutResult.fold(
                 onSuccess = { session ->
-                  val launched = MultiGatewayCheckoutClient.launchCheckoutUrl(context, session.checkoutUrl)
-                  savedBooking.copy(
-                    checkoutUrlLaunched = if (launched) session.checkoutUrl else null,
-                    checkoutError =
-                      if (launched) null
-                      else "No app available to open ${activeGateway.displayName} checkout. Please tap Retry.",
+                  inAppSessionToLaunch = InAppCheckoutSession(
+                    title = "🔒 Secure ${activeGateway.displayName} Checkout",
+                    amount = savedBooking.amount.toDouble(),
+                    checkoutUrl = session.checkoutUrl,
+                    isBooking = true,
                   )
+                  savedBooking.copy(checkoutError = null)
                 },
                 onFailure = { error ->
                   savedBooking.copy(
@@ -742,7 +745,12 @@ class BookingViewModel(
             }
 
           _uiState.update {
-            it.copy(isSubmitting = false, submitError = null, confirmation = updatedConfirmation)
+            it.copy(
+              isSubmitting = false,
+              submitError = null,
+              confirmation = updatedConfirmation,
+              inAppCheckoutSession = inAppSessionToLaunch,
+            )
           }
         }
         .onFailure { error ->
@@ -771,15 +779,17 @@ class BookingViewModel(
           config = _uiState.value.gatewayConfig,
           booking = existing,
         )
+      var inAppSessionToLaunch: InAppCheckoutSession? = null
       val updated =
         checkoutResult.fold(
           onSuccess = { session ->
-            val launched = MultiGatewayCheckoutClient.launchCheckoutUrl(context, session.checkoutUrl)
-            existing.copy(
-              checkoutUrlLaunched = if (launched) session.checkoutUrl else null,
-              checkoutError =
-                if (launched) null else "Unable to open ${activeGateway.displayName} checkout.",
+            inAppSessionToLaunch = InAppCheckoutSession(
+              title = "🔒 Secure ${activeGateway.displayName} Checkout",
+              amount = existing.amount.toDouble(),
+              checkoutUrl = session.checkoutUrl,
+              isBooking = true,
             )
+            existing.copy(checkoutError = null)
           },
           onFailure = { error ->
             existing.copy(
@@ -789,8 +799,18 @@ class BookingViewModel(
             )
           },
         )
-      _uiState.update { it.copy(isRetryingPayment = false, confirmation = updated) }
+      _uiState.update {
+        it.copy(
+          isRetryingPayment = false,
+          confirmation = updated,
+          inAppCheckoutSession = inAppSessionToLaunch,
+        )
+      }
     }
+  }
+
+  fun clearInAppCheckoutSession() {
+    _uiState.update { it.copy(inAppCheckoutSession = null) }
   }
 
   fun resetForm() {

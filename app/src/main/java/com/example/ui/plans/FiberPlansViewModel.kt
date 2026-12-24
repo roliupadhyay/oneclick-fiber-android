@@ -15,13 +15,19 @@ import com.example.data.PlanDuration
 import com.example.data.PlansAndPaymentsRepository
 import com.example.data.TrackingAndInvoiceHelper
 import com.example.data.VerifiedCustomerDetails
+import com.example.payment.InAppCheckoutSession
 import com.example.payment.MultiGatewayCheckoutClient
 import com.example.payment.PayUCheckoutClient
 import com.example.payment.PaymentGateway
 import com.example.payment.PaymentGatewaysConfig
 import com.example.receipt.PdfReceiptGenerator
+import com.example.ui.components.VerificationBadgeState
 import com.google.firebase.Timestamp
 import kotlinx.coroutines.CoroutineExceptionHandler
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -53,6 +59,8 @@ data class FiberPlansUiState(
   val identifierInput: String = "",
   val identifierError: String? = null,
   val isVerifyingDetails: Boolean = false,
+  val verifyingSecondsLeft: Int = 0,
+  val verifyBadge: VerificationBadgeState = VerificationBadgeState.IDLE,
   val verifyError: String? = null,
   val verifiedCustomer: VerifiedCustomerDetails? = null,
   val payingPlanId: String? = null,
@@ -66,7 +74,7 @@ data class FiberPlansUiState(
   val gatewayConfig: PaymentGatewaysConfig = PaymentGatewaysConfig(),
   val enabledGateways: List<PaymentGateway> = PaymentGatewaysConfig().enabledGateways(),
   val selectedGateway: PaymentGateway? = PaymentGateway.PAYU,
-  val payUCheckoutHtml: String? = null,
+  val inAppCheckoutSession: InAppCheckoutSession? = null,
 )
 
 class FiberPlansViewModel(
@@ -78,6 +86,7 @@ class FiberPlansViewModel(
   private val safeHandler = CoroutineExceptionHandler { _, _ -> }
   private val _uiState = MutableStateFlow(FiberPlansUiState())
   val uiState: StateFlow<FiberPlansUiState> = _uiState.asStateFlow()
+  private var verifyCountdownJob: Job? = null
 
   fun selectTab(tabIndex: Int) {
     _uiState.update {
@@ -157,12 +166,16 @@ class FiberPlansViewModel(
         lockedPlan = autoLockedPlan,
         identifierInput = nextIdentifier,
         identifierError = null,
+        isVerifyingDetails = false,
+        verifyingSecondsLeft = 0,
+        verifyBadge = VerificationBadgeState.IDLE,
         verifyError = null,
         verifiedCustomer = null,
         checkoutError = null,
         checkoutMessage = null,
       )
     }
+    verifyCountdownJob?.cancel()
   }
 
   fun lockFiberPlanForRenewal(
@@ -220,6 +233,7 @@ class FiberPlansViewModel(
     tabIndex: Int,
     prefillIdentifier: String,
   ) {
+    verifyCountdownJob?.cancel()
     val cleanIdentifier = prefillIdentifier.trim()
     _uiState.update { state ->
       val nextIdentifier =
@@ -234,6 +248,11 @@ class FiberPlansViewModel(
         lockedPlan = locked,
         identifierInput = nextIdentifier,
         identifierError = null,
+        isVerifyingDetails = false,
+        verifyingSecondsLeft = 0,
+        verifyBadge =
+          if (inputsStillMatchVerified) VerificationBadgeState.SUCCESS
+          else VerificationBadgeState.IDLE,
         verifyError = null,
         verifiedCustomer = if (inputsStillMatchVerified) state.verifiedCustomer else null,
         checkoutError = null,
@@ -243,9 +262,12 @@ class FiberPlansViewModel(
   }
 
   fun unlockPlanSelection() {
+    verifyCountdownJob?.cancel()
     _uiState.update {
       it.copy(
         lockedPlan = null,
+        isVerifyingDetails = false,
+        verifyingSecondsLeft = 0,
         checkoutError = null,
         checkoutMessage = null,
       )
@@ -257,11 +279,17 @@ class FiberPlansViewModel(
   }
 
   fun onIdentifierInputChange(value: String) {
+    verifyCountdownJob?.cancel()
     val limited = value.take(64)
     _uiState.update {
       it.copy(
         identifierInput = limited,
         identifierError = null,
+        isVerifyingDetails = false,
+        verifyingSecondsLeft = 0,
+        verifyBadge =
+          if (limited.isBlank()) VerificationBadgeState.IDLE
+          else VerificationBadgeState.SCANNING,
         verifyError = null,
         verifiedCustomer = null,
         checkoutError = null,
@@ -290,6 +318,8 @@ class FiberPlansViewModel(
     if (cleanInput.isBlank()) {
       _uiState.update {
         it.copy(
+          verifyBadge = VerificationBadgeState.ERROR,
+          verifyingSecondsLeft = 0,
           identifierError = "Please enter your User ID or Mobile Number.",
           verifyError = "Please enter your User ID or Mobile Number.",
         )
@@ -300,6 +330,8 @@ class FiberPlansViewModel(
     _uiState.update {
       it.copy(
         isVerifyingDetails = true,
+        verifyingSecondsLeft = 10,
+        verifyBadge = VerificationBadgeState.SCANNING,
         identifierError = null,
         verifyError = null,
         checkoutError = null,
@@ -307,52 +339,69 @@ class FiberPlansViewModel(
       )
     }
 
-    viewModelScope.launch(safeHandler) {
-      repository
-        .lookupCustomerForRenewal(identifierInput = cleanInput)
-        .onSuccess { customer ->
-          logTracker?.updateIdentity(
-            userId = customer.userId,
-            customerName = customer.customerName,
-            mobile = customer.mobile,
-          )
-          logTracker?.logAction(
-            intent = "Verified Customer Details for Renewal",
-            screenName = if (state.lockedPlan?.isIptv == true) "IPTV & OTT" else "Renew Plan",
-            typedText = "${customer.customerName} (${customer.userId})",
-            selectedPlan = state.lockedPlan?.summaryLabel,
-            userIdOverride = customer.userId,
-            customerNameOverride = customer.customerName,
-            mobileOverride = customer.mobile,
-          )
-          _uiState.update {
-            it.copy(
-              isVerifyingDetails = false,
-              verifiedCustomer = customer,
-              identifierInput = customer.userId.ifBlank { customer.mobile },
-              verifyError = null,
-            )
+    verifyCountdownJob?.cancel()
+    verifyCountdownJob =
+      viewModelScope.launch(safeHandler) {
+        val result =
+          coroutineScope {
+            val lookupDeferred = async {
+              repository.lookupCustomerForRenewal(identifierInput = cleanInput)
+            }
+            for (sec in 10 downTo 1) {
+              _uiState.update { it.copy(verifyingSecondsLeft = sec) }
+              delay(1_000L)
+            }
+            lookupDeferred.await()
           }
-        }
-        .onFailure { error ->
-          logTracker?.logAction(
-            intent = "Customer Verification Failed in Renew",
-            screenName = if (state.lockedPlan?.isIptv == true) "IPTV & OTT" else "Renew Plan",
-            typedText = cleanInput,
-            selectedPlan = state.lockedPlan?.summaryLabel,
-            userIdOverride = cleanInput,
-          )
-          _uiState.update {
-            it.copy(
-              isVerifyingDetails = false,
-              verifiedCustomer = null,
-              verifyError =
-                error.localizedMessage
-                  ?: "Could not verify your details in OneClick database. Please check and retry.",
+
+        result
+          .onSuccess { customer ->
+            logTracker?.updateIdentity(
+              userId = customer.userId,
+              customerName = customer.customerName,
+              mobile = customer.mobile,
             )
+            logTracker?.logAction(
+              intent = "Verified Customer Details for Renewal",
+              screenName = if (state.lockedPlan?.isIptv == true) "IPTV & OTT" else "Renew Plan",
+              typedText = "${customer.customerName} (${customer.userId})",
+              selectedPlan = state.lockedPlan?.summaryLabel,
+              userIdOverride = customer.userId,
+              customerNameOverride = customer.customerName,
+              mobileOverride = customer.mobile,
+            )
+            _uiState.update {
+              it.copy(
+                isVerifyingDetails = false,
+                verifyingSecondsLeft = 0,
+                verifyBadge = VerificationBadgeState.SUCCESS,
+                verifiedCustomer = customer,
+                identifierInput = customer.userId.ifBlank { customer.mobile },
+                verifyError = null,
+              )
+            }
           }
-        }
-    }
+          .onFailure { error ->
+            logTracker?.logAction(
+              intent = "Customer Verification Failed in Renew",
+              screenName = if (state.lockedPlan?.isIptv == true) "IPTV & OTT" else "Renew Plan",
+              typedText = cleanInput,
+              selectedPlan = state.lockedPlan?.summaryLabel,
+              userIdOverride = cleanInput,
+            )
+            _uiState.update {
+              it.copy(
+                isVerifyingDetails = false,
+                verifyingSecondsLeft = 0,
+                verifyBadge = VerificationBadgeState.ERROR,
+                verifiedCustomer = null,
+                verifyError =
+                  error.localizedMessage
+                    ?: "Could not verify your details in OneClick database. Please check and retry.",
+              )
+            }
+          }
+      }
   }
 
   fun selectDuration(duration: PlanDuration) {
@@ -497,7 +546,12 @@ class FiberPlansViewModel(
               it.copy(
                 payingPlanId = null,
                 lastPaymentRecord = localRecord,
-                payUCheckoutHtml = html,
+                inAppCheckoutSession = InAppCheckoutSession(
+                  title = "🔒 Secure PayU Checkout",
+                  amount = locked.amountInr.toDouble(),
+                  htmlContent = html,
+                  paymentRecord = localRecord,
+                ),
               )
             }
           }
@@ -528,20 +582,16 @@ class FiberPlansViewModel(
 
         result
           .onSuccess { session ->
-            val launched = MultiGatewayCheckoutClient.launchCheckoutUrl(context, session.checkoutUrl)
             _uiState.update {
               it.copy(
                 payingPlanId = null,
                 lastPaymentRecord = localRecord,
-                checkoutMessage =
-                  if (launched) {
-                    "${activeGateway.displayName} checkout opened for $planPackage (₹${locked.amountInr}). Track ID: $trackId | Invoice: $invoiceNo • Alert sent to AdminSync."
-                  } else {
-                    null
-                  },
-                checkoutError =
-                  if (launched) null
-                  else "Could not open ${activeGateway.displayName} checkout. Please try again.",
+                inAppCheckoutSession = InAppCheckoutSession(
+                  title = "🔒 Secure ${activeGateway.displayName} Checkout",
+                  amount = locked.amountInr.toDouble(),
+                  checkoutUrl = session.checkoutUrl,
+                  paymentRecord = localRecord,
+                ),
               )
             }
           }
@@ -559,8 +609,8 @@ class FiberPlansViewModel(
     }
   }
 
-  fun clearPayUCheckoutHtml() {
-    _uiState.update { it.copy(payUCheckoutHtml = null) }
+  fun clearInAppCheckoutSession() {
+    _uiState.update { it.copy(inAppCheckoutSession = null) }
   }
 
   fun openLastInvoicePdf(context: Context) {
@@ -597,5 +647,10 @@ class FiberPlansViewModel(
           }
         }
     }
+  }
+
+  override fun onCleared() {
+    super.onCleared()
+    verifyCountdownJob?.cancel()
   }
 }

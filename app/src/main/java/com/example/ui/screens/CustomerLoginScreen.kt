@@ -63,6 +63,7 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.auth.OtpChannel
 import com.example.ui.auth.CustomerLoginUiState
+import com.example.ui.components.AnimatedVerificationEmblem
 import com.example.ui.components.LottieVerificationBadge
 import com.example.ui.components.VerificationBadgeState
 import com.example.ui.theme.VerificationErrorRed
@@ -218,18 +219,27 @@ fun CustomerLoginScreen(
               )
             }
 
-            // Centered 32.dp native Lottie verification status badge
-            if (uiState.overallBadge != VerificationBadgeState.IDLE) {
-              Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.Center,
-                verticalAlignment = Alignment.CenterVertically,
-              ) {
-                LottieVerificationBadge(
-                  state = uiState.overallBadge,
-                  testTag = "login_center_lottie_badge",
-                )
-              }
+            // Centered 92.dp × 92.dp animated Scan / 10s Verifying / Sad / Smile Lock Emblem
+            Box(
+              modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+              contentAlignment = Alignment.Center,
+            ) {
+              AnimatedVerificationEmblem(
+                state = uiState.overallBadge,
+                verifyingSecondsLeft =
+                  uiState.verifyingSecondsLeft.takeIf { uiState.isVerifyingOtp && it > 0 },
+                idleSubtitle =
+                  if (uiState.otpSent) "Enter OTP to verify & unlock"
+                  else "Ready to scan & verify",
+                scanningSubtitle =
+                  if (uiState.isSendingOtp) "Sending OTP securely..."
+                  else "Scanning details...",
+                successSubtitle = "OTP Verified • Opening Dashboard",
+                errorSubtitle =
+                  if (uiState.otpSent) "Wrong OTP • Please try again"
+                  else "Check your details & retry",
+                testTag = "login_center_lottie_badge",
+              )
             }
 
             if (!uiState.otpSent) {
@@ -342,6 +352,7 @@ fun CustomerLoginScreen(
               OutlinedTextField(
                 value = uiState.otp,
                 onValueChange = onOtpChange,
+                enabled = !uiState.isVerifyingOtp,
                 label = { Text(stringResource(id = R.string.field_otp_code)) },
                 placeholder = { Text(stringResource(id = R.string.field_otp_hint)) },
                 leadingIcon = {
@@ -416,7 +427,10 @@ fun CustomerLoginScreen(
                   )
                   Spacer(modifier = Modifier.size(10.dp))
                   Text(
-                    text = stringResource(id = R.string.otp_verifying),
+                    text =
+                      if (uiState.verifyingSecondsLeft > 0)
+                        "Verifying... ${uiState.verifyingSecondsLeft}s"
+                      else stringResource(id = R.string.otp_verifying),
                     style = MaterialTheme.typography.labelLarge,
                   )
                 } else {

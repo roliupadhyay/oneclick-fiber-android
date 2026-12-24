@@ -26,6 +26,9 @@ data class ReceiptUiState(
   val errorMessage: String? = null,
   val generatingBillId: String? = null,
   val actionFeedback: String? = null,
+  val lookupQuery: String = "",
+  val hasLookedUp: Boolean = false,
+  val lookedUpLabel: String? = null,
 ) {
   val currentBill: PaymentRecord?
     get() = bills.firstOrNull()
@@ -95,6 +98,71 @@ class ReceiptViewModel(
             }
           }
       }
+  }
+
+  fun onLookupQueryChange(value: String) {
+    _uiState.update { it.copy(lookupQuery = value.take(64), errorMessage = null) }
+  }
+
+  fun lookupBillsByQuery() {
+    val clean = _uiState.value.lookupQuery.trim()
+    if (clean.isBlank()) {
+      _uiState.update {
+        it.copy(errorMessage = "Please enter your User ID or Mobile Number.")
+      }
+      return
+    }
+    boundSessionKey = null
+    billsListenerJob?.cancel()
+    _uiState.update {
+      it.copy(
+        isLoading = true,
+        hasLookedUp = true,
+        lookedUpLabel = clean,
+        errorMessage = null,
+        bills = emptyList(),
+      )
+    }
+    logTracker?.logAction(
+      intent = "Looked up A4 Bills",
+      screenName = "Bills & Track",
+      typedText = clean,
+    )
+    billsListenerJob =
+      viewModelScope.launch(safeHandler) {
+        repository
+          .observeBillsByLookup(
+            query = clean,
+            onError = { err ->
+              _uiState.update { it.copy(isLoading = false, errorMessage = err) }
+            },
+          )
+          .catch { error ->
+            Log.w("ReceiptVM", "Lookup stream error: ${error.message}")
+            _uiState.update {
+              it.copy(
+                isLoading = false,
+                errorMessage = error.localizedMessage ?: "Unable to fetch bills right now.",
+              )
+            }
+          }
+          .collect { records ->
+            _uiState.update {
+              it.copy(
+                isLoading = false,
+                bills = records,
+                errorMessage = null,
+              )
+            }
+          }
+      }
+  }
+
+  fun clearLookup() {
+    billsListenerJob?.cancel()
+    billsListenerJob = null
+    boundSessionKey = null
+    _uiState.value = ReceiptUiState()
   }
 
   fun clearSession() {

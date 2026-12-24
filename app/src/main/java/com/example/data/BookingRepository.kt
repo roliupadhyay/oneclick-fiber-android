@@ -384,6 +384,283 @@ class BookingRepository(
     awaitClose { registrations.forEach { it.remove() } }
   }
 
+  /**
+   * Unified real-time Live Track ID listener across `(default)` Firestore collections:
+   * - `bookings` (`NEW/XXXXX`)
+   * - `payments` (`RENEW/XXXXX`)
+   * - `support_tickets` & `tickets` (`COMP/XXXXX`)
+   * Maps every request to a 4-step lifecycle:
+   *   0 = Submitted, 1 = Verified, 2 = Technician Assigned, 3 = Activated / Resolved
+   */
+  fun observeUnifiedTrackedRequests(
+    query: String?,
+    session: VerifiedCustomerSession?,
+  ): Flow<List<TrackedRequestItem>> = callbackFlow {
+    val firestore = db
+    if (firestore == null) {
+      trySend(emptyList())
+      awaitClose {}
+      return@callbackFlow
+    }
+
+    val rawQuery = query?.trim().orEmpty()
+    val upperQuery = rawQuery.uppercase(Locale.US)
+    val digitsQuery = rawQuery.filter(Char::isDigit).takeLast(10)
+    val isMobileQuery = INDIAN_MOBILE_REGEX.matches(digitsQuery)
+    val registrations = mutableListOf<ListenerRegistration>()
+    val byKey = linkedMapOf<String, TrackedRequestItem>()
+    val bucketMap = mutableMapOf<String, Map<String, TrackedRequestItem>>()
+
+    fun emitMerged() {
+      byKey.clear()
+      bucketMap.values.forEach { byKey.putAll(it) }
+      trySend(byKey.values.sortedByDescending { it.timestampMillis })
+    }
+
+    fun registerQuery(
+      bucketKey: String,
+      collection: String,
+      field: String,
+      value: String,
+      mapper: (DocumentSnapshot) -> TrackedRequestItem?,
+    ) {
+      val reg =
+        firestore
+          .collection(collection)
+          .whereEqualTo(field, value)
+          .limit(20)
+          .addSnapshotListener { snapshot, error ->
+            if (error != null) {
+              handleFirestoreError(error, OperationType.LIST, collection)
+              emitMerged()
+              return@addSnapshotListener
+            }
+            bucketMap[bucketKey] =
+              snapshot?.documents?.mapNotNull(mapper)?.associateBy { it.uniqueKey }.orEmpty()
+            emitMerged()
+          }
+      registrations.add(reg)
+    }
+
+    fun registerDocLookup(
+      bucketKey: String,
+      collection: String,
+      docId: String,
+      mapper: (DocumentSnapshot) -> TrackedRequestItem?,
+    ) {
+      if (docId.contains('/')) return
+      val reg =
+        firestore
+          .collection(collection)
+          .document(docId)
+          .addSnapshotListener { snapshot, error ->
+            if (error != null) {
+              handleFirestoreError(error, OperationType.GET, "$collection/$docId")
+              emitMerged()
+              return@addSnapshotListener
+            }
+            val mapped = snapshot?.takeIf { it.exists() }?.let(mapper)
+            bucketMap[bucketKey] = if (mapped != null) mapOf(mapped.uniqueKey to mapped) else emptyMap()
+            emitMerged()
+          }
+      registrations.add(reg)
+    }
+
+    val bookingMapper: (DocumentSnapshot) -> TrackedRequestItem? = { doc ->
+      doc.toTrackedBookingOrNull()?.let { b ->
+        TrackedRequestItem(
+          uniqueKey = "NEW_${b.bookingId}",
+          type = TrackedRequestType.NEW_CONNECTION,
+          trackId = b.trackId,
+          referenceId = b.bookingId,
+          title = b.planPackage.ifBlank { "New Fiber Connection" },
+          subtitle = listOf(b.fullName, b.area.ifBlank { b.building }).filter { it.isNotBlank() }.joinToString(" • "),
+          statusLabel = b.status,
+          stepIndex = b.currentStepIndex.coerceIn(0, 3),
+          finalStepLabel = "Activated",
+          technicianName = b.technicianName,
+          technicianPhone = b.technicianPhone,
+          completionOtp = if (!b.isCompleted) b.completionOtp else "",
+          extraMeta = listOfNotNull(
+            b.invoiceNo.takeIf { it.isNotBlank() }?.let { "Invoice: $it" },
+            b.utr.takeIf { it.isNotBlank() }?.let { "UTR: $it" },
+          ).joinToString(" • "),
+          timestampMillis = b.createdAt?.toDate()?.time ?: 0L,
+          rawBooking = b,
+        )
+      }
+    }
+
+    val paymentMapper: (DocumentSnapshot) -> TrackedRequestItem? = paymentMapper@{ doc ->
+      val d = doc.data ?: return@paymentMapper null
+      val status = (d["status"] as? String)?.trim().orEmpty().ifBlank { "Verified" }
+      val norm = status.lowercase(Locale.US)
+      val techStatus = (d["technicianStatus"] as? String)?.trim().orEmpty().lowercase(Locale.US)
+      val techName = ((d["technicianName"] as? String) ?: (d["assignedTechnician"] as? String))?.trim().orEmpty()
+      val stepIndex =
+        when {
+          norm.contains("activ") || norm.contains("complet") || norm.contains("success") || norm.contains("paid") || norm.contains("verified") -> 3
+          techName.isNotBlank() || techStatus.contains("assign") -> 2
+          norm.contains("process") || norm.contains("verif") -> 1
+          else -> 0
+        }
+      val trackId = (d["trackId"] as? String)?.trim().orEmpty()
+        .ifBlank { "RENEW/${doc.id.takeLast(5).uppercase(Locale.US)}" }
+      val invoiceNo = ((d["invoiceNo"] as? String) ?: (d["receiptNo"] as? String))?.trim().orEmpty()
+      val plan = ((d["planName"] as? String) ?: (d["planPackage"] as? String) ?: (d["itemDescription"] as? String))
+        ?.trim().orEmpty().ifBlank { "Plan Renewal" }
+      val amt = (d["amount"] as? Number)?.toDouble() ?: (d["amount"] as? String)?.toDoubleOrNull() ?: 0.0
+      val amtText = if (amt > 0.0) " • ₹${if (amt % 1.0 == 0.0) amt.toLong().toString() else String.format(Locale.US, "%.2f", amt)}" else ""
+      val gateway = ((d["paymentMode"] as? String) ?: (d["paymentMethod"] as? String) ?: (d["gateway"] as? String))?.trim().orEmpty()
+      val utr = ((d["utr"] as? String) ?: (d["bank_ref_num"] as? String) ?: (d["txnId"] as? String)).orEmpty().trim()
+      val ts = (doc.get("timestamp", DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) as? Timestamp)
+        ?: (doc.get("paidAt", DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) as? Timestamp)
+        ?: (doc.get("createdAt", DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) as? Timestamp)
+      TrackedRequestItem(
+        uniqueKey = "RENEW_${doc.id}",
+        type = TrackedRequestType.RENEWAL,
+        trackId = trackId,
+        referenceId = invoiceNo.ifBlank { doc.id },
+        title = "$plan$amtText",
+        subtitle = listOf((d["customerName"] as? String)?.trim().orEmpty(), gateway).filter { it.isNotBlank() }.joinToString(" • "),
+        statusLabel = status,
+        stepIndex = stepIndex,
+        finalStepLabel = "Activated",
+        technicianName = techName,
+        technicianPhone = (d["technicianPhone"] as? String)?.trim().orEmpty(),
+        completionOtp = "",
+        extraMeta = listOfNotNull(
+          invoiceNo.takeIf { it.isNotBlank() }?.let { "Invoice: $it" },
+          utr.takeIf { it.isNotBlank() }?.let { "UTR: $it" },
+        ).joinToString(" • "),
+        timestampMillis = ts?.toDate()?.time ?: 0L,
+      )
+    }
+
+    val ticketMapper: (DocumentSnapshot) -> TrackedRequestItem? = ticketMapper@{ doc ->
+      val d = doc.data ?: return@ticketMapper null
+      val category = ((d["category"] as? String) ?: (d["issueType"] as? String))?.trim().orEmpty().ifBlank { "Support Complaint" }
+      val desc = (d["description"] as? String)?.trim().orEmpty()
+      val status = (d["status"] as? String)?.trim().orEmpty().ifBlank { "Open" }
+      val techStatus = (d["technicianStatus"] as? String)?.trim().orEmpty()
+      val techName = ((d["technicianName"] as? String) ?: (d["assignedTechnician"] as? String))?.trim().orEmpty()
+      val norm = "$status $techStatus".lowercase(Locale.US)
+      val isResolved = norm.contains("resolv") || norm.contains("clos") || norm.contains("complet") || norm.contains("fixed")
+      val stepIndex =
+        when {
+          isResolved -> 3
+          techName.isNotBlank() || norm.contains("assign") || norm.contains("way") || norm.contains("progress") -> 2
+          norm.contains("verif") || norm.contains("ack") || norm.contains("review") || norm.contains("open") -> 1
+          else -> 0
+        }
+      val trackId = (d["trackId"] as? String)?.trim().orEmpty()
+        .ifBlank { "COMP/${doc.id.takeLast(5).uppercase(Locale.US)}" }
+      val ticketNo = (d["ticketNo"] as? String)?.trim().orEmpty().ifBlank { doc.id.take(8).uppercase(Locale.US) }
+      val otp = ((d["completionOtp"] as? String) ?: (d["safeClosureOtp"] as? String) ?: (d["completionOtp"] as? Number)?.toString())?.trim().orEmpty()
+      val ts = (doc.get("timestamp", DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) as? Timestamp)
+        ?: (doc.get("createdAt", DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) as? Timestamp)
+      TrackedRequestItem(
+        uniqueKey = "COMP_${doc.id}",
+        type = TrackedRequestType.COMPLAINT,
+        trackId = trackId,
+        referenceId = ticketNo,
+        title = category,
+        subtitle = desc.ifBlank { (d["customerName"] as? String)?.trim().orEmpty() },
+        statusLabel = status,
+        stepIndex = stepIndex,
+        finalStepLabel = "Resolved",
+        technicianName = techName,
+        technicianPhone = (d["technicianPhone"] as? String)?.trim().orEmpty(),
+        completionOtp = if (!isResolved) otp else "",
+        extraMeta = "Ticket: $ticketNo",
+        timestampMillis = ts?.toDate()?.time ?: 0L,
+      )
+    }
+
+    when {
+      isMobileQuery -> {
+        val phoneVariants = listOf(digitsQuery, "+91$digitsQuery").distinct()
+        phoneVariants.forEach { phone ->
+          registerQuery("bk_$phone", COLLECTION_BOOKINGS, "mobile", phone, bookingMapper)
+          registerQuery("pay_$phone", PlansAndPaymentsRepository.PAYMENTS_COLLECTION, "mobile", phone, paymentMapper)
+          registerQuery("tk1_$phone", SupportRepository.TICKETS_COLLECTION, "mobile", phone, ticketMapper)
+          registerQuery("tk2_$phone", SupportRepository.LEGACY_TICKETS_COLLECTION, "mobile", phone, ticketMapper)
+        }
+      }
+
+      rawQuery.isNotBlank() -> {
+        val queryVariants = listOf(rawQuery, upperQuery).distinct()
+        queryVariants.forEach { q ->
+          registerQuery("bk_tid_$q", COLLECTION_BOOKINGS, "trackId", q, bookingMapper)
+          registerQuery("pay_tid_$q", PlansAndPaymentsRepository.PAYMENTS_COLLECTION, "trackId", q, paymentMapper)
+          registerQuery("pay_inv_$q", PlansAndPaymentsRepository.PAYMENTS_COLLECTION, "invoiceNo", q, paymentMapper)
+          registerQuery("pay_txn_$q", PlansAndPaymentsRepository.PAYMENTS_COLLECTION, "txnId", q, paymentMapper)
+          registerQuery("tk1_tid_$q", SupportRepository.TICKETS_COLLECTION, "trackId", q, ticketMapper)
+          registerQuery("tk1_no_$q", SupportRepository.TICKETS_COLLECTION, "ticketNo", q, ticketMapper)
+          registerQuery("tk2_tid_$q", SupportRepository.LEGACY_TICKETS_COLLECTION, "trackId", q, ticketMapper)
+          registerQuery("tk2_no_$q", SupportRepository.LEGACY_TICKETS_COLLECTION, "ticketNo", q, ticketMapper)
+        }
+        registerDocLookup("bk_doc_$rawQuery", COLLECTION_BOOKINGS, rawQuery, bookingMapper)
+        registerDocLookup("tk1_doc_$rawQuery", SupportRepository.TICKETS_COLLECTION, rawQuery, ticketMapper)
+        registerDocLookup("tk2_doc_$rawQuery", SupportRepository.LEGACY_TICKETS_COLLECTION, rawQuery, ticketMapper)
+      }
+
+      session != null -> {
+        val cid = session.customerId?.trim().orEmpty()
+        if (session.channel == OtpChannel.EMAIL) {
+          val email = session.identifier.trim().lowercase(Locale.US)
+          if (email.isNotBlank()) {
+            registerQuery("bk_email", COLLECTION_BOOKINGS, "email", email, bookingMapper)
+            registerQuery("pay_email", PlansAndPaymentsRepository.PAYMENTS_COLLECTION, "email", email, paymentMapper)
+            registerQuery("tk1_email", SupportRepository.TICKETS_COLLECTION, "email", email, ticketMapper)
+            registerQuery("tk2_email", SupportRepository.LEGACY_TICKETS_COLLECTION, "email", email, ticketMapper)
+          }
+        } else {
+          val mobile = session.identifier.filter(Char::isDigit).takeLast(10)
+          if (mobile.length == 10) {
+            registerQuery("bk_mob", COLLECTION_BOOKINGS, "mobile", mobile, bookingMapper)
+            registerQuery("pay_mob", PlansAndPaymentsRepository.PAYMENTS_COLLECTION, "mobile", mobile, paymentMapper)
+            registerQuery("tk1_mob", SupportRepository.TICKETS_COLLECTION, "mobile", mobile, ticketMapper)
+            registerQuery("tk2_mob", SupportRepository.LEGACY_TICKETS_COLLECTION, "mobile", mobile, ticketMapper)
+          }
+        }
+        if (cid.isNotBlank()) {
+          registerQuery("pay_uid", PlansAndPaymentsRepository.PAYMENTS_COLLECTION, "userId", cid, paymentMapper)
+          registerQuery("tk1_uid", SupportRepository.TICKETS_COLLECTION, "userId", cid, ticketMapper)
+          registerQuery("tk2_uid", SupportRepository.LEGACY_TICKETS_COLLECTION, "userId", cid, ticketMapper)
+        }
+      }
+
+      else -> trySend(emptyList())
+    }
+
+    awaitClose { registrations.forEach { it.remove() } }
+  }
+
+  enum class TrackedRequestType(val badgeLabel: String) {
+    NEW_CONNECTION("NEW"),
+    RENEWAL("RENEW"),
+    COMPLAINT("COMP"),
+  }
+
+  data class TrackedRequestItem(
+    val uniqueKey: String,
+    val type: TrackedRequestType,
+    val trackId: String,
+    val referenceId: String,
+    val title: String,
+    val subtitle: String,
+    val statusLabel: String,
+    val stepIndex: Int,
+    val finalStepLabel: String,
+    val technicianName: String = "",
+    val technicianPhone: String = "",
+    val completionOtp: String = "",
+    val extraMeta: String = "",
+    val timestampMillis: Long = 0L,
+    val rawBooking: TrackedBookingStatus? = null,
+  )
+
   private fun DocumentSnapshot.toTrackedBookingOrNull(): TrackedBookingStatus? {
     val data = data ?: return null
     val fullName =
