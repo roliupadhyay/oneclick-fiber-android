@@ -25,6 +25,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Snackbar
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.LaunchedEffect
@@ -60,6 +63,7 @@ import com.example.data.SupportRepository
 import com.example.data.SupportTicketCreatedResult
 import java.util.Locale
 import com.example.firebase.FirebaseProvider
+import com.example.notifications.NoticeAttachmentDownloader
 import com.example.notifications.NotificationHealthWorker
 import com.example.notifications.NotificationHelper
 import com.example.payment.PaymentGatewayRepository
@@ -68,6 +72,7 @@ import com.example.payment.PayUReturnHandler
 import com.example.payment.PayUReturnPayload
 import com.example.ui.auth.CustomerLoginViewModel
 import com.example.ui.booking.BookingViewModel
+import com.example.ui.components.A4InvoiceViewerModal
 import com.example.ui.components.AppBottomTab
 import com.example.ui.components.AppUpdateDialog
 import com.example.ui.components.BilingualNoticeDialog
@@ -145,19 +150,38 @@ class MainActivity : ComponentActivity() {
     )
     setContent {
       OneClickFiberTheme {
-        var currentScreenName by rememberSaveable { mutableStateOf(AppScreen.HOME.name) }
-        var previousScreenName by rememberSaveable { mutableStateOf(AppScreen.HOME.name) }
+        var navStackSerialized by rememberSaveable { mutableStateOf(AppScreen.HOME.name) }
         var pendingPostLoginScreenName by rememberSaveable { mutableStateOf<String?>(null) }
 
-        val currentScreen =
-          AppScreen.entries.firstOrNull { it.name == currentScreenName } ?: AppScreen.HOME
+        val navStack =
+          remember(navStackSerialized) {
+            navStackSerialized
+              .split(',')
+              .mapNotNull { token -> AppScreen.entries.firstOrNull { it.name == token } }
+              .ifEmpty { listOf(AppScreen.HOME) }
+          }
+        val currentScreen = navStack.last()
         val previousScreen =
-          AppScreen.entries.firstOrNull { it.name == previousScreenName } ?: AppScreen.HOME
+          if (navStack.size >= 2) navStack[navStack.lastIndex - 1] else AppScreen.HOME
+
         fun setCurrentScreen(screen: AppScreen) {
-          currentScreenName = screen.name
+          if (screen == AppScreen.HOME) {
+            navStackSerialized = AppScreen.HOME.name
+            return
+          }
+          if (screen == currentScreen) return
+          val updated =
+            (listOf(AppScreen.HOME) + navStack.drop(1).filterNot { it == screen }) + screen
+          navStackSerialized = updated.joinToString(",") { it.name }
         }
+
         fun setPreviousScreen(screen: AppScreen) {
-          previousScreenName = screen.name
+          // Backstack records actual history automatically; ensure non-Home caller sits beneath top
+          if (screen == AppScreen.HOME || screen == currentScreen) return
+          val trimmed = navStack.drop(1).filterNot { it == screen }
+          val updated = listOf(AppScreen.HOME) + trimmed.dropLastWhile { it == currentScreen } + screen +
+            if (currentScreen != AppScreen.HOME) listOf(currentScreen) else emptyList()
+          navStackSerialized = updated.distinct().joinToString(",") { it.name }
         }
 
         val context = LocalContext.current
@@ -264,6 +288,7 @@ class MainActivity : ComponentActivity() {
             .observePaymentGateways()
             .collectAsStateWithLifecycle(initialValue = PaymentGatewaysConfig())
         val appScope = rememberCoroutineScope()
+        val noticeDownloadSnackbarHostState = remember { SnackbarHostState() }
         var submittingComplaintCategory by remember { mutableStateOf<String?>(null) }
         var instantTicketResult by remember {
           mutableStateOf<Pair<String, SupportTicketCreatedResult>?>(null)
@@ -437,6 +462,31 @@ class MainActivity : ComponentActivity() {
           )
         val loginUiState by loginViewModel.uiState.collectAsStateWithLifecycle()
 
+        fun navigateBack() {
+          if (navStack.size > 1) {
+            val popped = navStack.last()
+            val updated = navStack.dropLast(1)
+            navStackSerialized = updated.joinToString(",") { it.name }
+            if (popped == AppScreen.CONFIRM) {
+              bookingViewModel.resetForm()
+            }
+            val nextTop = updated.last()
+            if (popped == AppScreen.RENEW && nextTop == AppScreen.PLANS) {
+              plansViewModel.switchToBrowsePlans()
+            }
+          } else {
+            navStackSerialized = AppScreen.HOME.name
+          }
+        }
+
+        fun closeBookingConfirmation() {
+          bookingViewModel.resetForm()
+          val cleaned =
+            navStack.filterNot { it == AppScreen.BOOKING || it == AppScreen.CONFIRM }
+              .ifEmpty { listOf(AppScreen.HOME) }
+          navStackSerialized = cleaned.joinToString(",") { it.name }
+        }
+
         fun openPlans(
           isRenewal: Boolean,
           from: AppScreen,
@@ -446,7 +496,6 @@ class MainActivity : ComponentActivity() {
           preselectPlanId: String? = null,
           initialTab: Int = 0,
         ) {
-          setPreviousScreen(from)
           val identifier =
             prefillOverride?.takeIf { it.isNotBlank() }
               ?: dashboardUiState.summary.userId.ifBlank { activeSession?.identifier.orEmpty() }
@@ -612,7 +661,8 @@ class MainActivity : ComponentActivity() {
             currentScreen == AppScreen.PLANS || currentScreen == AppScreen.RENEW -> "PLANS"
             currentScreen == AppScreen.DASHBOARD && activeSession != null -> "DASHBOARD"
             currentScreen == AppScreen.LOGIN -> "LOGIN"
-            currentScreen == AppScreen.BOOKING && bookingUiState.confirmation != null -> "CONFIRM"
+            (currentScreen == AppScreen.BOOKING || currentScreen == AppScreen.CONFIRM) &&
+              bookingUiState.confirmation != null -> "CONFIRM"
             currentScreen == AppScreen.BOOKING -> "BOOKING"
             else -> "HOME"
           }
@@ -662,6 +712,23 @@ class MainActivity : ComponentActivity() {
         }
 
         androidx.compose.material3.Scaffold(
+          snackbarHost = {
+            val isPopupShowing =
+              homeHubState.activePopupNotice != null &&
+                !(plansUiState.inAppCheckoutSession != null ||
+                  bookingUiState.inAppCheckoutSession != null) &&
+                !(homeHubState.isUpdateDialogVisible && homeHubState.availableUpdate != null)
+            if (!isPopupShowing) {
+              SnackbarHost(hostState = noticeDownloadSnackbarHostState) { data ->
+                Snackbar(
+                  snackbarData = data,
+                  containerColor = MaterialTheme.colorScheme.inverseSurface,
+                  contentColor = MaterialTheme.colorScheme.inverseOnSurface,
+                  shape = MaterialTheme.shapes.medium,
+                )
+              }
+            }
+          },
           bottomBar = {
             OneClickBottomNavigationBar(
               currentTab = currentTab,
@@ -748,15 +815,7 @@ class MainActivity : ComponentActivity() {
                 "SUPPORT" -> {
                   SupportTicketScreen(
                     uiState = supportUiState,
-                    onBackClick = {
-                      setCurrentScreen(
-                        if (previousScreen == AppScreen.LOGIN || previousScreen == AppScreen.SUPPORT) {
-                          if (activeSession != null) AppScreen.DASHBOARD else AppScreen.HOME
-                        } else {
-                          previousScreen
-                        }
-                      )
-                    },
+                    onBackClick = ::navigateBack,
                     onCategorySelected = supportViewModel::selectCategory,
                     onNameChange = supportViewModel::onNameChange,
                     onMobileChange = supportViewModel::onMobileChange,
@@ -773,22 +832,14 @@ class MainActivity : ComponentActivity() {
                     onStartMonitoring = wifiRadarViewModel::startMonitoring,
                     onStopMonitoring = wifiRadarViewModel::stopMonitoring,
                     onRefreshNow = wifiRadarViewModel::refreshImmediately,
-                    onBackClick = {
-                      setCurrentScreen(
-                        if (previousScreen == AppScreen.WIFI_RADAR) AppScreen.HOME else previousScreen
-                      )
-                    },
+                    onBackClick = ::navigateBack,
                   )
                 }
 
                 "TRACKER" -> {
                   InstallationTrackerScreen(
                     uiState = trackerUiState,
-                    onBackClick = {
-                      setCurrentScreen(
-                        if (previousScreen == AppScreen.TRACKER) AppScreen.HOME else previousScreen
-                      )
-                    },
+                    onBackClick = ::navigateBack,
                     onSearchQueryChange = trackerViewModel::onSearchQueryChange,
                     onSearchClick = { trackerViewModel.search(activeSession) },
                   )
@@ -798,11 +849,7 @@ class MainActivity : ComponentActivity() {
                   val summary = dashboardUiState.summary
                   RouterHelpAndReferralScreen(
                     referralCode = summary.referralCode,
-                    onBackClick = {
-                      setCurrentScreen(
-                        if (previousScreen == AppScreen.HELP_REFER) AppScreen.HOME else previousScreen
-                      )
-                    },
+                    onBackClick = ::navigateBack,
                     onReferralShared = { channel ->
                       val session = activeSession
                       if (session != null) {
@@ -830,7 +877,7 @@ class MainActivity : ComponentActivity() {
                   if (session != null) {
                     CustomerProfileScreen(
                       uiState = profileUiState,
-                      onBackClick = { setCurrentScreen(AppScreen.DASHBOARD) },
+                      onBackClick = ::navigateBack,
                       onNameChange = profileViewModel::onNameChange,
                       onMobileChange = profileViewModel::onMobileChange,
                       onMobileFocusChange = profileViewModel::onMobileFocusChange,
@@ -856,15 +903,7 @@ class MainActivity : ComponentActivity() {
                   ReceiptScreen(
                     session = activeSession,
                     uiState = receiptUiState,
-                    onBackClick = {
-                      setCurrentScreen(
-                        if (previousScreen == AppScreen.LOGIN || previousScreen == AppScreen.VIEW_BILL) {
-                          if (activeSession != null) AppScreen.DASHBOARD else AppScreen.HOME
-                        } else {
-                          previousScreen
-                        }
-                      )
-                    },
+                    onBackClick = ::navigateBack,
                     onPrintClick = { activity, bill ->
                       receiptViewModel.downloadAndPrintBill(activity, bill)
                     },
@@ -898,7 +937,7 @@ class MainActivity : ComponentActivity() {
                 "PLANS" -> {
                   FiberPlansScreen(
                     uiState = plansUiState,
-                    onBackClick = { setCurrentScreen(previousScreen) },
+                    onBackClick = ::navigateBack,
                     onTabSelected = plansViewModel::selectTab,
                     onDurationSelected = plansViewModel::selectDuration,
                     onIptvCategorySelected = plansViewModel::selectIptvCategory,
@@ -910,7 +949,14 @@ class MainActivity : ComponentActivity() {
                     onIdentifierInputChange = plansViewModel::onIdentifierInputChange,
                     onVerifyDetails = plansViewModel::verifyCustomerDetails,
                     onPayNowClick = { plansViewModel.payNowLockedPlan(context) },
-                    onOpenInvoicePdf = { ctx -> plansViewModel.openLastInvoicePdf(ctx) },
+                    onOpenInvoicePdf = { ctx ->
+                      val lastRecord = plansUiState.lastPaymentRecord
+                      if (lastRecord != null) {
+                        receiptViewModel.openBillPdf(ctx, lastRecord)
+                      } else {
+                        plansViewModel.openLastInvoicePdf(ctx)
+                      }
+                    },
                     onBookConnectionWithPlan = { _, _ ->
                       bookingViewModel.resetForm()
                       setCurrentScreen(AppScreen.BOOKING)
@@ -927,6 +973,7 @@ class MainActivity : ComponentActivity() {
                       session = session,
                       firestoreDatabaseId = FirebaseProvider.DEFAULT_DATABASE_ID,
                       dashboardState = dashboardUiState,
+                      onBackClick = ::navigateBack,
                       onBookNewConnectionClick = {
                         bookingViewModel.resetForm()
                         setCurrentScreen(AppScreen.BOOKING)
@@ -965,7 +1012,7 @@ class MainActivity : ComponentActivity() {
                 "LOGIN" -> {
                   CustomerLoginScreen(
                     uiState = loginUiState,
-                    onBackClick = { setCurrentScreen(previousScreen) },
+                    onBackClick = ::navigateBack,
                     onChannelSelect = loginViewModel::selectChannel,
                     onIdentifierChange = loginViewModel::onIdentifierChange,
                     onIdentifierFocusChange = loginViewModel::onIdentifierFocusChange,
@@ -986,10 +1033,15 @@ class MainActivity : ComponentActivity() {
                               receiptViewModel.resetFeedback()
                               receiptViewModel.bindSession(session)
                             }
-                            setCurrentScreen(targetEnum)
-                          }.onFailure { setCurrentScreen(AppScreen.DASHBOARD) }
+                            val withoutLogin = navStack.filterNot { it == AppScreen.LOGIN || it == targetEnum }
+                            navStackSerialized = (withoutLogin + targetEnum).joinToString(",") { it.name }
+                          }.onFailure {
+                            val withoutLogin = navStack.filterNot { it == AppScreen.LOGIN || it == AppScreen.DASHBOARD }
+                            navStackSerialized = (withoutLogin + AppScreen.DASHBOARD).joinToString(",") { it.name }
+                          }
                         } else {
-                          setCurrentScreen(AppScreen.DASHBOARD)
+                          val withoutLogin = navStack.filterNot { it == AppScreen.LOGIN || it == AppScreen.DASHBOARD }
+                          navStackSerialized = (withoutLogin + AppScreen.DASHBOARD).joinToString(",") { it.name }
                         }
                       }
                     },
@@ -1008,10 +1060,7 @@ class MainActivity : ComponentActivity() {
                       gatewayConfig = bookingUiState.gatewayConfig,
                       onGatewaySelected = bookingViewModel::selectGateway,
                       onRetryPayUClick = { bookingViewModel.retryPayUCheckout(context) },
-                      onDoneHomeClick = {
-                        bookingViewModel.resetForm()
-                        setCurrentScreen(AppScreen.HOME)
-                      },
+                      onDoneHomeClick = ::closeBookingConfirmation,
                       onViewReceiptClick = { openViewBill(AppScreen.HOME) },
                     )
                   }
@@ -1020,7 +1069,7 @@ class MainActivity : ComponentActivity() {
                 "BOOKING" -> {
                   BookingScreen(
                     uiState = bookingUiState,
-                    onBackClick = { setCurrentScreen(AppScreen.HOME) },
+                    onBackClick = ::navigateBack,
                     onFullNameChange = bookingViewModel::onFullNameChange,
                     onMobileChange = bookingViewModel::onMobileChange,
                     onMobileFocusChange = bookingViewModel::onMobileFocusChange,
@@ -1173,6 +1222,19 @@ class MainActivity : ComponentActivity() {
         }
       }
 
+      val activeInvoicePreview = receiptUiState.activeInvoicePreview
+      if (activeInvoicePreview != null) {
+        A4InvoiceViewerModal(
+          payment = activeInvoicePreview.first,
+          pdfFile = activeInvoicePreview.second,
+          onBackClick = receiptViewModel::dismissInvoicePreview,
+          onDownloadPdfClick = receiptViewModel::downloadPdfToDownloadsFolder,
+          onPrintClick = receiptViewModel::downloadAndPrintBill,
+          onShareClick = receiptViewModel::shareBillPdf,
+          onOpenExternalClick = receiptViewModel::openExternalPdf,
+        )
+      }
+
       if (homeHubState.isNoticeSheetOpen) {
           NoticeCenterSheet(
             notices = homeHubState.notices,
@@ -1218,6 +1280,26 @@ class MainActivity : ComponentActivity() {
                 initialTab = if (isIptvNotice) 1 else 0,
               )
             },
+            onDownloadAttachmentClick = {
+              val targetFileName = popupNotice.resolvedAttachmentName
+              appScope.launch {
+                noticeDownloadSnackbarHostState.currentSnackbarData?.dismiss()
+                noticeDownloadSnackbarHostState.showSnackbar("✅ Downloading $targetFileName...")
+              }
+              NoticeAttachmentDownloader.enqueueDownloadAndAutoOpen(
+                context = context,
+                scope = appScope,
+                attachmentUrl = popupNotice.attachmentUrl,
+                attachmentName = targetFileName,
+                onStatusMessage = { statusMsg ->
+                  appScope.launch {
+                    noticeDownloadSnackbarHostState.currentSnackbarData?.dismiss()
+                    noticeDownloadSnackbarHostState.showSnackbar(statusMsg)
+                  }
+                },
+              )
+            },
+            snackbarHostState = noticeDownloadSnackbarHostState,
           )
         } else if (showBatteryOptDialog) {
           AlertDialog(

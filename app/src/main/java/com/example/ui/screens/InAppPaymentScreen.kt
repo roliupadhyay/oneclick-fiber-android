@@ -21,6 +21,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import com.example.ui.components.OneClickBackButton
 import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -40,11 +41,15 @@ fun InAppPaymentScreen(
   var loadProgress by remember { mutableIntStateOf(0) }
 
   BackHandler {
-    val wv = webViewRef
-    if (wv != null && wv.canGoBack()) {
-      wv.goBack()
+    if (showCancelDialog) {
+      showCancelDialog = false
     } else {
-      showCancelDialog = true
+      val wv = webViewRef
+      if (wv != null && wv.canGoBack()) {
+        wv.goBack()
+      } else {
+        showCancelDialog = true
+      }
     }
   }
 
@@ -71,13 +76,10 @@ fun InAppPaymentScreen(
           }
         },
         navigationIcon = {
-          IconButton(
-            onClick = { showCancelDialog = true },
-            modifier = Modifier.testTag("inapp_payment_cancel_button"),
-          ) {
-            Icon(
-              imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-              contentDescription = "Cancel",
+          Box(modifier = Modifier.padding(start = 8.dp, end = 4.dp)) {
+            OneClickBackButton(
+              onClick = { showCancelDialog = true },
+              modifier = Modifier.testTag("inapp_payment_cancel_button"),
             )
           }
         },

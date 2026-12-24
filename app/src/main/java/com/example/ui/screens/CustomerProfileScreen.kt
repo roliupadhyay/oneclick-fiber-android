@@ -70,6 +70,7 @@ import com.example.R
 import com.example.data.KalyanEastData
 import com.example.data.ServiceRequestItem
 import com.example.ui.components.LottieVerificationBadge
+import com.example.ui.components.OneClickBackButton
 import com.example.ui.components.VerificationBadgeState
 import com.example.ui.profile.CustomerProfileUiState
 import com.example.ui.theme.VerificationErrorRed
@@ -145,16 +146,10 @@ fun CustomerProfileScreen(
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-          IconButton(
+          OneClickBackButton(
             onClick = onBackClick,
             modifier = Modifier.testTag("profile_back_button"),
-          ) {
-            Icon(
-              imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-              contentDescription = stringResource(id = R.string.back_button_description),
-              tint = colorScheme.onBackground,
-            )
-          }
+          )
           Column(modifier = Modifier.weight(1f)) {
             Text(
               text = stringResource(id = R.string.profile_screen_title),

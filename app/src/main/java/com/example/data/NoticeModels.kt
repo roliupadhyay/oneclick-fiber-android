@@ -22,7 +22,34 @@ data class AppNotice(
   val titleMr: String = "",
   val messageEn: String = "",
   val messageMr: String = "",
+  val attachmentUrl: String = "",
+  val attachmentName: String = "",
 ) {
+  /** True when the notice carries a valid HTTP/HTTPS attachment URL. */
+  val hasAttachment: Boolean
+    get() {
+      val trimmed = attachmentUrl.trim()
+      return trimmed.startsWith("https://", ignoreCase = true) ||
+        trimmed.startsWith("http://", ignoreCase = true)
+    }
+
+  /** Clean display filename for an attached PDF, APK, or document. */
+  val resolvedAttachmentName: String
+    get() =
+      if (!hasAttachment) {
+        ""
+      } else {
+        attachmentName.trim().ifBlank {
+          attachmentUrl
+            .trim()
+            .substringBefore('?')
+            .substringBefore('#')
+            .substringAfterLast('/')
+            .takeIf { it.isNotBlank() && it.contains('.') }
+            ?: "OneClick_Attachment"
+        }
+      }
+
   /** Primary display title preferring explicit English title, falling back cleanly. */
   val displayTitleEn: String
     get() = titleEn.ifBlank { title }.ifBlank { "OneClick Fiber Alert" }
@@ -52,7 +79,9 @@ data class AppNotice(
         messageEn.isNotBlank() && messageMr.isNotBlank() -> "$messageEn\n$messageMr"
         messageEn.isNotBlank() -> messageEn
         messageMr.isNotBlank() -> messageMr
-        else -> body
+        body.isNotBlank() -> body
+        resolvedAttachmentName.isNotBlank() -> "📎 $resolvedAttachmentName"
+        else -> ""
       }
 
   /** Single-line ticker text formatted as "📢 {Area}: {Title} — {Message}" for the Home marquee strip. */
@@ -67,7 +96,9 @@ data class AppNotice(
           enBody.isNotBlank() && mrBody.isNotBlank() && !enBody.equals(mrBody, ignoreCase = true) ->
             "$enBody / $mrBody"
           enBody.isNotBlank() -> enBody
-          else -> mrBody
+          mrBody.isNotBlank() -> mrBody
+          resolvedAttachmentName.isNotBlank() -> "📎 $resolvedAttachmentName"
+          else -> ""
         }
       return if (cleanMessage.isNotBlank()) {
         "📢 $cleanArea: $cleanTitle — $cleanMessage"

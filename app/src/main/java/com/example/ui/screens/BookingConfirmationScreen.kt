@@ -50,12 +50,14 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.BookingConfirmation
 import com.example.data.KycDocumentTypes
 import com.example.payment.PaymentGateway
 import com.example.payment.PaymentGatewaysConfig
+import com.example.ui.components.OneClickBackButton
 import com.example.ui.components.PaymentGatewaySelector
 import com.example.ui.components.SafeCompletionOtpBox
 
@@ -99,14 +101,36 @@ fun BookingConfirmationScreen(
       contentAlignment = Alignment.TopCenter,
     ) {
       Column(
-        modifier =
-          Modifier.widthIn(max = 560.dp)
-            .fillMaxWidth()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp, vertical = 28.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(18.dp),
+        modifier = Modifier.widthIn(max = 560.dp).fillMaxSize(),
       ) {
+        Row(
+          modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+          OneClickBackButton(
+            onClick = onDoneHomeClick,
+            modifier = Modifier.testTag("confirmation_back_button"),
+          )
+          Text(
+            text = stringResource(id = R.string.confirmation_title),
+            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+            color = colorScheme.onBackground,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+          )
+        }
+        HorizontalDivider(color = colorScheme.outline.copy(alpha = 0.7f))
+
+        Column(
+          modifier =
+            Modifier.fillMaxSize()
+              .verticalScroll(rememberScrollState())
+              .padding(horizontal = 20.dp, vertical = 22.dp),
+          horizontalAlignment = Alignment.CenterHorizontally,
+          verticalArrangement = Arrangement.spacedBy(18.dp),
+        ) {
         Surface(
           shape = CircleShape,
           color = colorScheme.primaryContainer,
@@ -369,6 +393,7 @@ fun BookingConfirmationScreen(
             text = stringResource(id = R.string.confirm_back_home_button),
             style = MaterialTheme.typography.labelLarge,
           )
+        }
         }
       }
     }

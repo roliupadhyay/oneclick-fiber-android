@@ -67,6 +67,7 @@ import com.example.R
 import com.example.data.IptvPlan
 import com.example.data.IptvPlanCatalog
 import com.example.payment.PaymentGateway
+import com.example.ui.components.OneClickBackButton
 import com.example.ui.components.PaymentGatewaySelector
 import com.example.ui.plans.IptvPlansUiState
 import com.example.ui.theme.GoldAmber
@@ -121,16 +122,10 @@ fun IptvPlansScreen(
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-          IconButton(
+          OneClickBackButton(
             onClick = onBackClick,
             modifier = Modifier.testTag("iptv_back_button"),
-          ) {
-            Icon(
-              imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-              contentDescription = stringResource(id = R.string.back_button_description),
-              tint = colorScheme.onBackground,
-            )
-          }
+          )
           Column(modifier = Modifier.weight(1f)) {
             Text(
               text = "One IPTV & OTT Live Packs",

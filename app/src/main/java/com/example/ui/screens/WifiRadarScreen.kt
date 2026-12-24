@@ -74,6 +74,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.R
+import com.example.ui.components.OneClickBackButton
 import com.example.ui.theme.AmberGold
 import com.example.ui.theme.ElectricCyan
 import com.example.ui.theme.VerificationErrorRed
@@ -164,16 +165,10 @@ fun WifiRadarScreen(
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-          IconButton(
+          OneClickBackButton(
             onClick = onBackClick,
             modifier = Modifier.testTag("wifi_radar_back_button"),
-          ) {
-            Icon(
-              imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-              contentDescription = stringResource(id = R.string.back_button_description),
-              tint = colorScheme.onBackground,
-            )
-          }
+          )
 
           Column(modifier = Modifier.weight(1f)) {
             Text(

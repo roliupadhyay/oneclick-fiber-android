@@ -97,6 +97,7 @@ import com.example.data.KycDocumentTypes
 import com.example.payment.PaymentGateway
 import com.example.ui.booking.BookingUiState
 import com.example.ui.components.LottieVerificationBadge
+import com.example.ui.components.OneClickBackButton
 import com.example.ui.components.PaymentGatewaySelector
 import com.example.ui.components.VerificationBadgeState
 import com.example.ui.theme.VerificationErrorRed
@@ -215,15 +216,11 @@ fun BookingScreen(
           )
         },
         navigationIcon = {
-          IconButton(
-            onClick = onBackClick,
-            enabled = !uiState.isSubmitting,
-            modifier = Modifier.testTag("booking_back_button"),
-          ) {
-            Icon(
-              imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-              contentDescription = stringResource(id = R.string.back_button_description),
-              tint = colorScheme.onBackground,
+          Box(modifier = Modifier.padding(start = 8.dp, end = 4.dp)) {
+            OneClickBackButton(
+              onClick = onBackClick,
+              enabled = !uiState.isSubmitting,
+              modifier = Modifier.testTag("booking_back_button"),
             )
           }
         },

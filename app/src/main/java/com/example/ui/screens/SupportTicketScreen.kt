@@ -74,6 +74,7 @@ import com.example.data.SupportTicket
 import com.example.ui.components.INSTANT_CAT_NO_INTERNET
 import com.example.ui.components.INSTANT_CAT_RED_LOS
 import com.example.ui.components.LottieVerificationBadge
+import com.example.ui.components.OneClickBackButton
 import com.example.ui.components.RedLosSelfCheckCard
 import com.example.ui.components.SafeCompletionOtpBox
 import com.example.ui.components.TechnicianStepProgressBar
@@ -140,16 +141,10 @@ fun SupportTicketScreen(
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-          IconButton(
+          OneClickBackButton(
             onClick = onBackClick,
             modifier = Modifier.testTag("support_back_button"),
-          ) {
-            Icon(
-              imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-              contentDescription = stringResource(id = R.string.back_button_description),
-              tint = colorScheme.onBackground,
-            )
-          }
+          )
           Column(modifier = Modifier.weight(1f)) {
             Text(
               text = stringResource(id = R.string.support_screen_title),

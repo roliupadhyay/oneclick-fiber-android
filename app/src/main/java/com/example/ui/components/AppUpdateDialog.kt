@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -51,6 +52,8 @@ fun AppUpdateDialog(
   val newVersionLabel =
     updateConfig.versionLabel.ifBlank { "Build ${updateConfig.versionCode}" }
   val isDownloading = downloadState is UpdateDownloadState.Downloading
+
+  BackHandler(enabled = !isDownloading) { onDismiss() }
 
   AlertDialog(
     onDismissRequest = { if (!isDownloading) onDismiss() },

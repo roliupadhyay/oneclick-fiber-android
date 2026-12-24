@@ -60,6 +60,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.ui.components.OneClickBackButton
 import com.example.ui.theme.VerificationErrorRed
 import com.example.ui.theme.VerificationSuccessEmerald
 
@@ -161,16 +162,10 @@ fun RouterHelpAndReferralScreen(
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-          IconButton(
+          OneClickBackButton(
             onClick = onBackClick,
             modifier = Modifier.testTag("help_back_button"),
-          ) {
-            Icon(
-              imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-              contentDescription = stringResource(id = R.string.back_button_description),
-              tint = colorScheme.onBackground,
-            )
-          }
+          )
           Column(modifier = Modifier.weight(1f)) {
             Text(
               text = stringResource(id = R.string.help_screen_title),

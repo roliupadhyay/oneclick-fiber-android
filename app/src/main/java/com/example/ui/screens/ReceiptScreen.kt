@@ -69,6 +69,7 @@ import com.example.R
 import com.example.auth.OtpChannel
 import com.example.auth.VerifiedCustomerSession
 import com.example.data.PaymentRecord
+import com.example.ui.components.OneClickBackButton
 import com.example.ui.receipt.ReceiptUiState
 import com.example.ui.theme.VerificationErrorRed
 import com.example.ui.theme.VerificationSuccessEmerald
@@ -141,16 +142,10 @@ fun ReceiptScreen(
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-          IconButton(
+          OneClickBackButton(
             onClick = onBackClick,
             modifier = Modifier.testTag("receipt_back_button"),
-          ) {
-            Icon(
-              imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-              contentDescription = stringResource(id = R.string.back_button_description),
-              tint = colorScheme.onBackground,
-            )
-          }
+          )
           Column(modifier = Modifier.weight(1f)) {
             Text(
               text = stringResource(id = R.string.receipt_screen_title),

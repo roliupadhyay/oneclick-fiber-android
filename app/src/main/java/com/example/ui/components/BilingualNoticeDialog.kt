@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -23,11 +24,16 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.rounded.Android
 import androidx.compose.material.icons.rounded.Campaign
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.LocalOffer
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.PersonPin
+import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -36,6 +42,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Snackbar
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -59,7 +68,8 @@ import java.util.Locale
 
 /**
  * Clean MyJio-style Bilingual (English + मराठी) Alert & Plan Offer Pop-Up Dialog
- * supporting BOTH Broadcast/Area notices (`targetUserId` empty) AND single-user-ID targeted notices.
+ * supporting BOTH Broadcast/Area notices (`targetUserId` empty) AND single-user-ID targeted notices,
+ * plus 1-tap direct file/PDF/APK attachment downloads.
  * Zero text overflow across compact screens.
  */
 @OptIn(ExperimentalLayoutApi::class)
@@ -68,6 +78,8 @@ fun BilingualNoticeDialog(
   notice: AppNotice,
   onGotItClick: () -> Unit,
   onRenewOrViewOfferClick: () -> Unit,
+  onDownloadAttachmentClick: () -> Unit = {},
+  snackbarHostState: SnackbarHostState? = null,
 ) {
   val colorScheme = MaterialTheme.colorScheme
   val rawCategory = notice.category.ifBlank { notice.type }.trim()
@@ -131,18 +143,22 @@ fun BilingualNoticeDialog(
     onDismissRequest = onGotItClick,
     properties = DialogProperties(usePlatformDefaultWidth = false),
   ) {
-    Surface(
-      shape = RoundedCornerShape(20.dp),
-      color = colorScheme.surface,
-      border = BorderStroke(1.25.dp, accentColor.copy(alpha = 0.35f)),
-      shadowElevation = 12.dp,
-      modifier =
-        Modifier.fillMaxWidth()
-          .padding(horizontal = 20.dp)
-          .widthIn(max = 360.dp)
-          .wrapContentHeight()
-          .testTag("bilingual_notice_popup_dialog"),
+    BackHandler { onGotItClick() }
+    Column(
+      modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+      horizontalAlignment = Alignment.CenterHorizontally,
     ) {
+      Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = colorScheme.surface,
+        border = BorderStroke(1.25.dp, accentColor.copy(alpha = 0.35f)),
+        shadowElevation = 12.dp,
+        modifier =
+          Modifier.fillMaxWidth()
+            .widthIn(max = 360.dp)
+            .wrapContentHeight()
+            .testTag("bilingual_notice_popup_dialog"),
+      ) {
       Column(modifier = Modifier.fillMaxWidth()) {
         // MyJio-style Top Banner Header
         Box(
@@ -383,6 +399,106 @@ fun BilingualNoticeDialog(
               }
             }
           }
+
+          // Direct File / PDF / APK Attachment Card
+          if (notice.hasAttachment && notice.resolvedAttachmentName.isNotBlank()) {
+            val lowerFileName = notice.resolvedAttachmentName.lowercase(Locale.ROOT)
+            val fileIcon =
+              when {
+                lowerFileName.endsWith(".pdf") -> Icons.Rounded.PictureAsPdf
+                lowerFileName.endsWith(".apk") -> Icons.Rounded.Android
+                lowerFileName.endsWith(".png") ||
+                  lowerFileName.endsWith(".jpg") ||
+                  lowerFileName.endsWith(".jpeg") ||
+                  lowerFileName.endsWith(".webp") -> Icons.Rounded.Image
+                else -> Icons.Rounded.Description
+              }
+
+            Surface(
+              shape = RoundedCornerShape(14.dp),
+              color = VerificationSuccessEmerald.copy(alpha = 0.08f),
+              border = BorderStroke(1.dp, VerificationSuccessEmerald.copy(alpha = 0.35f)),
+              modifier = Modifier.fillMaxWidth().testTag("bilingual_popup_attachment_card"),
+            ) {
+              Column(
+                modifier = Modifier.fillMaxWidth().padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+              ) {
+                Row(
+                  modifier = Modifier.fillMaxWidth(),
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                  Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = VerificationSuccessEmerald.copy(alpha = 0.16f),
+                    modifier = Modifier.size(38.dp),
+                  ) {
+                    Box(contentAlignment = Alignment.Center) {
+                      Icon(
+                        imageVector = fileIcon,
+                        contentDescription = null,
+                        tint = VerificationSuccessEmerald,
+                        modifier = Modifier.size(20.dp),
+                      )
+                    }
+                  }
+                  Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                  ) {
+                    Text(
+                      text = "ATTACHED FILE",
+                      style =
+                        MaterialTheme.typography.labelSmall.copy(
+                          fontWeight = FontWeight.ExtraBold,
+                          letterSpacing = 0.4.sp,
+                        ),
+                      color = VerificationSuccessEmerald,
+                      maxLines = 1,
+                    )
+                    Text(
+                      text = notice.resolvedAttachmentName,
+                      style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
+                      color = colorScheme.onSurface,
+                      maxLines = 2,
+                      overflow = TextOverflow.Ellipsis,
+                      modifier = Modifier.testTag("bilingual_popup_attachment_name"),
+                    )
+                  }
+                }
+
+                Button(
+                  onClick = onDownloadAttachmentClick,
+                  shape = RoundedCornerShape(12.dp),
+                  colors =
+                    ButtonDefaults.buttonColors(
+                      containerColor = VerificationSuccessEmerald,
+                      contentColor = Color.White,
+                    ),
+                  contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                  modifier =
+                    Modifier.fillMaxWidth()
+                      .heightIn(min = 48.dp)
+                      .testTag("bilingual_popup_download_button"),
+                ) {
+                  Icon(
+                    imageVector = Icons.Rounded.Download,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                  )
+                  Spacer(modifier = Modifier.width(6.dp))
+                  Text(
+                    text = "⬇️ Download File",
+                    style =
+                      MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                  )
+                }
+              }
+            }
+          }
         }
 
         HorizontalDivider(color = colorScheme.outline.copy(alpha = 0.45f))
@@ -446,6 +562,21 @@ fun BilingualNoticeDialog(
               overflow = TextOverflow.Ellipsis,
             )
           }
+        }
+      }
+    }
+
+      if (snackbarHostState != null) {
+        SnackbarHost(
+          hostState = snackbarHostState,
+          modifier = Modifier.widthIn(max = 360.dp).fillMaxWidth().padding(top = 12.dp),
+        ) { data ->
+          Snackbar(
+            snackbarData = data,
+            containerColor = colorScheme.inverseSurface,
+            contentColor = colorScheme.inverseOnSurface,
+            shape = MaterialTheme.shapes.medium,
+          )
         }
       }
     }

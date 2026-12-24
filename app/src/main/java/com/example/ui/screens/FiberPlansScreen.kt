@@ -85,6 +85,7 @@ import com.example.data.PlanDuration
 import com.example.data.PlanRateOption
 import com.example.payment.PaymentGateway
 import com.example.ui.components.AnimatedVerificationEmblem
+import com.example.ui.components.OneClickBackButton
 import com.example.ui.components.PaymentGatewaySelector
 import com.example.ui.plans.FiberPlansUiState
 import com.example.ui.plans.RenewalPlanOption
@@ -115,7 +116,13 @@ fun FiberPlansScreen(
   onGatewaySelected: (PaymentGateway) -> Unit = {},
   modifier: Modifier = Modifier,
 ) {
-  BackHandler { onBackClick() }
+  BackHandler {
+    if (uiState.lockedPlan != null && !uiState.isRenewalMode) {
+      onUnlockPlan()
+    } else {
+      onBackClick()
+    }
+  }
 
   val context = LocalContext.current
   val colorScheme = MaterialTheme.colorScheme
@@ -162,16 +169,16 @@ fun FiberPlansScreen(
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-          IconButton(
-            onClick = onBackClick,
+          OneClickBackButton(
+            onClick = {
+              if (uiState.lockedPlan != null && !uiState.isRenewalMode) {
+                onUnlockPlan()
+              } else {
+                onBackClick()
+              }
+            },
             modifier = Modifier.testTag("plans_back_button"),
-          ) {
-            Icon(
-              imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-              contentDescription = stringResource(id = R.string.back_button_description),
-              tint = colorScheme.onBackground,
-            )
-          }
+          )
           Column(modifier = Modifier.weight(1f)) {
             Text(
               text = stringResource(

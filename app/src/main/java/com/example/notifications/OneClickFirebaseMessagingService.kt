@@ -45,6 +45,8 @@ class OneClickFirebaseMessagingService : FirebaseMessagingService() {
 
     val messageEn = data["messageEn"]?.trim().orEmpty()
     val messageMr = data["messageMr"]?.trim().orEmpty()
+    val attachmentName =
+      (data["attachmentName"] ?: data["fileName"] ?: data["documentName"])?.trim().orEmpty()
     val body =
       when {
         messageEn.isNotBlank() && messageMr.isNotBlank() -> "$messageEn\n$messageMr"
@@ -55,6 +57,8 @@ class OneClickFirebaseMessagingService : FirebaseMessagingService() {
             ?: data["message"]?.trim()?.takeIf { it.isNotBlank() }
             ?: data["text"]?.trim()?.takeIf { it.isNotBlank() }
             ?: remoteMessage.notification?.body?.trim()?.takeIf { it.isNotBlank() }
+            ?: attachmentName.takeIf { it.isNotBlank() }?.let { "📎 $it" }
+            ?: title.takeIf { it != getString(R.string.app_name) }
             ?: return
       }
 

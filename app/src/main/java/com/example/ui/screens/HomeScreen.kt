@@ -4,6 +4,7 @@ import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.graphics.BitmapFactory
 import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
@@ -363,6 +364,7 @@ fun OneClickHomeScreen(
         }
 
         instantTicketResult?.let { (category, created) ->
+          BackHandler { onDismissInstantTicketDialog() }
           InstantComplaintTicketDialog(
             category = category,
             ticketResult = created,
@@ -380,6 +382,7 @@ fun OneClickHomeScreen(
         )
 
         selectedPolicy?.let { (title, resKey) ->
+          BackHandler { selectedPolicy = null }
           val contentText = stringResource(
             id = when (resKey) {
               "policy_refund_content" -> R.string.policy_refund_content

@@ -65,6 +65,7 @@ import com.example.auth.OtpChannel
 import com.example.ui.auth.CustomerLoginUiState
 import com.example.ui.components.AnimatedVerificationEmblem
 import com.example.ui.components.LottieVerificationBadge
+import com.example.ui.components.OneClickBackButton
 import com.example.ui.components.VerificationBadgeState
 import com.example.ui.theme.VerificationErrorRed
 import com.example.ui.theme.VerificationSuccessEmerald
@@ -106,15 +107,11 @@ fun CustomerLoginScreen(
           )
         },
         navigationIcon = {
-          IconButton(
-            onClick = { if (uiState.otpSent) onEditIdentifier() else onBackClick() },
-            enabled = !uiState.isVerifyingOtp,
-            modifier = Modifier.testTag("login_back_button"),
-          ) {
-            Icon(
-              imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-              contentDescription = stringResource(id = R.string.back_button_description),
-              tint = colorScheme.onBackground,
+          Box(modifier = Modifier.padding(start = 8.dp, end = 4.dp)) {
+            OneClickBackButton(
+              onClick = { if (uiState.otpSent) onEditIdentifier() else onBackClick() },
+              enabled = !uiState.isVerifyingOtp,
+              modifier = Modifier.testTag("login_back_button"),
             )
           }
         },

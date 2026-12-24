@@ -255,9 +255,18 @@ class NoticeAndUpdateRepository(private val firestore: FirebaseFirestore?) {
         ?.trim()
         .orEmpty()
 
+    val attachmentUrl =
+      listOf("attachmentUrl", "fileUrl", "downloadUrl", "mediaUrl")
+        .firstNotNullOfOrNull { key -> (data[key] as? String)?.trim()?.takeIf(String::isNotBlank) }
+        .orEmpty()
+    val attachmentName =
+      listOf("attachmentName", "fileName", "documentName")
+        .firstNotNullOfOrNull { key -> (data[key] as? String)?.trim()?.takeIf(String::isNotBlank) }
+        .orEmpty()
+
     val title = legacyTitle.ifBlank { titleEn }.ifBlank { titleMr }
     val body = legacyBody.ifBlank { messageEn }.ifBlank { messageMr }
-    if (title.isBlank() && body.isBlank()) return null
+    if (title.isBlank() && body.isBlank() && attachmentUrl.isBlank()) return null
 
     val createdAt =
       (get("createdAt", DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) as? Timestamp)
@@ -311,6 +320,8 @@ class NoticeAndUpdateRepository(private val firestore: FirebaseFirestore?) {
       titleMr = titleMr,
       messageEn = messageEn,
       messageMr = messageMr,
+      attachmentUrl = attachmentUrl,
+      attachmentName = attachmentName,
     )
   }
 

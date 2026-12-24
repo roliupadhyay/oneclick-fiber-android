@@ -68,6 +68,7 @@ import com.example.auth.VerifiedCustomerSession
 import com.example.data.CustomerAccountSummary
 import com.example.data.PlanHealthStatus
 import com.example.ui.components.LiveTechnicianTrackerCard
+import com.example.ui.components.OneClickBackButton
 import com.example.ui.dashboard.CustomerDashboardUiState
 import com.example.ui.theme.VerificationErrorRed
 import com.example.ui.theme.VerificationSuccessEmerald
@@ -92,9 +93,10 @@ fun CustomerDashboardScreen(
   onTrackBookingClick: () -> Unit = {},
   onHelpAndReferClick: () -> Unit = {},
   onLogoutClick: () -> Unit,
+  onBackClick: () -> Unit = {},
   modifier: Modifier = Modifier,
 ) {
-  BackHandler { onLogoutClick() }
+  BackHandler { onBackClick() }
   val colorScheme = MaterialTheme.colorScheme
   val context = LocalContext.current
   val snackbarHostState = remember { SnackbarHostState() }
@@ -134,14 +136,36 @@ fun CustomerDashboardScreen(
       contentAlignment = Alignment.TopCenter,
     ) {
       Column(
-        modifier =
-          Modifier.widthIn(max = 560.dp)
-            .fillMaxWidth()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp, vertical = 24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        modifier = Modifier.widthIn(max = 560.dp).fillMaxSize(),
       ) {
+        Row(
+          modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+          OneClickBackButton(
+            onClick = onBackClick,
+            modifier = Modifier.testTag("dashboard_back_button"),
+          )
+          Text(
+            text = stringResource(id = R.string.dashboard_title),
+            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+            color = colorScheme.onBackground,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+          )
+        }
+        HorizontalDivider(color = colorScheme.outline.copy(alpha = 0.7f))
+
+        Column(
+          modifier =
+            Modifier.fillMaxSize()
+              .verticalScroll(rememberScrollState())
+              .padding(horizontal = 20.dp, vertical = 20.dp),
+          horizontalAlignment = Alignment.CenterHorizontally,
+          verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
         Surface(
           shape = CircleShape,
           color = VerificationSuccessEmerald.copy(alpha = 0.16f),
@@ -498,6 +522,7 @@ fun CustomerDashboardScreen(
           textAlign = TextAlign.Center,
           modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 8.dp).testTag("dashboard_version_footer"),
         )
+        }
       }
     }
   }

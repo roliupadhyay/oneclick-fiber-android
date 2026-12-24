@@ -11,6 +11,7 @@ import com.example.data.PaymentRecord
 import com.example.data.PlansAndPaymentsRepository
 import android.util.Log
 import com.example.receipt.PdfReceiptGenerator
+import java.io.File
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -29,6 +30,7 @@ data class ReceiptUiState(
   val lookupQuery: String = "",
   val hasLookedUp: Boolean = false,
   val lookedUpLabel: String? = null,
+  val activeInvoicePreview: Pair<PaymentRecord, File>? = null,
 ) {
   val currentBill: PaymentRecord?
     get() = bills.firstOrNull()
@@ -235,12 +237,10 @@ class ReceiptViewModel(
       PdfReceiptGenerator.generateReceiptPdf(context, payment)
         .onSuccess { file ->
           logBillDownload(payment)
-          val opened = PdfReceiptGenerator.viewPdf(context, file)
           _uiState.update {
             it.copy(
               generatingBillId = null,
-              actionFeedback =
-                if (opened) null else "No PDF viewer installed. Use Download / Print PDF or Share.",
+              activeInvoicePreview = payment to file,
             )
           }
         }
@@ -255,6 +255,19 @@ class ReceiptViewModel(
     }
   }
 
+  fun dismissInvoicePreview() {
+    _uiState.update { it.copy(activeInvoicePreview = null) }
+  }
+
+  fun openExternalPdf(context: Context, pdfFile: File) {
+    val opened = PdfReceiptGenerator.viewPdf(context, pdfFile)
+    if (!opened) {
+      _uiState.update {
+        it.copy(actionFeedback = "No external PDF viewer installed. Use Download, Print A4, or Share.")
+      }
+    }
+  }
+
   fun downloadPdfToDownloadsFolder(context: Context, payment: PaymentRecord) {
     _uiState.update { it.copy(generatingBillId = payment.id, actionFeedback = null) }
     viewModelScope.launch {
@@ -266,7 +279,6 @@ class ReceiptViewModel(
           val saved = PdfReceiptGenerator.savePdfToDownloads(context, file, fileName)
           if (saved != null) {
             android.widget.Toast.makeText(context, "✅ Saved to Downloads: $fileName", android.widget.Toast.LENGTH_LONG).show()
-            PdfReceiptGenerator.viewPdf(context, file)
           } else {
             android.widget.Toast.makeText(context, "Failed to save to Downloads folder.", android.widget.Toast.LENGTH_SHORT).show()
           }

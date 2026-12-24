@@ -143,19 +143,25 @@ class NotificationHealthWorker(
         doc.getString("body")?.trim().orEmpty()
           .ifBlank { doc.getString("message")?.trim().orEmpty() }
           .ifBlank { doc.getString("description")?.trim().orEmpty() }
+      val attachmentName =
+        listOf("attachmentName", "fileName", "documentName")
+          .firstNotNullOfOrNull { key -> doc.getString(key)?.trim()?.takeIf(String::isNotBlank) }
+          .orEmpty()
       val body =
         when {
           messageEn.isNotBlank() && messageMr.isNotBlank() -> "$messageEn\n$messageMr"
           messageEn.isNotBlank() -> messageEn
           messageMr.isNotBlank() -> messageMr
-          else -> legacyBody
+          legacyBody.isNotBlank() -> legacyBody
+          attachmentName.isNotBlank() -> "📎 $attachmentName"
+          else -> ""
         }
 
-      if (body.isNotBlank()) {
+      if (title.isNotBlank() || body.isNotBlank()) {
         NotificationHelper.showHighPriorityAlert(
           context = context,
           title = title,
-          body = body,
+          body = body.ifBlank { title },
           notificationKey = "notice_${doc.id}",
           wakeScreen = true,
         )

@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -63,6 +64,7 @@ fun NoticeCenterSheet(
     shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
     modifier = Modifier.testTag("notice_center_sheet"),
   ) {
+    BackHandler { onDismiss() }
     Column(
       modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 24.dp),
       verticalArrangement = Arrangement.spacedBy(14.dp),
