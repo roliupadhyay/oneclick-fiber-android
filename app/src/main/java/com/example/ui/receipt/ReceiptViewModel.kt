@@ -274,15 +274,24 @@ class ReceiptViewModel(
       PdfReceiptGenerator.generateReceiptPdf(context, payment)
         .onSuccess { file ->
           logBillDownload(payment)
-          val safeId = payment.displayReceiptId.replace(Regex("[^a-zA-Z0-9_-]"), "_")
+          val safeId =
+            payment.displayReceiptId
+              .replace(Regex("[^a-zA-Z0-9_-]"), "_")
+              .ifBlank { "payment" }
           val fileName = "OneClick_Invoice_$safeId.pdf"
-          val saved = PdfReceiptGenerator.savePdfToDownloads(context, file, fileName)
-          if (saved != null) {
-            android.widget.Toast.makeText(context, "✅ Saved to Downloads: $fileName", android.widget.Toast.LENGTH_LONG).show()
-          } else {
-            android.widget.Toast.makeText(context, "Failed to save to Downloads folder.", android.widget.Toast.LENGTH_SHORT).show()
-          }
-          _uiState.update { it.copy(generatingBillId = null) }
+          val saved =
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+              PdfReceiptGenerator.savePdfToDownloads(context, file, fileName)
+            }
+          val feedback =
+            if (saved != null) "Saved to Downloads: $fileName"
+            else "Failed to save PDF to Downloads folder."
+          android.widget.Toast.makeText(
+            context,
+            feedback,
+            if (saved != null) android.widget.Toast.LENGTH_LONG else android.widget.Toast.LENGTH_SHORT,
+          ).show()
+          _uiState.update { it.copy(generatingBillId = null, actionFeedback = feedback) }
         }
         .onFailure { error ->
           _uiState.update {

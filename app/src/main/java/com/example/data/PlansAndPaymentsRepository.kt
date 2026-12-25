@@ -711,6 +711,30 @@ class PlansAndPaymentsRepository(private val firestore: FirebaseFirestore?) {
         "txnid",
         "txnId",
       )
+    val pinCode = firstNonBlank("pinCode", "pincode", "pin_code", "postalCode")
+    val placeOfSupply = firstNonBlank("placeOfSupply", "place_of_supply", "state").ifBlank { "Maharashtra" }
+    val discountAmount =
+      (data["discountAmount"] as? Number)?.toDouble()
+        ?: (data["discount"] as? Number)?.toDouble()
+        ?: (data["discountAmount"] as? String)?.toDoubleOrNull()
+        ?: (data["discount"] as? String)?.toDoubleOrNull()
+        ?: 0.0
+    val rateAmount =
+      (data["rateAmount"] as? Number)?.toDouble()
+        ?: (data["planRate"] as? Number)?.toDouble()
+        ?: (data["baseAmount"] as? Number)?.toDouble()
+        ?: (data["rate"] as? Number)?.toDouble()
+        ?: 0.0
+    val serviceStartDate =
+      (data["serviceStartDate"] as? Timestamp)
+        ?: (data["activationDate"] as? Timestamp)
+        ?: (data["startDate"] as? Timestamp)
+    val serviceEndDate =
+      (data["serviceEndDate"] as? Timestamp)
+        ?: (data["expiryDate"] as? Timestamp)
+        ?: (data["endDate"] as? Timestamp)
+        ?: (data["nextRenewalDate"] as? Timestamp)
+    val serviceType = firstNonBlank("serviceType", "natureOfService", "serviceCategory")
 
     if (receiptNo.isBlank() && txnId.isBlank() && amount <= 0.0) return null
 
@@ -741,6 +765,13 @@ class PlansAndPaymentsRepository(private val firestore: FirebaseFirestore?) {
       remarks = remarks,
       issuedBy = issuedBy,
       paidAt = paidAt,
+      pinCode = pinCode,
+      placeOfSupply = placeOfSupply,
+      discountAmount = discountAmount,
+      rateAmount = rateAmount,
+      serviceStartDate = serviceStartDate,
+      serviceEndDate = serviceEndDate,
+      serviceType = serviceType,
     )
   }
 

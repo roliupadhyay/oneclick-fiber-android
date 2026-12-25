@@ -35,29 +35,111 @@ data class PaymentRecord(
   val remarks: String = "",
   val issuedBy: String = "",
   val paidAt: Timestamp? = null,
+  val pinCode: String = "",
+  val placeOfSupply: String = "Maharashtra",
+  val discountAmount: Double = 0.0,
+  val rateAmount: Double = 0.0,
+  val serviceStartDate: Timestamp? = null,
+  val serviceEndDate: Timestamp? = null,
+  val serviceType: String = "",
 ) {
+  val isGatewayTest: Boolean
+    get() {
+      val hay = "$billType $planName $itemDescription $planPackage $trackId".lowercase(Locale.US)
+      return hay.contains("test/") ||
+        hay.contains("gateway test") ||
+        hay.contains("₹10") ||
+        (amount in 9.0..11.0 && hay.contains("test"))
+    }
+
+  val isNewBooking: Boolean
+    get() {
+      val hay = "$billType $trackId $planName".lowercase(Locale.US)
+      return hay.contains("new/") || hay.contains("new connection") || hay.contains("booking")
+    }
+
+  val isIptvService: Boolean
+    get() {
+      val hay = "$serviceType $billType $planName $itemDescription $planPackage".lowercase(Locale.US)
+      return hay.contains("iptv") || hay.contains("tv pack") || hay.contains("channel")
+    }
+
   val displayTrackId: String
-    get() = trackId.ifBlank { "RENEW/${String.format(Locale.US, "%05d", Math.abs(id.hashCode()) % 90000 + 10000)}" }
+    get() {
+      if (trackId.isNotBlank()) return trackId.trim()
+      val prefix =
+        when {
+          isGatewayTest -> TrackingAndInvoiceHelper.PREFIX_TEST
+          isNewBooking -> TrackingAndInvoiceHelper.PREFIX_NEW
+          else -> TrackingAndInvoiceHelper.PREFIX_RENEW
+        }
+      val num = (kotlin.math.abs(id.hashCode()) % 90000) + 10000
+      return "$prefix/${String.format(Locale.US, "%05d", num)}"
+    }
 
   val displayInvoiceNo: String
-    get() = invoiceNo.ifBlank { "OCF-INV-${String.format(Locale.US, "%06d", Math.abs(id.hashCode()) % 900000 + 100000)}" }
+    get() {
+      if (invoiceNo.isNotBlank()) return invoiceNo.trim()
+      val num = (kotlin.math.abs(id.hashCode()) % 900000) + 100000
+      return "OCF-INV-${String.format(Locale.US, "%06d", num)}"
+    }
 
   val displayReceiptId: String
     get() = displayInvoiceNo.ifBlank { receiptNo.ifBlank { txnId.ifBlank { id } } }
 
   val displayAmountFormatted: String
+    get() = "₹${String.format(Locale.US, "%.2f", amount)}"
+
+  val displayAmountPlain: String
+    get() = String.format(Locale.US, "%.2f", amount)
+
+  val displayDiscountAmount: Double
+    get() = discountAmount.coerceAtLeast(0.0)
+
+  val displayPlanRate: Double
+    get() = if (rateAmount > 0.0) rateAmount else (amount + displayDiscountAmount).coerceAtLeast(0.0)
+
+  val displayServiceType: String
     get() =
-      if (amount % 1.0 == 0.0) {
-        "₹${amount.toLong()}.00"
-      } else {
-        "₹${String.format(Locale.US, "%.2f", amount)}"
+      when {
+        serviceType.isNotBlank() -> serviceType.trim()
+        isGatewayTest -> "Gateway Test"
+        isIptvService -> "IPTV Services"
+        isExtraBill -> "Add-on / Service"
+        else -> "Broadband"
       }
+
+  val displayNatureOfService: String
+    get() =
+      when {
+        isGatewayTest -> "Broadband Internet / Gateway Test"
+        isIptvService && !planName.contains("fiber", ignoreCase = true) -> "Broadband Internet / IPTV Services"
+        else -> "Broadband Internet / IPTV Services"
+      }
+
+  val displayPinCode: String
+    get() {
+      val explicit = pinCode.filter(Char::isDigit)
+      if (explicit.length == 6) return explicit
+      val extracted = Regex("\\b\\d{6}\\b").find(address)?.value
+      return extracted ?: "421306"
+    }
+
+  val displayPlaceOfSupply: String
+    get() = placeOfSupply.trim().ifBlank { "Maharashtra" }
+
+  val displayCleanAddress: String
+    get() {
+      val raw = address.trim()
+      return raw.ifBlank { "Kalyan East, Maharashtra" }
+    }
 
   val displayItemDescription: String
     get() =
       itemDescription.ifBlank {
         planName.ifBlank {
           if (speedMbps > 0) "$speedMbps Mbps Unlimited Fiber Broadband"
+          else if (isGatewayTest) "₹10 Gateway Verification Test"
           else if (isExtraBill) "Broadband Service / Add-on Charge"
           else "OneClick Fiber Broadband Plan"
         }
@@ -68,8 +150,9 @@ data class PaymentRecord(
       when {
         validityLabel.isNotBlank() -> validityLabel.trim()
         validityDays > 0 -> "$validityDays Days"
+        isGatewayTest -> "One-Time"
         isExtraBill -> "One-Time Charge"
-        else -> "Standard Billing Cycle"
+        else -> "30 Days"
       }
 
   val displayPlanAndValidity: String
@@ -89,7 +172,7 @@ data class PaymentRecord(
     }
 
   val displayPaymentMode: String
-    get() = paymentMode.ifBlank { "PayU / Online" }
+    get() = paymentMode.ifBlank { paymentMethod.ifBlank { "UPI / Online Gateway" } }
 
   val displayTxnId: String
     get() = txnId.trim().ifBlank { displayReceiptId.ifBlank { "—" } }
@@ -100,6 +183,7 @@ data class PaymentRecord(
   val displayBillCategoryLabel: String
     get() =
       when {
+        isGatewayTest -> "Gateway Test"
         isExtraBill && billType.isNotBlank() -> billType.trim()
         isExtraBill -> "Operator-Issued Extra Bill"
         billType.isNotBlank() -> billType.trim()
@@ -107,7 +191,14 @@ data class PaymentRecord(
       }
 
   val displayStatusLabel: String
-    get() = status.ifBlank { "VERIFIED" }.uppercase(Locale.US)
+    get() {
+      val normalized = status.trim().uppercase(Locale.US)
+      return when {
+        normalized.isBlank() -> "PAID"
+        normalized == "SUCCESS" || normalized == "CAPTURED" || normalized == "COMPLETED" || normalized == "VERIFIED" -> "PAID"
+        else -> normalized
+      }
+    }
 
   val isPendingStatus: Boolean
     get() {
@@ -115,6 +206,20 @@ data class PaymentRecord(
       return normalized.contains("pending") ||
         normalized.contains("unpaid") ||
         normalized.contains("due") ||
-        normalized.contains("await")
+        normalized.contains("await") ||
+        normalized.contains("fail")
     }
+
+  fun resolveServiceStartDate(): java.util.Date? =
+    serviceStartDate?.toDate() ?: paidAt?.toDate()
+
+  fun resolveServiceEndDate(): java.util.Date? {
+    serviceEndDate?.toDate()?.let { return it }
+    if (validityDays <= 0 || isGatewayTest || isExtraBill) return null
+    val start = resolveServiceStartDate() ?: return null
+    return java.util.Calendar.getInstance().apply {
+      time = start
+      add(java.util.Calendar.DAY_OF_YEAR, (validityDays - 1).coerceAtLeast(0))
+    }.time
+  }
 }

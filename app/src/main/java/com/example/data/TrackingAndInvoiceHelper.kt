@@ -16,6 +16,7 @@ object TrackingAndInvoiceHelper {
 
   const val PREFIX_NEW = "NEW"
   const val PREFIX_RENEW = "RENEW"
+  const val PREFIX_TEST = "TEST"
   const val PREFIX_COMP = "COMP"
   const val PREFIX_REQ = "REQ"
 }

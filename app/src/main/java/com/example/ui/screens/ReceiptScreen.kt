@@ -790,6 +790,12 @@ private fun BillCard(
         )
         HorizontalDivider(color = colorScheme.outline.copy(alpha = 0.6f))
         BillDetailRow(
+          label = "Track ID",
+          value = payment.displayTrackId,
+          monospace = true,
+        )
+        HorizontalDivider(color = colorScheme.outline.copy(alpha = 0.6f))
+        BillDetailRow(
           label = stringResource(id = R.string.bills_billing_date_label),
           value = dateText,
         )
@@ -818,7 +824,7 @@ private fun BillCard(
         )
       }
 
-      // Side-by-side ⬇️ Download PDF and 🖨️ Print Invoice buttons
+      // Side-by-side Download PDF and Print A4 Invoice buttons
       Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -847,7 +853,7 @@ private fun BillCard(
             Spacer(modifier = Modifier.size(6.dp))
           }
           Text(
-            text = "⬇️ Download PDF",
+            text = "Download PDF",
             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -869,7 +875,7 @@ private fun BillCard(
               .testTag("print_invoice_button"),
         ) {
           Text(
-            text = "🖨️ Print Invoice",
+            text = "Print A4 Invoice",
             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,

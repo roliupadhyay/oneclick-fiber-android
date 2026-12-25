@@ -140,14 +140,14 @@ fun A4InvoiceViewerModal(
               )
               Column(modifier = Modifier.weight(1f)) {
                 Text(
-                  text = "A4 Tax Invoice",
+                  text = "Official A4 Invoice",
                   style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                   color = colorScheme.onSurface,
                   maxLines = 1,
                   overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                  text = payment.displayInvoiceNo,
+                  text = "${payment.displayInvoiceNo} • ${payment.displayTrackId}",
                   style =
                     MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
                   color = colorScheme.primary,
@@ -191,7 +191,7 @@ fun A4InvoiceViewerModal(
                 )
                 Spacer(modifier = Modifier.width(4.dp))
                 Text(
-                  text = "Download",
+                  text = "Download PDF",
                   style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                   maxLines = 1,
                   overflow = TextOverflow.Ellipsis,
@@ -212,7 +212,7 @@ fun A4InvoiceViewerModal(
                   ),
                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                 modifier =
-                  Modifier.weight(1f)
+                  Modifier.weight(1.1f)
                     .heightIn(min = 48.dp)
                     .testTag("invoice_viewer_print_button"),
               ) {
@@ -223,7 +223,7 @@ fun A4InvoiceViewerModal(
                 )
                 Spacer(modifier = Modifier.width(4.dp))
                 Text(
-                  text = "Print A4",
+                  text = "Print A4 Invoice",
                   style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                   maxLines = 1,
                   overflow = TextOverflow.Ellipsis,
@@ -300,7 +300,7 @@ fun A4InvoiceViewerModal(
             ) {
               Image(
                 bitmap = renderedBitmap!!.asImageBitmap(),
-                contentDescription = "A4 Invoice ${payment.displayInvoiceNo}",
+                contentDescription = "Official A4 Invoice ${payment.displayInvoiceNo}",
                 contentScale = ContentScale.Fit,
                 modifier = Modifier.fillMaxSize(),
               )
@@ -318,19 +318,26 @@ fun A4InvoiceViewerModal(
             ) {
               Column(
                 modifier = Modifier.fillMaxWidth().padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
               ) {
                 Text(
-                  text = "ONECLICK FIBER — TAX INVOICE",
+                  text = "ONECLICK INTERNET BROADBAND SERVICES",
                   style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
                   color = colorScheme.primary,
                 )
+                Text(
+                  text = "OFFICIAL INVOICE / PAYMENT RECEIPT",
+                  style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                  color = Color(0xFF3B0764),
+                )
                 HorizontalDivider()
                 Text("Invoice No: ${payment.displayInvoiceNo}", style = MaterialTheme.typography.bodyMedium)
-                Text("Plan / Pack: ${payment.displayItemDescription}", style = MaterialTheme.typography.bodyMedium)
-                Text("Amount: ${payment.displayAmountFormatted}", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
+                Text("Track ID: ${payment.displayTrackId}", style = MaterialTheme.typography.bodyMedium)
+                Text("Plan / Service: ${payment.displayItemDescription}", style = MaterialTheme.typography.bodyMedium)
+                Text("Amount: ${payment.displayAmountFormatted} (No Extra GST)", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
                 Text("Gateway: ${payment.displayPaymentMode}", style = MaterialTheme.typography.bodySmall)
-                Text("UTR / Ref: ${payment.displayUtr}", style = MaterialTheme.typography.bodySmall)
+                Text("UTR / Bank Ref: ${payment.displayUtr}", style = MaterialTheme.typography.bodySmall)
+                Text("Status: ${payment.displayStatusLabel}", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold))
               }
             }
           }
