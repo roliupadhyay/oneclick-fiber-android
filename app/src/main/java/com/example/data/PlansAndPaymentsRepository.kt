@@ -184,6 +184,141 @@ class PlansAndPaymentsRepository(private val firestore: FirebaseFirestore?) {
     )
   }
 
+  private data class ReservedInvoice(
+    val existingDoc: DocumentSnapshot?,
+    val invoiceNo: String,
+    val trackId: String,
+  )
+
+  /**
+   * Verifies against `(default)` Firestore DB (`payments` collection) that:
+   * 1) If a payment with the same `txnId` or real `utr` already exists, we REUSE its
+   *    existing `invoiceNo` & `trackId` (zero duplicates ever).
+   * 2) Otherwise, guarantees the generated `OCF-INV-{YYYYMMDD}-{6DigitRandom}` does not
+   *    already exist in `payments` (`invoiceNo` or `receiptNo`).
+   */
+  private suspend fun resolveUniqueInvoiceAndDeduplicate(
+    db: FirebaseFirestore,
+    candidateInvoiceNo: String,
+    candidateTrackId: String,
+    txnId: String,
+    utr: String,
+  ): ReservedInvoice {
+    val cleanTxn = txnId.trim()
+    val cleanUtr = utr.trim()
+
+    // 1. Check existing by real UTR first (prevent duplicate payment records for same bank transfer)
+    if (cleanUtr.isNotBlank()) {
+      for (field in listOf("utr", "bank_ref_num", "mihpayid")) {
+        val snap = runCatching {
+          db.collection(PAYMENTS_COLLECTION).whereEqualTo(field, cleanUtr).limit(1).get().await()
+        }.getOrNull()
+        val existing = snap?.documents?.firstOrNull()
+        if (existing != null) {
+          val reusedInvoice =
+            existing.getString("invoiceNo")?.takeIf(String::isNotBlank)
+              ?: existing.getString("receiptNo")?.takeIf(String::isNotBlank)
+              ?: candidateInvoiceNo.ifBlank { TrackingAndInvoiceHelper.generateInvoiceNo() }
+          val reusedTrack =
+            existing.getString("trackId")?.takeIf(String::isNotBlank) ?: candidateTrackId
+          return ReservedInvoice(existing, reusedInvoice, reusedTrack)
+        }
+      }
+    }
+
+    // 2. Check existing by txnId
+    if (cleanTxn.isNotBlank()) {
+      for (field in listOf("txnId", "txnid")) {
+        val snap = runCatching {
+          db.collection(PAYMENTS_COLLECTION).whereEqualTo(field, cleanTxn).limit(1).get().await()
+        }.getOrNull()
+        val existing = snap?.documents?.firstOrNull()
+        if (existing != null) {
+          val reusedInvoice =
+            existing.getString("invoiceNo")?.takeIf(String::isNotBlank)
+              ?: existing.getString("receiptNo")?.takeIf(String::isNotBlank)
+              ?: candidateInvoiceNo.ifBlank { TrackingAndInvoiceHelper.generateInvoiceNo() }
+          val reusedTrack =
+            existing.getString("trackId")?.takeIf(String::isNotBlank) ?: candidateTrackId
+          return ReservedInvoice(existing, reusedInvoice, reusedTrack)
+        }
+      }
+    }
+
+    // 3. Ensure candidate invoiceNo is globally unique across `payments`
+    var chosen =
+      candidateInvoiceNo.trim().takeIf { it.startsWith("OCF-INV-") && it.length >= 20 }
+        ?: TrackingAndInvoiceHelper.generateInvoiceNo()
+
+    repeat(12) {
+      val clashInvoice = runCatching {
+        db.collection(PAYMENTS_COLLECTION).whereEqualTo("invoiceNo", chosen).limit(1).get().await()
+      }.getOrNull()?.isEmpty == false
+      val clashReceipt = !clashInvoice && runCatching {
+        db.collection(PAYMENTS_COLLECTION).whereEqualTo("receiptNo", chosen).limit(1).get().await()
+      }.getOrNull()?.isEmpty == false
+
+      if (!clashInvoice && !clashReceipt) {
+        return ReservedInvoice(null, chosen, candidateTrackId)
+      }
+      chosen = TrackingAndInvoiceHelper.generateInvoiceNo()
+    }
+
+    return ReservedInvoice(null, chosen, candidateTrackId)
+  }
+
+  /**
+   * Privacy-isolated invoice number lookup for `OneClick Fiber` Customer App.
+   * Returns a matching invoice ONLY if it strictly belongs to the logged-in/verified
+   * customer's `userId`, 10-digit `mobile`, or `email`.
+   */
+  suspend fun findOwnInvoiceByNumber(
+    invoiceNoQuery: String,
+    session: VerifiedCustomerSession,
+  ): Result<PaymentRecord?> {
+    val cleanQuery = invoiceNoQuery.trim()
+    if (cleanQuery.isBlank()) return Result.success(null)
+    val db = firestore ?: return Result.failure(IllegalStateException("Firestore unavailable"))
+
+    val reqUserId = session.customerId?.trim().orEmpty()
+    val reqMobile =
+      if (session.channel != OtpChannel.EMAIL) session.identifier.filter(Char::isDigit).takeLast(10)
+      else ""
+    val reqEmail =
+      if (session.channel == OtpChannel.EMAIL) session.identifier.trim().lowercase(Locale.US)
+      else ""
+
+    return try {
+      val candidates = mutableListOf<DocumentSnapshot>()
+      val variants = listOf(cleanQuery, cleanQuery.uppercase(Locale.US)).distinct()
+      for (v in variants) {
+        runCatching {
+          candidates += db.collection(PAYMENTS_COLLECTION).whereEqualTo("invoiceNo", v).limit(5).get().await().documents
+        }
+        runCatching {
+          candidates += db.collection(PAYMENTS_COLLECTION).whereEqualTo("receiptNo", v).limit(5).get().await().documents
+        }
+      }
+      val owned =
+        candidates
+          .distinctBy { it.id }
+          .mapNotNull { it.toPaymentRecordOrNull() }
+          .firstOrNull { record ->
+            record.belongsToCustomer(
+              customerUserId = reqUserId,
+              customerMobile = reqMobile,
+              customerEmail = reqEmail,
+            )
+          }
+      Result.success(owned)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      handleFirestoreError(e, OperationType.GET, PAYMENTS_COLLECTION)
+      Result.failure(e)
+    }
+  }
+
   suspend fun recordRenewalPayment(
     txnId: String,
     trackId: String,
@@ -208,15 +343,28 @@ class PlansAndPaymentsRepository(private val firestore: FirebaseFirestore?) {
       val cleanName = customerName.trim().ifBlank { "OneClick Subscriber" }
       val cleanUserId = userId.trim()
       val resolvedUtr = utr.ifBlank { bankRefNum.ifBlank { mihpayid.ifBlank { txnId } } }
-      val alertTitle = "💳 Renewal Checkout ($trackId): ₹${amount.toInt()}"
+
+      // Strictly prevent duplicate invoiceNo or duplicate UTR/txnId records in Firestore
+      val reserved =
+        resolveUniqueInvoiceAndDeduplicate(
+          db = db,
+          candidateInvoiceNo = invoiceNo,
+          candidateTrackId = trackId,
+          txnId = txnId,
+          utr = resolvedUtr,
+        )
+      val finalInvoiceNo = reserved.invoiceNo
+      val finalTrackId = reserved.trackId
+
+      val alertTitle = "💳 Renewal Checkout ($finalTrackId): ₹${amount.toInt()}"
       val alertBody =
         "$cleanName (${cleanUserId.ifBlank { cleanMobile }}${if (cleanMobile.isNotBlank()) " • +91 $cleanMobile" else ""}) • $planPackage via $paymentMethod"
       val payload = hashMapOf<String, Any>(
         "txnId" to txnId,
         "txnid" to txnId,
-        "trackId" to trackId,
-        "invoiceNo" to invoiceNo,
-        "receiptNo" to invoiceNo,
+        "trackId" to finalTrackId,
+        "invoiceNo" to finalInvoiceNo,
+        "receiptNo" to finalInvoiceNo,
         "customerName" to cleanName,
         "userId" to cleanUserId,
         "mobile" to cleanMobile,
@@ -244,7 +392,11 @@ class PlansAndPaymentsRepository(private val firestore: FirebaseFirestore?) {
       )
       if (bankRefNum.isNotBlank()) payload["bank_ref_num"] = bankRefNum.trim()
       if (mihpayid.isNotBlank()) payload["mihpayid"] = mihpayid.trim()
-      db.collection(PAYMENTS_COLLECTION).add(payload).await()
+      if (reserved.existingDoc != null) {
+        reserved.existingDoc.reference.set(payload, SetOptions.merge()).await()
+      } else {
+        db.collection(PAYMENTS_COLLECTION).add(payload).await()
+      }
       Result.success(Unit)
     } catch (e: Exception) {
       Result.failure(e)
@@ -253,8 +405,8 @@ class PlansAndPaymentsRepository(private val firestore: FirebaseFirestore?) {
 
   /**
    * Syncs a PayU checkout return directly into the `(default)` Firestore `payments` collection,
-   * updating the existing transaction document when present or inserting a verified record with
-   * real `utr` (`bank_ref_num` / `mihpayid`), `trackId`, and `invoiceNo`.
+   * reusing the existing invoice when the same `utr`/`txnId` is already recorded and guaranteeing
+   * unique `OCF-INV-{YYYYMMDD}-{6DigitRandom}` otherwise.
    */
   suspend fun upsertVerifiedPayUReturnPayment(
     payload: PayUReturnPayload,
@@ -307,14 +459,16 @@ class PlansAndPaymentsRepository(private val firestore: FirebaseFirestore?) {
 
     val db = firestore ?: return localFallback
     return try {
-      val existingQuery =
-        db
-          .collection(PAYMENTS_COLLECTION)
-          .whereEqualTo("txnId", payload.txnId)
-          .limit(1)
-          .get()
-          .await()
-      val existingDoc = existingQuery.documents.firstOrNull()
+      val reserved =
+        resolveUniqueInvoiceAndDeduplicate(
+          db = db,
+          candidateInvoiceNo = payload.invoiceNo,
+          candidateTrackId = payload.trackId,
+          txnId = payload.txnId,
+          utr = resolvedUtr,
+        )
+      val finalTrackId = reserved.trackId
+      val finalInvoiceNo = reserved.invoiceNo
 
       val updateMap = hashMapOf<String, Any>(
         "txnId" to payload.txnId,
@@ -324,11 +478,14 @@ class PlansAndPaymentsRepository(private val firestore: FirebaseFirestore?) {
         "paymentMode" to payload.paymentMode,
         "paymentMethod" to payload.paymentMode,
         "billType" to resolvedBillType,
+        "trackId" to finalTrackId,
+        "invoiceNo" to finalInvoiceNo,
+        "receiptNo" to finalInvoiceNo,
         "notifyAdmin" to true,
         "adminAlertSent" to true,
         "alertTarget" to "AdminSync",
         "alertType" to "LOCK_SCREEN_ALERT",
-        "alertTitle" to "✅ Payment ${payload.status}: ${payload.trackId}",
+        "alertTitle" to "✅ Payment ${payload.status}: $finalTrackId",
         "alertBody" to "${payload.customerName.ifBlank { resolvedUserId.ifBlank { resolvedMobile } }} • ₹${payload.amount.toInt()} • UTR: $resolvedUtr",
         "paidAt" to FieldValue.serverTimestamp(),
         "timestamp" to FieldValue.serverTimestamp(),
@@ -348,16 +505,8 @@ class PlansAndPaymentsRepository(private val firestore: FirebaseFirestore?) {
       if (payload.speedMbps > 0) updateMap["speedMbps"] = payload.speedMbps
       if (payload.validityDays > 0) updateMap["validityDays"] = payload.validityDays
 
+      val existingDoc = reserved.existingDoc
       if (existingDoc != null) {
-        val finalTrackId =
-          (existingDoc.getString("trackId")?.takeIf(String::isNotBlank)) ?: payload.trackId
-        val finalInvoiceNo =
-          (existingDoc.getString("invoiceNo")?.takeIf(String::isNotBlank))
-            ?: (existingDoc.getString("receiptNo")?.takeIf(String::isNotBlank))
-            ?: payload.invoiceNo
-        updateMap["trackId"] = finalTrackId
-        updateMap["invoiceNo"] = finalInvoiceNo
-        updateMap["receiptNo"] = finalInvoiceNo
         existingDoc.reference.set(updateMap, SetOptions.merge()).await()
         val refreshed = existingDoc.reference.get().await().toPaymentRecordOrNull()
         refreshed ?: localFallback.copy(
@@ -367,11 +516,13 @@ class PlansAndPaymentsRepository(private val firestore: FirebaseFirestore?) {
           receiptNo = finalInvoiceNo,
         )
       } else {
-        updateMap["trackId"] = payload.trackId
-        updateMap["invoiceNo"] = payload.invoiceNo
-        updateMap["receiptNo"] = payload.invoiceNo
         val createdRef = db.collection(PAYMENTS_COLLECTION).add(updateMap).await()
-        localFallback.copy(id = createdRef.id)
+        localFallback.copy(
+          id = createdRef.id,
+          trackId = finalTrackId,
+          invoiceNo = finalInvoiceNo,
+          receiptNo = finalInvoiceNo,
+        )
       }
     } catch (_: Exception) {
       localFallback

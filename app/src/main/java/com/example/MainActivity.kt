@@ -922,6 +922,8 @@ class MainActivity : ComponentActivity() {
                     onLookupQueryChange = receiptViewModel::onLookupQueryChange,
                     onLookupBillsClick = receiptViewModel::lookupBillsByQuery,
                     onClearLookupClick = receiptViewModel::clearLookup,
+                    onInvoiceSearchQueryChange = receiptViewModel::onInvoiceSearchQueryChange,
+                    onInvoiceSearchSubmit = { receiptViewModel.searchOwnInvoiceByNumber(activeSession) },
                     onLoginClick = {
                       pendingPostLoginScreenName = AppScreen.VIEW_BILL.name
                       setPreviousScreen(AppScreen.VIEW_BILL)

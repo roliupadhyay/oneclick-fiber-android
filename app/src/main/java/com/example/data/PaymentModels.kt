@@ -80,12 +80,46 @@ data class PaymentRecord(
   val displayInvoiceNo: String
     get() {
       if (invoiceNo.isNotBlank()) return invoiceNo.trim()
-      val num = (kotlin.math.abs(id.hashCode()) % 900000) + 100000
-      return "OCF-INV-${String.format(Locale.US, "%06d", num)}"
+      return TrackingAndInvoiceHelper.formatFallbackInvoiceNo(
+        seed = id.ifBlank { txnId.ifBlank { utr } },
+        date = paidAt?.toDate(),
+      )
     }
 
   val displayReceiptId: String
     get() = displayInvoiceNo.ifBlank { receiptNo.ifBlank { txnId.ifBlank { id } } }
+
+  /**
+   * Strict customer privacy check: returns true ONLY when this payment record belongs
+   * to the provided customer userId, 10-digit mobile number, or email address.
+   */
+  fun belongsToCustomer(
+    customerUserId: String?,
+    customerMobile: String?,
+    customerEmail: String? = null,
+  ): Boolean {
+    val cleanReqId = customerUserId?.trim().orEmpty()
+    val cleanReqMobile = customerMobile?.filter(Char::isDigit)?.takeLast(10).orEmpty()
+    val cleanReqEmail = customerEmail?.trim()?.lowercase(Locale.US).orEmpty()
+
+    val docUserId = userId.trim()
+    val docMobile = mobile.filter(Char::isDigit).takeLast(10)
+    val docEmail = email.trim().lowercase(Locale.US)
+
+    if (cleanReqId.isNotBlank() && docUserId.isNotBlank() && docUserId.equals(cleanReqId, ignoreCase = true)) {
+      return true
+    }
+    if (cleanReqMobile.length == 10 && docMobile.length == 10 && docMobile == cleanReqMobile) {
+      return true
+    }
+    if (cleanReqMobile.length == 10 && docUserId.filter(Char::isDigit).takeLast(10) == cleanReqMobile && docUserId.all { it.isDigit() || it == '+' }) {
+      return true
+    }
+    if (cleanReqEmail.isNotBlank() && docEmail.isNotBlank() && docEmail == cleanReqEmail) {
+      return true
+    }
+    return false
+  }
 
   val displayAmountFormatted: String
     get() = "₹${String.format(Locale.US, "%.2f", amount)}"

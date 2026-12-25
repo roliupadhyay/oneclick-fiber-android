@@ -30,7 +30,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.LockOpen
-import androidx.compose.material.icons.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.Print
 import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Router
 import androidx.compose.material.icons.rounded.Search
@@ -91,6 +91,8 @@ fun ReceiptScreen(
   onLookupQueryChange: (String) -> Unit = {},
   onLookupBillsClick: () -> Unit = {},
   onClearLookupClick: () -> Unit = {},
+  onInvoiceSearchQueryChange: (String) -> Unit = {},
+  onInvoiceSearchSubmit: () -> Unit = {},
   onLoginClick: () -> Unit = {},
   trackerUiState: InstallationTrackerUiState = InstallationTrackerUiState(),
   onTrackerQueryChange: (String) -> Unit = {},
@@ -491,6 +493,47 @@ fun ReceiptScreen(
               }
             }
 
+            if (session != null || uiState.hasLookedUp) {
+              item {
+                OutlinedTextField(
+                  value = uiState.invoiceSearchQuery,
+                  onValueChange = onInvoiceSearchQueryChange,
+                  label = { Text("Search Your Invoice No. / UTR") },
+                  placeholder = { Text("OCF-INV-YYYYMMDD-XXXXXX") },
+                  singleLine = true,
+                  trailingIcon = {
+                    if (uiState.isSearchingInvoice) {
+                      CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        strokeWidth = 2.dp,
+                        color = colorScheme.primary,
+                      )
+                    } else {
+                      IconButton(
+                        onClick = onInvoiceSearchSubmit,
+                        modifier = Modifier.testTag("invoice_search_button"),
+                      ) {
+                        Icon(
+                          imageVector = Icons.Rounded.Search,
+                          contentDescription = "Search my invoices",
+                          tint = colorScheme.primary,
+                        )
+                      }
+                    }
+                  },
+                  shape = MaterialTheme.shapes.medium,
+                  colors =
+                    OutlinedTextFieldDefaults.colors(
+                      focusedBorderColor = colorScheme.primary,
+                      unfocusedBorderColor = colorScheme.outline,
+                      focusedContainerColor = colorScheme.surface,
+                      unfocusedContainerColor = colorScheme.surface,
+                    ),
+                  modifier = Modifier.fillMaxWidth().testTag("invoice_search_input"),
+                )
+              }
+            }
+
             if (uiState.errorMessage != null) {
               item {
                 Surface(
@@ -725,6 +768,7 @@ private fun BillCard(
     border = BorderStroke(if (isLatest) 1.5.dp else 1.dp, borderColor),
     modifier =
       Modifier.fillMaxWidth()
+        .clickable(enabled = !anyGenerating, onClick = onOpenPdfClick)
         .testTag(if (isLatest) "current_bill_card" else "past_bill_card_${payment.displayReceiptId}"),
   ) {
     Column(
@@ -811,9 +855,10 @@ private fun BillCard(
         )
         HorizontalDivider(color = colorScheme.outline.copy(alpha = 0.6f))
         BillDetailRow(
-          label = stringResource(id = R.string.bills_utr_label),
+          label = "Bank UTR Number",
           value = payment.displayUtr,
           monospace = true,
+          valueColor = colorScheme.primary,
         )
         HorizontalDivider(color = colorScheme.outline.copy(alpha = 0.6f))
         BillDetailRow(
@@ -824,93 +869,97 @@ private fun BillCard(
         )
       }
 
-      // Side-by-side Download PDF and Print A4 Invoice buttons
+      // Primary action: Open full A4 Corporate Invoice Preview Screen first
+      Button(
+        onClick = onOpenPdfClick,
+        enabled = !anyGenerating,
+        shape = MaterialTheme.shapes.medium,
+        colors =
+          ButtonDefaults.buttonColors(
+            containerColor = colorScheme.primary,
+            contentColor = colorScheme.onPrimary,
+          ),
+        modifier =
+          Modifier.fillMaxWidth()
+            .height(48.dp)
+            .testTag("open_bill_pdf_button"),
+      ) {
+        if (isGenerating) {
+          CircularProgressIndicator(
+            modifier = Modifier.size(16.dp),
+            strokeWidth = 2.dp,
+            color = colorScheme.onPrimary,
+          )
+          Spacer(modifier = Modifier.size(8.dp))
+        } else {
+          Icon(
+            imageVector = Icons.Rounded.ReceiptLong,
+            contentDescription = null,
+            modifier = Modifier.size(18.dp),
+          )
+          Spacer(modifier = Modifier.size(8.dp))
+        }
+        Text(
+          text = "View Full A4 Invoice",
+          style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+        )
+      }
+
+      // Secondary side-by-side Save PDF & Share PDF buttons
       Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
       ) {
-        Button(
+        OutlinedButton(
           onClick = onDownloadPdfClick,
           enabled = !anyGenerating,
           shape = MaterialTheme.shapes.medium,
-          colors =
-            ButtonDefaults.buttonColors(
-              containerColor = colorScheme.primary,
-              contentColor = colorScheme.onPrimary,
-            ),
+          border = BorderStroke(1.dp, colorScheme.primary.copy(alpha = 0.6f)),
           modifier =
             Modifier.weight(1f)
               .height(48.dp)
               .testTag("download_pdf_button"),
         ) {
-          if (isGenerating) {
-            CircularProgressIndicator(
-              modifier = Modifier.size(16.dp),
-              strokeWidth = 2.dp,
-              color = colorScheme.onPrimary,
-            )
-            Spacer(modifier = Modifier.size(6.dp))
-          }
           Text(
-            text = "Download PDF",
+            text = "⬇️ Save PDF",
             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+            color = colorScheme.primary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
           )
         }
 
-        Button(
-          onClick = onPrintClick,
+        OutlinedButton(
+          onClick = onShareClick,
           enabled = !anyGenerating,
           shape = MaterialTheme.shapes.medium,
-          colors =
-            ButtonDefaults.buttonColors(
-              containerColor = if (isLatest) colorScheme.secondary else colorScheme.primaryContainer,
-              contentColor = if (isLatest) colorScheme.onSecondary else colorScheme.onPrimaryContainer,
-            ),
+          border = BorderStroke(1.dp, colorScheme.secondary.copy(alpha = 0.6f)),
           modifier =
             Modifier.weight(1f)
               .height(48.dp)
-              .testTag("print_invoice_button"),
+              .testTag("share_bill_pdf_button"),
         ) {
           Text(
-            text = "Print A4 Invoice",
+            text = "📤 Share PDF",
             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+            color = colorScheme.secondary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
           )
         }
-      }
 
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.End,
-      ) {
         OutlinedIconButton(
-          onClick = onShareClick,
+          onClick = onPrintClick,
           enabled = !anyGenerating,
           border = BorderStroke(1.dp, colorScheme.outline),
-          modifier = Modifier.testTag("share_bill_pdf_button"),
+          modifier = Modifier.testTag("print_invoice_button"),
         ) {
           Icon(
-            imageVector = Icons.Rounded.Share,
-            contentDescription = stringResource(id = R.string.bills_share_pdf_description),
-            tint = colorScheme.onSurface,
-            modifier = Modifier.size(18.dp),
-          )
-        }
-        Spacer(modifier = Modifier.size(4.dp))
-        OutlinedIconButton(
-          onClick = onOpenPdfClick,
-          enabled = !anyGenerating,
-          border = BorderStroke(1.dp, colorScheme.outline),
-          modifier = Modifier.testTag("open_bill_pdf_button"),
-        ) {
-          Icon(
-            imageVector = Icons.Rounded.OpenInNew,
-            contentDescription = stringResource(id = R.string.bills_open_pdf_description),
+            imageVector = Icons.Rounded.Print,
+            contentDescription = "Print A4 Invoice",
             tint = colorScheme.onSurface,
             modifier = Modifier.size(18.dp),
           )

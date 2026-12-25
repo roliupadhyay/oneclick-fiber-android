@@ -168,4 +168,49 @@ class PdfReceiptGeneratorTest {
         bitmap.recycle()
       }
     }
+
+  @Test
+  fun `generateInvoiceNo produces unique OCF-INV-YYYYMMDD-6Digit format`() {
+    val pattern = Regex("^OCF-INV-\\d{8}-\\d{6}$")
+    val generated = (1..100).map { com.example.data.TrackingAndInvoiceHelper.generateInvoiceNo() }
+    assertTrue("All invoice numbers must match OCF-INV-YYYYMMDD-6Digit", generated.all { pattern.matches(it) })
+    assertEquals("Generated invoice numbers must be unique", generated.size, generated.toSet().size)
+  }
+
+  @Test
+  fun `belongsToCustomer strictly isolates invoices per userId mobile and email`() {
+    val bill =
+      PaymentRecord(
+        id = "pay_owned",
+        invoiceNo = "OCF-INV-20261225-654321",
+        userId = "roshan_ocf",
+        mobile = "7208749934",
+        email = "roshan@example.com",
+        utr = "UTR998877665544",
+        amount = 649.0,
+      )
+    assertTrue(bill.belongsToCustomer(customerUserId = "ROSHAN_OCF", customerMobile = ""))
+    assertTrue(bill.belongsToCustomer(customerUserId = "", customerMobile = "+91 7208749934"))
+    assertTrue(bill.belongsToCustomer(customerUserId = "", customerMobile = "", customerEmail = "ROSHAN@EXAMPLE.COM"))
+    org.junit.Assert.assertFalse(bill.belongsToCustomer(customerUserId = "other_user", customerMobile = "9999999999"))
+    org.junit.Assert.assertFalse(bill.belongsToCustomer(customerUserId = "", customerMobile = "", customerEmail = "stranger@example.com"))
+  }
+
+  @Test
+  fun `receipt ui state filters strictly within own invoice list by invoiceNo utr or trackId`() {
+    val billA = PaymentRecord(id = "a", invoiceNo = "OCF-INV-20261225-111111", utr = "UTRAAA111", trackId = "RENEW/10001")
+    val billB = PaymentRecord(id = "b", invoiceNo = "OCF-INV-20261225-222222", utr = "UTRBBB222", trackId = "NEW/20002")
+    val state =
+      com.example.ui.receipt.ReceiptUiState(
+        bills = listOf(billA, billB),
+        invoiceSearchQuery = "222222",
+      )
+    assertEquals(listOf(billB), state.filteredBills)
+
+    val byUtr = state.copy(invoiceSearchQuery = "UTRAAA111")
+    assertEquals(listOf(billA), byUtr.filteredBills)
+
+    val notFound = state.copy(invoiceSearchQuery = "OCF-INV-20261225-999999")
+    assertTrue(notFound.filteredBills.isEmpty())
+  }
 }

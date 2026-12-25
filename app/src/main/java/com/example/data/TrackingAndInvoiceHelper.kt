@@ -1,17 +1,32 @@
 package com.example.data
 
+import java.security.SecureRandom
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
-import kotlin.random.Random
 
 object TrackingAndInvoiceHelper {
+  private val secureRandom = SecureRandom()
+
   fun generateTrackId(prefix: String): String {
-    val suffix = String.format(Locale.US, "%05d", Random.nextInt(10000, 99999))
+    val suffix = String.format(Locale.US, "%05d", 10000 + secureRandom.nextInt(90000))
     return "$prefix/$suffix"
   }
 
-  fun generateInvoiceNo(): String {
-    val suffix = String.format(Locale.US, "%06d", Random.nextInt(100000, 999999))
-    return "OCF-INV-$suffix"
+  /**
+   * Generates an invoice number strictly in the corporate format:
+   * `OCF-INV-{YYYYMMDD}-{6DigitRandom}` (e.g. `OCF-INV-20261225-482913`).
+   */
+  fun generateInvoiceNo(date: Date = Date()): String {
+    val dayStamp = SimpleDateFormat("yyyyMMdd", Locale.US).format(date)
+    val suffix = String.format(Locale.US, "%06d", 100000 + secureRandom.nextInt(900000))
+    return "OCF-INV-$dayStamp-$suffix"
+  }
+
+  fun formatFallbackInvoiceNo(seed: String, date: Date? = null): String {
+    val dayStamp = SimpleDateFormat("yyyyMMdd", Locale.US).format(date ?: Date())
+    val numericSeed = (kotlin.math.abs(seed.hashCode()) % 900000) + 100000
+    return "OCF-INV-$dayStamp-${String.format(Locale.US, "%06d", numericSeed)}"
   }
 
   const val PREFIX_NEW = "NEW"

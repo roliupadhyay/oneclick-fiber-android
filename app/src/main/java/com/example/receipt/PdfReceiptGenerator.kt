@@ -225,7 +225,7 @@ object PdfReceiptGenerator {
 
     // Prepare Left Column rows
     val leftInnerW = (colSplitX - margin) - padX * 2f
-    val leftLabelW = 86f
+    val leftLabelW = 90f
     val leftValW = leftInnerW - leftLabelW - 4f
 
     data class KeyValRow(val label: String, val value: String, val isMono: Boolean = false, val highlightBg: Boolean = false)
@@ -237,7 +237,7 @@ object PdfReceiptGenerator {
         KeyValRow("Invoice Date", invoiceDateStr),
         KeyValRow("Customer User ID", payment.userId.ifBlank { "—" }),
         KeyValRow("Track ID", payment.displayTrackId, isMono = true),
-        KeyValRow("Bank UTR No.", payment.displayUtr, isMono = true, highlightBg = true),
+        KeyValRow("Bank UTR Number", payment.displayUtr, isMono = true, highlightBg = true),
         KeyValRow("Gateway Mode", payment.displayPaymentMode),
       )
 

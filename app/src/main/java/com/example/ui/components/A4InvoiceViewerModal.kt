@@ -35,13 +35,14 @@ import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Print
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -67,13 +68,19 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.data.PaymentRecord
 import com.example.receipt.PdfReceiptGenerator
+import com.example.ui.theme.VerificationSuccessEmerald
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
- * Pure native In-App A4 Invoice Viewer with top-left "← Back" button, hardware/gesture
- * [BackHandler], high-DPI [PdfRenderer] page rendering, and 1-tap Print / Download / Share actions.
+ * Full-screen In-App A4 Corporate Invoice Preview Screen with:
+ * - Top-left "← Back" button & hardware/gesture [BackHandler]
+ * - Prominent real Bank UTR Number verification pill
+ * - High-DPI [PdfRenderer] rendering of the generated A4 corporate PDF (OneClick logo,
+ *   "ONECLICK INTERNET BROADBAND SERVICES", Round Stamp & blue-ink Signature)
+ * - Two clear primary buttons at the bottom: "⬇️ Save PDF" & "📤 Share PDF"
+ * - Compact Print A4 & Open Externally icon buttons in the header bar
  */
 @Composable
 fun A4InvoiceViewerModal(
@@ -130,9 +137,9 @@ fun A4InvoiceViewerModal(
         ) {
           Column(modifier = Modifier.fillMaxWidth()) {
             Row(
-              modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+              modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
               verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.spacedBy(10.dp),
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
               OneClickBackButton(
                 onClick = onBackClick,
@@ -147,7 +154,7 @@ fun A4InvoiceViewerModal(
                   overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                  text = "${payment.displayInvoiceNo} • ${payment.displayTrackId}",
+                  text = payment.displayInvoiceNo,
                   style =
                     MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
                   color = colorScheme.primary,
@@ -155,7 +162,72 @@ fun A4InvoiceViewerModal(
                   overflow = TextOverflow.Ellipsis,
                 )
               }
+              IconButton(
+                onClick = {
+                  context.findActivityOrNull()?.let { activity ->
+                    onPrintClick(activity, payment)
+                  }
+                },
+                modifier = Modifier.testTag("invoice_viewer_print_button"),
+              ) {
+                Icon(
+                  imageVector = Icons.Rounded.Print,
+                  contentDescription = "Print A4 Invoice",
+                  tint = colorScheme.onSurface,
+                )
+              }
+              IconButton(
+                onClick = { onOpenExternalClick(context, pdfFile) },
+                modifier = Modifier.testTag("invoice_viewer_external_button"),
+              ) {
+                Icon(
+                  imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                  contentDescription = "Open PDF externally",
+                  tint = colorScheme.onSurfaceVariant,
+                )
+              }
             }
+
+            // Prominent Real Bank UTR Number strip right above the A4 preview
+            Surface(
+              color = colorScheme.primaryContainer.copy(alpha = 0.55f),
+              modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp),
+              shape = RoundedCornerShape(10.dp),
+              border = BorderStroke(1.dp, colorScheme.primary.copy(alpha = 0.35f)),
+            ) {
+              Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 7.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+              ) {
+                Icon(
+                  imageVector = Icons.Rounded.Verified,
+                  contentDescription = null,
+                  tint = VerificationSuccessEmerald,
+                  modifier = Modifier.size(16.dp),
+                )
+                Text(
+                  text = "Bank UTR Number: ${payment.displayUtr}",
+                  style =
+                    MaterialTheme.typography.labelMedium.copy(
+                      fontWeight = FontWeight.Bold,
+                      fontFamily = FontFamily.Monospace,
+                    ),
+                  color = colorScheme.onSurface,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                  modifier = Modifier.weight(1f).testTag("invoice_viewer_utr_badge"),
+                )
+                Text(
+                  text = payment.displayStatusLabel,
+                  style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                  color =
+                    if (payment.isPendingStatus) colorScheme.secondary
+                    else VerificationSuccessEmerald,
+                )
+              }
+            }
+
             HorizontalDivider(color = colorScheme.outline.copy(alpha = 0.6f))
           }
         }
@@ -163,100 +235,72 @@ fun A4InvoiceViewerModal(
       bottomBar = {
         Surface(
           color = colorScheme.surface,
-          shadowElevation = 6.dp,
+          shadowElevation = 8.dp,
           modifier = Modifier.fillMaxWidth(),
         ) {
           Column(modifier = Modifier.fillMaxWidth()) {
             HorizontalDivider(color = colorScheme.outline.copy(alpha = 0.6f))
+            // Two clear primary bottom actions: "⬇️ Save PDF" & "📤 Share PDF"
             Row(
               modifier =
                 Modifier.fillMaxWidth()
-                  .padding(horizontal = 14.dp, vertical = 10.dp),
-              horizontalArrangement = Arrangement.spacedBy(8.dp),
+                  .padding(horizontal = 16.dp, vertical = 12.dp),
+              horizontalArrangement = Arrangement.spacedBy(12.dp),
               verticalAlignment = Alignment.CenterVertically,
             ) {
               Button(
                 onClick = { onDownloadPdfClick(context, payment) },
                 shape = RoundedCornerShape(12.dp),
-                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                colors =
+                  ButtonDefaults.buttonColors(
+                    containerColor = colorScheme.primary,
+                    contentColor = colorScheme.onPrimary,
+                  ),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
                 modifier =
                   Modifier.weight(1f)
-                    .heightIn(min = 48.dp)
+                    .heightIn(min = 50.dp)
                     .testTag("invoice_viewer_download_button"),
               ) {
                 Icon(
                   imageVector = Icons.Rounded.Download,
                   contentDescription = null,
-                  modifier = Modifier.size(16.dp),
+                  modifier = Modifier.size(18.dp),
                 )
-                Spacer(modifier = Modifier.width(4.dp))
+                Spacer(modifier = Modifier.width(6.dp))
                 Text(
-                  text = "Download PDF",
-                  style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                  text = "⬇️ Save PDF",
+                  style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                   maxLines = 1,
                   overflow = TextOverflow.Ellipsis,
                 )
               }
 
               Button(
-                onClick = {
-                  context.findActivityOrNull()?.let { activity ->
-                    onPrintClick(activity, payment)
-                  }
-                },
+                onClick = { onShareClick(context, payment) },
                 shape = RoundedCornerShape(12.dp),
                 colors =
                   ButtonDefaults.buttonColors(
                     containerColor = colorScheme.secondary,
                     contentColor = colorScheme.onSecondary,
                   ),
-                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
                 modifier =
-                  Modifier.weight(1.1f)
-                    .heightIn(min = 48.dp)
-                    .testTag("invoice_viewer_print_button"),
-              ) {
-                Icon(
-                  imageVector = Icons.Rounded.Print,
-                  contentDescription = null,
-                  modifier = Modifier.size(16.dp),
-                )
-                Spacer(modifier = Modifier.width(4.dp))
-                Text(
-                  text = "Print A4 Invoice",
-                  style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                  maxLines = 1,
-                  overflow = TextOverflow.Ellipsis,
-                )
-              }
-
-              OutlinedButton(
-                onClick = { onShareClick(context, payment) },
-                shape = RoundedCornerShape(12.dp),
-                border = BorderStroke(1.dp, colorScheme.outline),
-                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
-                modifier =
-                  Modifier.heightIn(min = 48.dp).testTag("invoice_viewer_share_button"),
+                  Modifier.weight(1f)
+                    .heightIn(min = 50.dp)
+                    .testTag("invoice_viewer_share_button"),
               ) {
                 Icon(
                   imageVector = Icons.Rounded.Share,
-                  contentDescription = "Share A4 Invoice PDF",
+                  contentDescription = null,
                   modifier = Modifier.size(18.dp),
                 )
-              }
-
-              OutlinedButton(
-                onClick = { onOpenExternalClick(context, pdfFile) },
-                shape = RoundedCornerShape(12.dp),
-                border = BorderStroke(1.dp, colorScheme.outline),
-                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
-                modifier =
-                  Modifier.heightIn(min = 48.dp).testTag("invoice_viewer_external_button"),
-              ) {
-                Icon(
-                  imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
-                  contentDescription = "Open in PDF app",
-                  modifier = Modifier.size(18.dp),
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                  text = "📤 Share PDF",
+                  style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
                 )
               }
             }
@@ -270,7 +314,7 @@ fun A4InvoiceViewerModal(
             .background(colorScheme.surfaceVariant.copy(alpha = 0.5f))
             .padding(innerPadding)
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 16.dp),
+            .padding(horizontal = 14.dp, vertical = 14.dp),
         contentAlignment = Alignment.TopCenter,
       ) {
         val pageAspectRatio =
@@ -308,7 +352,7 @@ fun A4InvoiceViewerModal(
           }
 
           else -> {
-            // Safe structured summary fallback when PdfRenderer is unsupported on host JVM
+            // Structured fallback summary when PdfRenderer is unsupported on host JVM
             Surface(
               shape = RoundedCornerShape(14.dp),
               color = Color.White,
@@ -328,16 +372,27 @@ fun A4InvoiceViewerModal(
                 Text(
                   text = "OFFICIAL INVOICE / PAYMENT RECEIPT",
                   style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                  color = Color(0xFF3B0764),
+                  color = colorScheme.secondary,
                 )
                 HorizontalDivider()
                 Text("Invoice No: ${payment.displayInvoiceNo}", style = MaterialTheme.typography.bodyMedium)
                 Text("Track ID: ${payment.displayTrackId}", style = MaterialTheme.typography.bodyMedium)
+                Text(
+                  "Bank UTR Number: ${payment.displayUtr}",
+                  style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
+                )
                 Text("Plan / Service: ${payment.displayItemDescription}", style = MaterialTheme.typography.bodyMedium)
-                Text("Amount: ${payment.displayAmountFormatted} (No Extra GST)", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
+                Text(
+                  "Amount: ${payment.displayAmountFormatted} (No Extra GST)",
+                  style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                )
                 Text("Gateway: ${payment.displayPaymentMode}", style = MaterialTheme.typography.bodySmall)
-                Text("UTR / Bank Ref: ${payment.displayUtr}", style = MaterialTheme.typography.bodySmall)
                 Text("Status: ${payment.displayStatusLabel}", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold))
+                Text(
+                  "Authorised Signatory • Stamp: ONECLICK INTERNET BROADBAND SERVICES (KALYAN EAST - 421306)",
+                  style = MaterialTheme.typography.labelSmall,
+                  color = colorScheme.onSurfaceVariant,
+                )
               }
             }
           }

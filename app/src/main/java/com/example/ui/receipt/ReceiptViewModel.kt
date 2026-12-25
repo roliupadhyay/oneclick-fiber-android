@@ -30,13 +30,27 @@ data class ReceiptUiState(
   val lookupQuery: String = "",
   val hasLookedUp: Boolean = false,
   val lookedUpLabel: String? = null,
+  val invoiceSearchQuery: String = "",
+  val isSearchingInvoice: Boolean = false,
   val activeInvoicePreview: Pair<PaymentRecord, File>? = null,
 ) {
+  val filteredBills: List<PaymentRecord>
+    get() {
+      val q = invoiceSearchQuery.trim()
+      if (q.isBlank()) return bills
+      return bills.filter {
+        it.displayInvoiceNo.contains(q, ignoreCase = true) ||
+          it.receiptNo.contains(q, ignoreCase = true) ||
+          it.displayUtr.contains(q, ignoreCase = true) ||
+          it.displayTrackId.contains(q, ignoreCase = true)
+      }
+    }
+
   val currentBill: PaymentRecord?
-    get() = bills.firstOrNull()
+    get() = filteredBills.firstOrNull()
 
   val previousBills: List<PaymentRecord>
-    get() = if (bills.size > 1) bills.drop(1) else emptyList()
+    get() = if (filteredBills.size > 1) filteredBills.drop(1) else emptyList()
 }
 
 class ReceiptViewModel(
@@ -268,6 +282,70 @@ class ReceiptViewModel(
     }
   }
 
+  fun onInvoiceSearchQueryChange(value: String) {
+    _uiState.update { it.copy(invoiceSearchQuery = value.take(48), errorMessage = null, actionFeedback = null) }
+  }
+
+  /**
+   * Privacy-isolated Invoice Number search:
+   * - Filters the customer's own live bills immediately.
+   * - If logged in / verified via OTP, performs a Firestore lookup for exact `invoiceNo`
+   *   and strictly verifies ownership against the customer's `userId`, `mobile`, or `email`.
+   * - Never reveals or returns another customer's invoice.
+   */
+  fun searchOwnInvoiceByNumber(session: VerifiedCustomerSession?) {
+    val cleanQuery = _uiState.value.invoiceSearchQuery.trim()
+    if (cleanQuery.isBlank()) {
+      _uiState.update { it.copy(errorMessage = null, actionFeedback = null) }
+      return
+    }
+    if (session == null) {
+      val matchesLocal = _uiState.value.filteredBills
+      if (matchesLocal.isEmpty()) {
+        _uiState.update {
+          it.copy(
+            actionFeedback = "No matching invoice found in your verified account records.",
+          )
+        }
+      }
+      return
+    }
+    _uiState.update { it.copy(isSearchingInvoice = true, errorMessage = null, actionFeedback = null) }
+    viewModelScope.launch(safeHandler) {
+      repository
+        .findOwnInvoiceByNumber(cleanQuery, session)
+        .onSuccess { match ->
+          if (match != null) {
+            _uiState.update { state ->
+              val updatedBills =
+                if (state.bills.any { it.id == match.id }) state.bills
+                else listOf(match) + state.bills
+              state.copy(
+                isSearchingInvoice = false,
+                bills = updatedBills,
+                actionFeedback = "Verified invoice ${match.displayInvoiceNo} (UTR: ${match.displayUtr}).",
+              )
+            }
+          } else {
+            _uiState.update {
+              it.copy(
+                isSearchingInvoice = false,
+                actionFeedback = "No invoice matching \"$cleanQuery\" was found in your account.",
+              )
+            }
+          }
+        }
+        .onFailure { error ->
+          _uiState.update {
+            it.copy(
+              isSearchingInvoice = false,
+              errorMessage = error.localizedMessage ?: "Unable to search invoices right now.",
+            )
+          }
+        }
+    }
+  }
+
   fun downloadPdfToDownloadsFolder(context: Context, payment: PaymentRecord) {
     _uiState.update { it.copy(generatingBillId = payment.id, actionFeedback = null) }
     viewModelScope.launch {
@@ -284,11 +362,11 @@ class ReceiptViewModel(
               PdfReceiptGenerator.savePdfToDownloads(context, file, fileName)
             }
           val feedback =
-            if (saved != null) "Saved to Downloads: $fileName"
+            if (saved != null) "✅ Saved to Downloads: $fileName"
             else "Failed to save PDF to Downloads folder."
           android.widget.Toast.makeText(
             context,
-            feedback,
+            if (saved != null) "✅ Saved to Downloads" else feedback,
             if (saved != null) android.widget.Toast.LENGTH_LONG else android.widget.Toast.LENGTH_SHORT,
           ).show()
           _uiState.update { it.copy(generatingBillId = null, actionFeedback = feedback) }
