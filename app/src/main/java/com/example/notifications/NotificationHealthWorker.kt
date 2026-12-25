@@ -13,6 +13,7 @@ import com.example.auth.SessionStorage
 import com.example.data.OneClickLinks
 import com.example.firebase.FirebaseProvider
 import com.google.firebase.Timestamp
+import com.google.firebase.firestore.Query
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.tasks.await
 
@@ -65,8 +66,16 @@ class NotificationHealthWorker(
 
     val snapshot =
       runCatching {
-        db.collection(OneClickLinks.NOTICES_COLLECTION).limit(10).get().await()
-      }.getOrNull() ?: return
+        db.collection(OneClickLinks.NOTICES_COLLECTION)
+          .orderBy("createdAt", Query.Direction.DESCENDING)
+          .limit(50)
+          .get()
+          .await()
+      }.getOrElse {
+        runCatching {
+          db.collection(OneClickLinks.NOTICES_COLLECTION).limit(50).get().await()
+        }.getOrNull()
+      } ?: return
 
     val existingIds =
       runCatching { prefs.getStringSet(KEY_NOTIFIED_NOTICE_IDS, emptySet())?.toMutableSet() }

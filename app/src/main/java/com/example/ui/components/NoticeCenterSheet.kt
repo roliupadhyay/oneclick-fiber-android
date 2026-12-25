@@ -14,7 +14,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Campaign
@@ -162,7 +162,11 @@ fun NoticeCenterSheet(
           contentPadding = PaddingValues(vertical = 4.dp),
           verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-          items(items = notices, key = { it.id.ifBlank { "${it.title}_${it.hashCode()}" } }) { notice ->
+          itemsIndexed(
+            items = notices,
+            key = { index, notice -> notice.id.takeIf(String::isNotBlank) ?: "${notice.title}_$index" },
+            contentType = { _, _ -> "notice_card" },
+          ) { _, notice ->
             NoticeItemCard(
               notice = notice,
               formatter = formatter,

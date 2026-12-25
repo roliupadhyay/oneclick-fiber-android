@@ -4,6 +4,10 @@ import com.google.firebase.Timestamp
 import com.google.firebase.firestore.DocumentChange
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FirebaseFirestoreException
+import com.google.firebase.firestore.ListenerRegistration
+import com.google.firebase.firestore.Query
+import com.google.firebase.firestore.QuerySnapshot
 import java.net.HttpURLConnection
 import java.net.URL
 import kotlinx.coroutines.Dispatchers
@@ -41,72 +45,96 @@ class NoticeAndUpdateRepository(private val firestore: FirebaseFirestore?) {
     }
     val path = OneClickLinks.NOTICES_COLLECTION
     val liveNotices = linkedMapOf<String, AppNotice>()
+    var activeRegistration: ListenerRegistration? = null
+    var closed = false
 
-    val registration =
-      db
-        .collection(path)
-        .limit(50)
-        .addSnapshotListener { snapshot, error ->
+    fun emitSnapshot(snapshot: QuerySnapshot?) {
+      if (snapshot == null) return
+      val removedIds = linkedSetOf<String>()
+
+      // 1. Explicitly handle incremental document changes (especially REMOVED / toggled-OFF)
+      for (change in snapshot.documentChanges) {
+        val doc = change.document
+        val docId = doc.id
+        when (change.type) {
+          DocumentChange.Type.REMOVED -> {
+            liveNotices.remove(docId)
+            removedIds.add(docId)
+          }
+          DocumentChange.Type.ADDED,
+          DocumentChange.Type.MODIFIED -> {
+            val parsed = doc.toAppNoticeOrNull()
+            if (parsed == null) {
+              if (liveNotices.remove(docId) != null || change.type == DocumentChange.Type.MODIFIED) {
+                removedIds.add(docId)
+              }
+            } else {
+              liveNotices[docId] = parsed
+            }
+          }
+        }
+      }
+
+      // 2. Full snapshot reconciliation so zero stale notice IDs can ever linger
+      val activeDocIds = snapshot.documents.map { it.id }.toSet()
+      val staleKeys = liveNotices.keys.filter { it !in activeDocIds }
+      staleKeys.forEach { staleId ->
+        liveNotices.remove(staleId)
+        removedIds.add(staleId)
+      }
+      snapshot.documents.forEach { doc ->
+        val parsed = doc.toAppNoticeOrNull()
+        if (parsed == null) {
+          if (liveNotices.remove(doc.id) != null) {
+            removedIds.add(doc.id)
+          }
+        } else {
+          liveNotices[doc.id] = parsed
+        }
+      }
+
+      val sorted =
+        liveNotices.values.sortedByDescending { it.createdAt?.toDate()?.time ?: 0L }
+
+      trySend(NoticesSnapshotEvent(activeNotices = sorted, removedIds = removedIds))
+    }
+
+    fun attachListener(useCreatedAtOrder: Boolean) {
+      if (closed) return
+      val query: Query =
+        if (useCreatedAtOrder) {
+          db.collection(path)
+            .orderBy("createdAt", Query.Direction.DESCENDING)
+            .limit(50)
+        } else {
+          db.collection(path).limit(50)
+        }
+      activeRegistration =
+        query.addSnapshotListener { snapshot, error ->
           if (error != null) {
+            if (useCreatedAtOrder &&
+              error.code == FirebaseFirestoreException.Code.FAILED_PRECONDITION
+            ) {
+              activeRegistration?.remove()
+              attachListener(useCreatedAtOrder = false)
+              return@addSnapshotListener
+            }
             handleFirestoreError(error, OperationType.LIST, path)
             val removed = liveNotices.keys.toSet()
             liveNotices.clear()
             trySend(NoticesSnapshotEvent(activeNotices = emptyList(), removedIds = removed))
             return@addSnapshotListener
           }
-
-          if (snapshot == null) return@addSnapshotListener
-
-          val removedIds = linkedSetOf<String>()
-
-          // 1. Explicitly handle incremental document changes (especially REMOVED / toggled-OFF)
-          for (change in snapshot.documentChanges) {
-            val doc = change.document
-            val docId = doc.id
-            when (change.type) {
-              DocumentChange.Type.REMOVED -> {
-                liveNotices.remove(docId)
-                removedIds.add(docId)
-              }
-              DocumentChange.Type.ADDED,
-              DocumentChange.Type.MODIFIED -> {
-                val parsed = doc.toAppNoticeOrNull()
-                if (parsed == null) {
-                  if (liveNotices.remove(docId) != null || change.type == DocumentChange.Type.MODIFIED) {
-                    removedIds.add(docId)
-                  }
-                } else {
-                  liveNotices[docId] = parsed
-                }
-              }
-            }
-          }
-
-          // 2. Full snapshot reconciliation so zero stale notice IDs can ever linger
-          val activeDocIds = snapshot.documents.map { it.id }.toSet()
-          val staleKeys = liveNotices.keys.filter { it !in activeDocIds }
-          staleKeys.forEach { staleId ->
-            liveNotices.remove(staleId)
-            removedIds.add(staleId)
-          }
-          snapshot.documents.forEach { doc ->
-            val parsed = doc.toAppNoticeOrNull()
-            if (parsed == null) {
-              if (liveNotices.remove(doc.id) != null) {
-                removedIds.add(doc.id)
-              }
-            } else {
-              liveNotices[doc.id] = parsed
-            }
-          }
-
-          val sorted =
-            liveNotices.values.sortedByDescending { it.createdAt?.toDate()?.time ?: 0L }
-
-          trySend(NoticesSnapshotEvent(activeNotices = sorted, removedIds = removedIds))
+          emitSnapshot(snapshot)
         }
+    }
 
-    awaitClose { registration.remove() }
+    attachListener(useCreatedAtOrder = true)
+
+    awaitClose {
+      closed = true
+      activeRegistration?.remove()
+    }
   }
 
   /**

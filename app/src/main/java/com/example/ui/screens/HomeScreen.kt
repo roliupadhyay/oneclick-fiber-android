@@ -2,7 +2,6 @@ package com.example.ui.screens
 
 import android.content.ActivityNotFoundException
 import android.content.Intent
-import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.annotation.DrawableRes
@@ -698,7 +697,7 @@ private fun MyJioQuickGridSection(
         QuickGridTile(label = "Plans", icon = Icons.Rounded.Speed, tint = RoyalBluePrimary, onClick = onPlansClick, modifier = Modifier.weight(1f))
         QuickGridTile(label = "Renew", icon = Icons.Rounded.Bolt, tint = GoldAmber, onClick = onRenewClick, modifier = Modifier.weight(1f))
         QuickGridTile(label = "View Bill", icon = Icons.Rounded.ReceiptLong, tint = Color(0xFF0284C7), onClick = onViewBillClick, modifier = Modifier.weight(1f))
-        QuickGridTile(label = "Wi-Fi Radar", icon = Icons.Rounded.Wifi, tint = Color(0xFF7C3AED), onClick = onWifiRadarClick, modifier = Modifier.weight(1f))
+        QuickGridTile(label = "Wi-Fi Radar", icon = Icons.Rounded.Wifi, tint = Color(0xFF7C3AED), onClick = onWifiRadarClick, modifier = Modifier.weight(1f).testTag("home_wifi_radar_button"))
       }
 
       // 4-Column Grid: Row 2

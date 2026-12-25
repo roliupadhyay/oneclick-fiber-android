@@ -30,6 +30,10 @@ object SessionStorage {
   private const val GCM_IV_LENGTH = 12
   private const val GCM_TAG_BITS = 128
 
+  @Volatile private var cachedRawJson: String? = null
+  @Volatile private var cachedRawSessionId: String? = null
+  @Volatile private var cachedSession: VerifiedCustomerSession? = null
+
   fun generateNewSessionId(): String = UUID.randomUUID().toString()
 
   fun load(context: Context): VerifiedCustomerSession? {
@@ -37,6 +41,12 @@ object SessionStorage {
       val appContext = context.applicationContext ?: context
       val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
       val storedRaw = prefs.getString(KEY_SESSION_JSON, null) ?: return null
+      val storedRawSid = prefs.getString(KEY_SESSION_ID, null)
+      val memoized = cachedSession
+      if (memoized != null && storedRaw == cachedRawJson && storedRawSid == cachedRawSessionId) {
+        return memoized
+      }
+
       val jsonText = decodeSecret(storedRaw) ?: return null
       val json = JSONObject(jsonText)
       val channelKey = json.optString("channel")
@@ -46,7 +56,7 @@ object SessionStorage {
 
       val sessionIdFromJson = json.optString("sessionId").trim()
       val storedSessionId =
-        prefs.getString(KEY_SESSION_ID, null)?.let { decodeSecret(it) }?.trim().orEmpty()
+        storedRawSid?.let { decodeSecret(it) }?.trim().orEmpty()
       val resolvedSessionId = sessionIdFromJson.ifBlank { storedSessionId }
 
       VerifiedCustomerSession(
@@ -55,7 +65,11 @@ object SessionStorage {
         customerId = json.optString("customerId").trim().ifBlank { null },
         token = json.optString("token").trim().ifBlank { null },
         sessionId = resolvedSessionId,
-      )
+      ).also { resolved ->
+        cachedRawJson = storedRaw
+        cachedRawSessionId = storedRawSid
+        cachedSession = resolved
+      }
     }.getOrNull()
   }
 
@@ -84,10 +98,16 @@ object SessionStorage {
         editor.remove(KEY_SESSION_ID)
       }
       editor.apply()
+      cachedRawJson = encodedPayload
+      cachedRawSessionId = prefs.getString(KEY_SESSION_ID, null)
+      cachedSession = session
     }
   }
 
   fun clear(context: Context) {
+    cachedRawJson = null
+    cachedRawSessionId = null
+    cachedSession = null
     runCatching {
       val appContext = context.applicationContext ?: context
       val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)

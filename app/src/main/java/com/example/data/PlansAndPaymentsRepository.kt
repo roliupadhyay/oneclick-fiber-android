@@ -7,7 +7,9 @@ import com.google.firebase.Timestamp
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.ListenerRegistration
+import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.SetOptions
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.tasks.await
@@ -578,7 +580,8 @@ class PlansAndPaymentsRepository(private val firestore: FirebaseFirestore?) {
     }
 
     val buckets = mutableMapOf<Int, Map<String, PaymentRecord>>()
-    val registrations = mutableListOf<ListenerRegistration>()
+    val registrations = MutableList<ListenerRegistration?>(queries.size) { null }
+    var closed = false
     var emittedAnySuccess = false
 
     fun emitMerged() {
@@ -589,38 +592,51 @@ class PlansAndPaymentsRepository(private val firestore: FirebaseFirestore?) {
       trySend(sorted)
     }
 
-    queries.forEachIndexed { index, (field, value) ->
-      val registration =
-        db
-          .collection(PAYMENTS_COLLECTION)
-          .whereEqualTo(field, value)
-          .limit(100)
-          .addSnapshotListener { snapshot, error ->
-            if (error != null) {
-              handleFirestoreError(error, OperationType.LIST, PAYMENTS_COLLECTION)
-              if (!emittedAnySuccess) {
-                onError(
-                  error.message?.takeIf(String::isNotBlank)
-                    ?: "Could not load your bills from Firestore."
-                )
-              }
+    fun attachQuery(index: Int, field: String, value: String, ordered: Boolean) {
+      if (closed) return
+      val baseQuery = db.collection(PAYMENTS_COLLECTION).whereEqualTo(field, value)
+      val firestoreQuery =
+        if (ordered) baseQuery.orderBy("paidAt", Query.Direction.DESCENDING).limit(50)
+        else baseQuery.limit(50)
+
+      registrations[index] =
+        firestoreQuery.addSnapshotListener { snapshot, error ->
+          if (error != null) {
+            if (ordered && error.code == FirebaseFirestoreException.Code.FAILED_PRECONDITION) {
+              registrations[index]?.remove()
+              attachQuery(index, field, value, ordered = false)
               return@addSnapshotListener
             }
-
-            emittedAnySuccess = true
-            val records =
-              snapshot
-                ?.documents
-                ?.mapNotNull { doc -> doc.toPaymentRecordOrNull() }
-                ?.associateBy { it.id }
-                .orEmpty()
-            buckets[index] = records
-            emitMerged()
+            handleFirestoreError(error, OperationType.LIST, PAYMENTS_COLLECTION)
+            if (!emittedAnySuccess) {
+              onError(
+                error.message?.takeIf(String::isNotBlank)
+                  ?: "Could not load your bills from Firestore."
+              )
+            }
+            return@addSnapshotListener
           }
-      registrations.add(registration)
+
+          emittedAnySuccess = true
+          val records =
+            snapshot
+              ?.documents
+              ?.mapNotNull { doc -> doc.toPaymentRecordOrNull() }
+              ?.associateBy { it.id }
+              .orEmpty()
+          buckets[index] = records
+          emitMerged()
+        }
     }
 
-    awaitClose { registrations.forEach { it.remove() } }
+    queries.forEachIndexed { index, (field, value) ->
+      attachQuery(index, field, value, ordered = true)
+    }
+
+    awaitClose {
+      closed = true
+      registrations.forEach { it?.remove() }
+    }
   }
 
   /**
@@ -665,7 +681,8 @@ class PlansAndPaymentsRepository(private val firestore: FirebaseFirestore?) {
     }.distinct()
 
     val buckets = mutableMapOf<Int, Map<String, PaymentRecord>>()
-    val registrations = mutableListOf<ListenerRegistration>()
+    val registrations = MutableList<ListenerRegistration?>(queries.size) { null }
+    var closed = false
     var emittedAnySuccess = false
     var completedListeners = 0
     var fallbackAttempted = false
@@ -680,7 +697,8 @@ class PlansAndPaymentsRepository(private val firestore: FirebaseFirestore?) {
         fallbackAttempted = true
         trySend(emptyList())
         db.collection(PAYMENTS_COLLECTION)
-          .limit(300)
+          .orderBy("paidAt", Query.Direction.DESCENDING)
+          .limit(50)
           .get()
           .addOnSuccessListener { snap ->
             val idFields = listOf("userId", "username", "subscriberId", "customerId")
@@ -701,39 +719,53 @@ class PlansAndPaymentsRepository(private val firestore: FirebaseFirestore?) {
     }
 
     val seen = mutableSetOf<Int>()
-    queries.forEachIndexed { index, (field, value) ->
-      val registration =
-        db
-          .collection(PAYMENTS_COLLECTION)
-          .whereEqualTo(field, value)
-          .limit(100)
-          .addSnapshotListener { snapshot, error ->
-            if (seen.add(index)) completedListeners++
-            if (error != null) {
-              handleFirestoreError(error, OperationType.LIST, PAYMENTS_COLLECTION)
-              if (!emittedAnySuccess && completedListeners >= queries.size) {
-                onError(
-                  error.message?.takeIf(String::isNotBlank)
-                    ?: "Could not load bills right now."
-                )
-              }
+    fun attachLookupQuery(index: Int, field: String, value: String, ordered: Boolean) {
+      if (closed) return
+      val baseQuery = db.collection(PAYMENTS_COLLECTION).whereEqualTo(field, value)
+      val firestoreQuery =
+        if (ordered) baseQuery.orderBy("paidAt", Query.Direction.DESCENDING).limit(50)
+        else baseQuery.limit(50)
+
+      registrations[index] =
+        firestoreQuery.addSnapshotListener { snapshot, error ->
+          if (error != null) {
+            if (ordered && error.code == FirebaseFirestoreException.Code.FAILED_PRECONDITION) {
+              registrations[index]?.remove()
+              attachLookupQuery(index, field, value, ordered = false)
               return@addSnapshotListener
             }
-
-            emittedAnySuccess = true
-            val records =
-              snapshot
-                ?.documents
-                ?.mapNotNull { doc -> doc.toPaymentRecordOrNull() }
-                ?.associateBy { it.id }
-                .orEmpty()
-            buckets[index] = records
-            emitMerged()
+            if (seen.add(index)) completedListeners++
+            handleFirestoreError(error, OperationType.LIST, PAYMENTS_COLLECTION)
+            if (!emittedAnySuccess && completedListeners >= queries.size) {
+              onError(
+                error.message?.takeIf(String::isNotBlank)
+                  ?: "Could not load bills right now."
+              )
+            }
+            return@addSnapshotListener
           }
-      registrations.add(registration)
+
+          if (seen.add(index)) completedListeners++
+          emittedAnySuccess = true
+          val records =
+            snapshot
+              ?.documents
+              ?.mapNotNull { doc -> doc.toPaymentRecordOrNull() }
+              ?.associateBy { it.id }
+              .orEmpty()
+          buckets[index] = records
+          emitMerged()
+        }
     }
 
-    awaitClose { registrations.forEach { it.remove() } }
+    queries.forEachIndexed { index, (field, value) ->
+      attachLookupQuery(index, field, value, ordered = true)
+    }
+
+    awaitClose {
+      closed = true
+      registrations.forEach { it?.remove() }
+    }
   }
 
 

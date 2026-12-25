@@ -31,7 +31,9 @@ import android.provider.MediaStore
 import androidx.core.content.FileProvider
 import com.example.R
 import com.example.data.PaymentRecord
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileInputStream
@@ -69,6 +71,103 @@ object PdfReceiptGenerator {
   private val COLOR_PENDING_AMBER = Color.parseColor("#D97706")
   private val COLOR_UNPAID_RED = Color.parseColor("#DC2626")
   private val COLOR_STAMP_BLUE = Color.parseColor("#1E40AF")
+
+  private data class CachedSignature(
+    val bitmap: Bitmap,
+    val srcRect: Rect,
+    val aspect: Float,
+  )
+
+  private val assetLock = Any()
+
+  @Volatile
+  private var cachedLogoBitmap: Bitmap? = null
+
+  @Volatile
+  private var cachedSignature: CachedSignature? = null
+
+  /**
+   * Pre-decodes and cleans corporate invoice bitmap assets on [Dispatchers.IO] so the first
+   * PDF render never spends CPU decoding resources or knocking out signature pixels on demand.
+   */
+  suspend fun prewarmAssets(context: Context) {
+    withContext(Dispatchers.IO) {
+      val appContext = context.applicationContext ?: context
+      runCatching { getOrDecodeLogoBitmap(appContext) }
+      runCatching { getOrDecodeSignature(appContext) }
+    }
+  }
+
+  private fun getOrDecodeLogoBitmap(context: Context): Bitmap? {
+    cachedLogoBitmap?.takeIf { !it.isRecycled }?.let { return it }
+    return synchronized(assetLock) {
+      cachedLogoBitmap?.takeIf { !it.isRecycled }?.let { return it }
+      val opts = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.ARGB_8888 }
+      BitmapFactory.decodeResource(context.resources, R.drawable.oneclick_brand_logo, opts)
+        ?.also { cachedLogoBitmap = it }
+    }
+  }
+
+  private fun getOrDecodeSignature(context: Context): CachedSignature? {
+    cachedSignature?.takeIf { !it.bitmap.isRecycled }?.let { return it }
+    return synchronized(assetLock) {
+      cachedSignature?.takeIf { !it.bitmap.isRecycled }?.let { return it }
+      val opts = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.ARGB_8888 }
+      val raw = BitmapFactory.decodeResource(context.resources, R.drawable.auth_signature, opts)
+        ?: return null
+      val w = raw.width
+      val h = raw.height
+      // Crop safely away from the faint left paper smudge to focus cleanly on the blue signature
+      val startX = (w * 0.26f).toInt().coerceIn(0, w - 1)
+      val endX = (w * 0.78f).toInt().coerceIn(startX + 1, w)
+      val startY = (h * 0.14f).toInt().coerceIn(0, h - 1)
+      val endY = (h * 0.84f).toInt().coerceIn(startY + 1, h)
+      val cw = endX - startX
+      val ch = endY - startY
+
+      val pixels = IntArray(cw * ch)
+      raw.getPixels(pixels, 0, cw, startX, startY, cw, ch)
+      raw.recycle()
+
+      var minX = cw
+      var minY = ch
+      var maxX = 0
+      var maxY = 0
+      for (y in 0 until ch) {
+        val rowOffset = y * cw
+        for (x in 0 until cw) {
+          val c = pixels[rowOffset + x]
+          val r = Color.red(c)
+          val g = Color.green(c)
+          val b = Color.blue(c)
+          val blueness = b - r
+          val darkness = 255 - (r + g + b) / 3
+          if (blueness > 18 && b > g + 6 && darkness > 40) {
+            val strength = ((blueness * 2.1f) + (darkness * 1.1f)).toInt().coerceIn(0, 255)
+            pixels[rowOffset + x] = Color.argb(strength, 17, 46, 138)
+            if (x < minX) minX = x
+            if (x > maxX) maxX = x
+            if (y < minY) minY = y
+            if (y > maxY) maxY = y
+          } else {
+            pixels[rowOffset + x] = Color.TRANSPARENT
+          }
+        }
+      }
+
+      if (minX >= maxX || minY >= maxY) return null
+      val trimW = maxX - minX + 1
+      val trimH = maxY - minY + 1
+      val cleanedFull = Bitmap.createBitmap(pixels, cw, ch, Bitmap.Config.ARGB_8888)
+      val cropped = Bitmap.createBitmap(cleanedFull, minX, minY, trimW, trimH)
+      cleanedFull.recycle()
+      CachedSignature(
+        bitmap = cropped,
+        srcRect = Rect(0, 0, trimW, trimH),
+        aspect = trimW.toFloat() / trimH.toFloat(),
+      ).also { cachedSignature = it }
+    }
+  }
 
   suspend fun generateReceiptPdf(
     context: Context,
@@ -829,7 +928,7 @@ object PdfReceiptGenerator {
     val logoTop = headerTop + (headerHeight - logoSize) / 2f
     val logoRect = RectF(logoLeft, logoTop, logoLeft + logoSize, logoTop + logoSize)
     runCatching {
-      val logoBitmap = BitmapFactory.decodeResource(context.resources, R.drawable.oneclick_brand_logo)
+      val logoBitmap = getOrDecodeLogoBitmap(context)
       if (logoBitmap != null) {
         val bw = logoBitmap.width
         val bh = logoBitmap.height
@@ -856,7 +955,6 @@ object PdfReceiptGenerator {
             strokeWidth = 0.9f
           },
         )
-        logoBitmap.recycle()
       }
     }
 
@@ -1290,74 +1388,28 @@ object PdfReceiptGenerator {
     targetRect: RectF,
   ) {
     runCatching {
-      val raw = BitmapFactory.decodeResource(context.resources, R.drawable.auth_signature) ?: return
-      val w = raw.width
-      val h = raw.height
-      // Crop safely away from the faint left paper smudge to focus cleanly on the blue signature
-      val startX = (w * 0.26f).toInt().coerceIn(0, w - 1)
-      val endX = (w * 0.78f).toInt().coerceIn(startX + 1, w)
-      val startY = (h * 0.14f).toInt().coerceIn(0, h - 1)
-      val endY = (h * 0.84f).toInt().coerceIn(startY + 1, h)
-      val cw = endX - startX
-      val ch = endY - startY
-
-      val pixels = IntArray(cw * ch)
-      raw.getPixels(pixels, 0, cw, startX, startY, cw, ch)
-      raw.recycle()
-
-      var minX = cw
-      var minY = ch
-      var maxX = 0
-      var maxY = 0
-      for (y in 0 until ch) {
-        val rowOffset = y * cw
-        for (x in 0 until cw) {
-          val c = pixels[rowOffset + x]
-          val r = Color.red(c)
-          val g = Color.green(c)
-          val b = Color.blue(c)
-          val blueness = b - r
-          val darkness = 255 - (r + g + b) / 3
-          if (blueness > 18 && b > g + 6 && darkness > 40) {
-            val strength = ((blueness * 2.1f) + (darkness * 1.1f)).toInt().coerceIn(0, 255)
-            pixels[rowOffset + x] = Color.argb(strength, 17, 46, 138)
-            if (x < minX) minX = x
-            if (x > maxX) maxX = x
-            if (y < minY) minY = y
-            if (y > maxY) maxY = y
-          } else {
-            pixels[rowOffset + x] = Color.TRANSPARENT
-          }
-        }
+      val sig = getOrDecodeSignature(context) ?: return
+      val aspect = sig.aspect
+      val availW = targetRect.width()
+      val availH = targetRect.height()
+      val drawW: Float
+      val drawH: Float
+      if (availW / availH > aspect) {
+        drawH = availH
+        drawW = availH * aspect
+      } else {
+        drawW = availW
+        drawH = availW / aspect
       }
-
-      if (minX < maxX && minY < maxY) {
-        val cleaned = Bitmap.createBitmap(pixels, cw, ch, Bitmap.Config.ARGB_8888)
-        val trimW = maxX - minX + 1
-        val trimH = maxY - minY + 1
-        val aspect = trimW.toFloat() / trimH.toFloat()
-        val availW = targetRect.width()
-        val availH = targetRect.height()
-        val drawW: Float
-        val drawH: Float
-        if (availW / availH > aspect) {
-          drawH = availH
-          drawW = availH * aspect
-        } else {
-          drawW = availW
-          drawH = availW / aspect
-        }
-        val destLeft = targetRect.centerX() - drawW / 2f
-        val destTop = targetRect.bottom - drawH
-        val destRect = RectF(destLeft, destTop, destLeft + drawW, destTop + drawH)
-        canvas.drawBitmap(
-          cleaned,
-          Rect(minX, minY, maxX + 1, maxY + 1),
-          destRect,
-          Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG),
-        )
-        cleaned.recycle()
-      }
+      val destLeft = targetRect.centerX() - drawW / 2f
+      val destTop = targetRect.bottom - drawH
+      val destRect = RectF(destLeft, destTop, destLeft + drawW, destTop + drawH)
+      canvas.drawBitmap(
+        sig.bitmap,
+        sig.srcRect,
+        destRect,
+        Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG),
+      )
     }
   }
 
@@ -1589,16 +1641,25 @@ object PdfReceiptGenerator {
           cancellationSignal: CancellationSignal?,
           callback: WriteResultCallback,
         ) {
-          runCatching {
-            FileInputStream(pdfFile).use { input ->
-              FileOutputStream(destination.fileDescriptor).use { output ->
-                input.copyTo(output)
-              }
+          CoroutineScope(Dispatchers.IO).launch {
+            if (cancellationSignal?.isCanceled == true) {
+              runCatching { destination.close() }
+              callback.onWriteCancelled()
+              return@launch
             }
-          }.onSuccess {
-            callback.onWriteFinished(arrayOf(PageRange.ALL_PAGES))
-          }.onFailure { error ->
-            callback.onWriteFailed(error.message)
+            runCatching {
+              destination.use { pfd ->
+                FileInputStream(pdfFile).use { input ->
+                  FileOutputStream(pfd.fileDescriptor).use { output ->
+                    input.copyTo(output)
+                  }
+                }
+              }
+            }.onSuccess {
+              callback.onWriteFinished(arrayOf(PageRange.ALL_PAGES))
+            }.onFailure { error ->
+              callback.onWriteFailed(error.message)
+            }
           }
         }
       }

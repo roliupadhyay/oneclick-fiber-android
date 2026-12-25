@@ -10,6 +10,10 @@ import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FirebaseFirestoreSettings
+import com.google.firebase.firestore.PersistentCacheSettings
+import com.google.firebase.firestore.Query
+import com.google.firebase.firestore.Source
 import com.google.firebase.firestore.firestore
 import com.google.firebase.messaging.FirebaseMessaging
 import com.google.firebase.storage.FirebaseStorage
@@ -40,6 +44,9 @@ object FirebaseProvider {
   @Volatile
   private var cachedAppContext: Context? = null
 
+  @Volatile
+  private var firestoreSettingsApplied = false
+
   @Synchronized
   fun ensureInitialized(context: Context): FirebaseApp? {
     val appContext = context.applicationContext ?: context
@@ -53,13 +60,50 @@ object FirebaseProvider {
     }
   }
 
+  private fun configureFirestoreSettings(db: FirebaseFirestore) {
+    if (firestoreSettingsApplied) return
+    firestoreSettingsApplied = true
+    runCatching {
+      val settings =
+        FirebaseFirestoreSettings.Builder()
+          .setLocalCacheSettings(
+            PersistentCacheSettings.newBuilder()
+              .setSizeBytes(50L * 1024L * 1024L)
+              .build()
+          )
+          .build()
+      db.firestoreSettings = settings
+    }
+  }
+
   fun firestoreOrNull(context: Context? = null): FirebaseFirestore? {
     try {
       (context ?: cachedAppContext)?.let { ensureInitialized(it) }
-      return Firebase.firestore
+      val db = Firebase.firestore
+      configureFirestoreSettings(db)
+      return db
     } catch (e: Throwable) {
       Log.e(TAG, "Firestore unavailable: ${e.message}")
       return null
+    }
+  }
+
+  /**
+   * Warms the local Firestore persistent disk cache & SDK engine off the UI thread so
+   * notices, promo banner, and update configs hydrate immediately on first frame.
+   */
+  fun prewarmFirestoreCache(context: Context) {
+    val db = firestoreOrNull(context) ?: return
+    runCatching {
+      db.collection(OneClickLinks.NOTICES_COLLECTION)
+        .orderBy("createdAt", Query.Direction.DESCENDING)
+        .limit(10)
+        .get(Source.CACHE)
+    }
+    runCatching {
+      db.collection(OneClickLinks.UPDATE_CONFIG_COLLECTION)
+        .document(OneClickLinks.PROMO_BANNERS_DOCUMENT)
+        .get(Source.CACHE)
     }
   }
 

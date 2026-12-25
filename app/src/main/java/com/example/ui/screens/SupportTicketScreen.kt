@@ -169,7 +169,7 @@ fun SupportTicketScreen(
           verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
           // 1. Direct 1-Tap Contact Action Cards (WhatsApp, Call, Email)
-          item {
+          item(key = "support_direct_helpdesk", contentType = "helpdesk") {
             Column(
               modifier = Modifier.fillMaxWidth(),
               verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -278,7 +278,7 @@ fun SupportTicketScreen(
           }
 
           // 2. Red LOS Light 2-Step Check & 1-Tap Instant Ticket
-          item {
+          item(key = "support_red_los_check", contentType = "self_check") {
             RedLosSelfCheckCard(
               isSubmittingCategory = submittingComplaintCategory,
               onRedLosClick = {
@@ -299,7 +299,7 @@ fun SupportTicketScreen(
           }
 
           // 3. Raise New Complaint Ticket (COMP/XXXXX) Form
-          item {
+          item(key = "support_ticket_form", contentType = "form") {
             Surface(
               shape = MaterialTheme.shapes.large,
               color = colorScheme.surface,
@@ -462,7 +462,7 @@ fun SupportTicketScreen(
             }
           }
 
-          item {
+          item(key = "support_my_tickets_heading", contentType = "heading") {
             Text(
               text = stringResource(id = R.string.support_my_tickets_heading),
               style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
@@ -471,7 +471,7 @@ fun SupportTicketScreen(
           }
 
           if (uiState.myTickets.isEmpty()) {
-            item {
+            item(key = "support_empty_state", contentType = "empty_state") {
               Surface(
                 shape = MaterialTheme.shapes.medium,
                 color = colorScheme.surface,
@@ -497,12 +497,16 @@ fun SupportTicketScreen(
               }
             }
           } else {
-            items(items = uiState.myTickets, key = { it.id }) { ticket ->
+            items(
+              items = uiState.myTickets,
+              key = { it.id },
+              contentType = { "ticket_row" },
+            ) { ticket ->
               SupportTicketRow(ticket = ticket, dateFormatter = dateFormatter)
             }
           }
 
-          item { Spacer(modifier = Modifier.height(12.dp)) }
+          item(key = "support_bottom_spacer", contentType = "spacer") { Spacer(modifier = Modifier.height(12.dp)) }
         }
       }
     }

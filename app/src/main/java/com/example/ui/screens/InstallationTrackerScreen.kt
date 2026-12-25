@@ -125,7 +125,7 @@ fun InstallationTrackerScreen(
           contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
           verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-          item {
+          item(key = "tracker_search_card", contentType = "search_card") {
             Surface(
               shape = MaterialTheme.shapes.large,
               color = colorScheme.surface,
@@ -193,7 +193,7 @@ fun InstallationTrackerScreen(
 
           when {
             uiState.isLoading -> {
-              item {
+              item(key = "tracker_loading", contentType = "loading") {
                 Box(
                   modifier = Modifier.fillMaxWidth().padding(vertical = 32.dp),
                   contentAlignment = Alignment.Center,
@@ -204,7 +204,7 @@ fun InstallationTrackerScreen(
             }
 
             uiState.unifiedItems.isEmpty() && uiState.bookings.isEmpty() -> {
-              item {
+              item(key = "tracker_empty_state", contentType = "empty_state") {
                 Surface(
                   shape = MaterialTheme.shapes.large,
                   color = colorScheme.surface,
@@ -244,13 +244,21 @@ fun InstallationTrackerScreen(
             }
 
             uiState.unifiedItems.isNotEmpty() -> {
-              items(items = uiState.unifiedItems, key = { it.uniqueKey }) { item ->
+              items(
+                items = uiState.unifiedItems,
+                key = { it.uniqueKey },
+                contentType = { "tracked_item" },
+              ) { item ->
                 TrackedRequestCard(item = item, dateFormatter = dateFormatter)
               }
             }
 
             else -> {
-              items(items = uiState.bookings, key = { it.bookingId }) { booking ->
+              items(
+                items = uiState.bookings,
+                key = { it.bookingId },
+                contentType = { "tracked_booking" },
+              ) { booking ->
                 TrackedBookingCard(booking = booking, dateFormatter = dateFormatter)
               }
             }

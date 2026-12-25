@@ -190,7 +190,7 @@ fun RouterHelpAndReferralScreen(
           verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
           // 1. Refer & Earn Card
-          item {
+          item(key = "referral_card", contentType = "referral_card") {
             Surface(
               shape = MaterialTheme.shapes.large,
               color = colorScheme.surface,
@@ -345,7 +345,7 @@ fun RouterHelpAndReferralScreen(
           }
 
           // 2. Offline Router Light & Speed Guide
-          item {
+          item(key = "router_guide_heading", contentType = "heading") {
             Row(
               verticalAlignment = Alignment.CenterVertically,
               horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -364,7 +364,11 @@ fun RouterHelpAndReferralScreen(
             }
           }
 
-          itemsIndexed(OFFLINE_ROUTER_GUIDES) { index, guide ->
+          itemsIndexed(
+            items = OFFLINE_ROUTER_GUIDES,
+            key = { index, guide -> "router_guide_${index}_${guide.ledBadge}" },
+            contentType = { _, _ -> "router_guide_item" },
+          ) { index, guide ->
             val expanded = expandedIndex == index
             val badgeColor = if (guide.isAlertColor) VerificationErrorRed else colorScheme.primary
 
@@ -436,7 +440,7 @@ fun RouterHelpAndReferralScreen(
             }
           }
 
-          item {
+          item(key = "help_raise_ticket_footer", contentType = "footer") {
             OutlinedButton(
               onClick = onRaiseSupportTicketClick,
               shape = MaterialTheme.shapes.medium,

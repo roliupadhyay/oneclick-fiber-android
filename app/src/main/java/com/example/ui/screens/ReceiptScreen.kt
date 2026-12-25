@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -204,7 +205,7 @@ fun ReceiptScreen(
             contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
           ) {
-            item {
+            item(key = "tracker_search_card", contentType = "search_card") {
               Surface(
                 shape = MaterialTheme.shapes.large,
                 color = colorScheme.surface,
@@ -275,7 +276,7 @@ fun ReceiptScreen(
 
             when {
               trackerUiState.isLoading -> {
-                item {
+                item(key = "tracker_loading", contentType = "loading") {
                   Box(
                     modifier = Modifier.fillMaxWidth().padding(vertical = 32.dp),
                     contentAlignment = Alignment.Center,
@@ -286,7 +287,7 @@ fun ReceiptScreen(
               }
 
               trackerUiState.unifiedItems.isEmpty() -> {
-                item {
+                item(key = "tracker_empty", contentType = "empty_state") {
                   Surface(
                     shape = MaterialTheme.shapes.large,
                     color = colorScheme.surface,
@@ -326,13 +327,17 @@ fun ReceiptScreen(
               }
 
               else -> {
-                items(items = trackerUiState.unifiedItems, key = { it.uniqueKey }) { trackedItem ->
+                items(
+                  items = trackerUiState.unifiedItems,
+                  key = { it.uniqueKey },
+                  contentType = { "tracked_item" },
+                ) { trackedItem ->
                   TrackedRequestCard(item = trackedItem, dateFormatter = dateFormatter)
                 }
               }
             }
 
-            item { Spacer(modifier = Modifier.height(12.dp)) }
+            item(key = "tracker_bottom_spacer", contentType = "spacer") { Spacer(modifier = Modifier.height(12.dp)) }
           }
         } else {
           // 🧾 My A4 Bills View
@@ -342,7 +347,7 @@ fun ReceiptScreen(
             verticalArrangement = Arrangement.spacedBy(16.dp),
           ) {
             if (session != null && accountLabel != null) {
-              item {
+              item(key = "bills_verified_banner", contentType = "banner") {
                 Surface(
                   shape = RoundedCornerShape(14.dp),
                   color = VerificationSuccessEmerald.copy(alpha = 0.12f),
@@ -378,7 +383,7 @@ fun ReceiptScreen(
                 }
               }
             } else if (!uiState.hasLookedUp) {
-              item {
+              item(key = "bills_guest_lookup", contentType = "lookup_card") {
                 Surface(
                   shape = MaterialTheme.shapes.large,
                   color = colorScheme.surface,
@@ -462,7 +467,7 @@ fun ReceiptScreen(
                 }
               }
             } else {
-              item {
+              item(key = "bills_active_lookup_banner", contentType = "banner") {
                 Surface(
                   shape = RoundedCornerShape(14.dp),
                   color = colorScheme.primaryContainer.copy(alpha = 0.55f),
@@ -498,7 +503,7 @@ fun ReceiptScreen(
             }
 
             if (session != null || uiState.hasLookedUp) {
-              item {
+              item(key = "bills_invoice_search", contentType = "search_field") {
                 OutlinedTextField(
                   value = uiState.invoiceSearchQuery,
                   onValueChange = onInvoiceSearchQueryChange,
@@ -539,7 +544,7 @@ fun ReceiptScreen(
             }
 
             if (uiState.errorMessage != null) {
-              item {
+              item(key = "bills_error_banner", contentType = "banner") {
                 Surface(
                   shape = MaterialTheme.shapes.medium,
                   color = VerificationErrorRed.copy(alpha = 0.14f),
@@ -568,7 +573,7 @@ fun ReceiptScreen(
             }
 
             if (uiState.actionFeedback != null) {
-              item {
+              item(key = "bills_feedback_banner", contentType = "feedback") {
                 Text(
                   text = uiState.actionFeedback,
                   style = MaterialTheme.typography.bodySmall,
@@ -579,7 +584,7 @@ fun ReceiptScreen(
             }
 
             if (uiState.isLoading) {
-              item {
+              item(key = "bills_loading", contentType = "loading") {
                 Box(
                   modifier = Modifier.fillMaxWidth().padding(vertical = 48.dp),
                   contentAlignment = Alignment.Center,
@@ -590,7 +595,7 @@ fun ReceiptScreen(
             } else if (session != null || uiState.hasLookedUp) {
               val currentBill = uiState.currentBill
               if (currentBill == null) {
-                item {
+                item(key = "bills_empty_state", contentType = "empty_state") {
                   Surface(
                     shape = MaterialTheme.shapes.large,
                     color = colorScheme.surface,
@@ -624,7 +629,7 @@ fun ReceiptScreen(
                   }
                 }
               } else {
-                item {
+                item(key = "bills_current_heading", contentType = "heading") {
                   Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -643,7 +648,10 @@ fun ReceiptScreen(
                   }
                 }
 
-                item {
+                item(
+                  key = "bills_current_${currentBill.id.ifBlank { currentBill.displayReceiptId }}",
+                  contentType = "bill_card",
+                ) {
                   BillCard(
                     payment = currentBill,
                     isLatest = true,
@@ -661,7 +669,7 @@ fun ReceiptScreen(
                 }
 
                 if (uiState.previousBills.isNotEmpty()) {
-                  item {
+                  item(key = "bills_previous_heading", contentType = "heading") {
                     Spacer(modifier = Modifier.height(4.dp))
                     Row(
                       verticalAlignment = Alignment.CenterVertically,
@@ -681,10 +689,13 @@ fun ReceiptScreen(
                     }
                   }
 
-                  items(
+                  itemsIndexed(
                     items = uiState.previousBills,
-                    key = { it.id.ifBlank { it.displayReceiptId } },
-                  ) { pastBill ->
+                    key = { index, bill ->
+                      bill.id.takeIf(String::isNotBlank) ?: "${bill.displayReceiptId}_$index"
+                    },
+                    contentType = { _, _ -> "bill_card" },
+                  ) { _, pastBill ->
                     BillCard(
                       payment = pastBill,
                       isLatest = false,
@@ -704,7 +715,7 @@ fun ReceiptScreen(
               }
             }
 
-            item { Spacer(modifier = Modifier.height(12.dp)) }
+            item(key = "bills_bottom_spacer", contentType = "spacer") { Spacer(modifier = Modifier.height(12.dp)) }
           }
         }
       }

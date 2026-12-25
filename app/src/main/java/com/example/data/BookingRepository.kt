@@ -7,7 +7,9 @@ import com.google.firebase.Timestamp
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.ListenerRegistration
+import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.SetOptions
 import com.google.firebase.storage.FirebaseStorage
 import com.google.firebase.storage.StorageMetadata
@@ -454,6 +456,43 @@ class BookingRepository(
       trySend(byKey.values.sortedByDescending { it.timestampMillis })
     }
 
+    val regMap = linkedMapOf<String, ListenerRegistration>()
+    var closed = false
+
+    fun attachQuery(
+      bucketKey: String,
+      collection: String,
+      field: String,
+      value: String,
+      orderField: String?,
+      mapper: (DocumentSnapshot) -> TrackedRequestItem?,
+    ) {
+      if (closed) return
+      val base = firestore.collection(collection).whereEqualTo(field, value)
+      val q =
+        if (!orderField.isNullOrBlank()) base.orderBy(orderField, Query.Direction.DESCENDING).limit(50)
+        else base.limit(50)
+      val reg =
+        q.addSnapshotListener { snapshot, error ->
+          if (error != null) {
+            if (!orderField.isNullOrBlank() &&
+              error.code == FirebaseFirestoreException.Code.FAILED_PRECONDITION
+            ) {
+              regMap.remove(bucketKey)?.remove()
+              attachQuery(bucketKey, collection, field, value, orderField = null, mapper = mapper)
+              return@addSnapshotListener
+            }
+            handleFirestoreError(error, OperationType.LIST, collection)
+            emitMerged()
+            return@addSnapshotListener
+          }
+          bucketMap[bucketKey] =
+            snapshot?.documents?.mapNotNull(mapper)?.associateBy { it.uniqueKey }.orEmpty()
+          emitMerged()
+        }
+      regMap[bucketKey] = reg
+    }
+
     fun registerQuery(
       bucketKey: String,
       collection: String,
@@ -461,22 +500,9 @@ class BookingRepository(
       value: String,
       mapper: (DocumentSnapshot) -> TrackedRequestItem?,
     ) {
-      val reg =
-        firestore
-          .collection(collection)
-          .whereEqualTo(field, value)
-          .limit(20)
-          .addSnapshotListener { snapshot, error ->
-            if (error != null) {
-              handleFirestoreError(error, OperationType.LIST, collection)
-              emitMerged()
-              return@addSnapshotListener
-            }
-            bucketMap[bucketKey] =
-              snapshot?.documents?.mapNotNull(mapper)?.associateBy { it.uniqueKey }.orEmpty()
-            emitMerged()
-          }
-      registrations.add(reg)
+      val orderField =
+        if (collection == PlansAndPaymentsRepository.PAYMENTS_COLLECTION) "paidAt" else null
+      attachQuery(bucketKey, collection, field, value, orderField, mapper)
     }
 
     fun registerDocLookup(
@@ -671,7 +697,11 @@ class BookingRepository(
       else -> trySend(emptyList())
     }
 
-    awaitClose { registrations.forEach { it.remove() } }
+    awaitClose {
+      closed = true
+      registrations.forEach { it.remove() }
+      regMap.values.forEach { it.remove() }
+    }
   }
 
   enum class TrackedRequestType(val badgeLabel: String) {

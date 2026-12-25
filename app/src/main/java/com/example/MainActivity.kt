@@ -74,6 +74,7 @@ import com.example.payment.PayUReturnHandler
 import com.example.payment.PayUReturnPayload
 import com.example.payment.ReceiptAlertClient
 import com.example.payment.toPaymentRecord
+import com.example.receipt.PdfReceiptGenerator
 import com.example.ui.auth.CustomerLoginViewModel
 import com.example.ui.booking.BookingViewModel
 import com.example.ui.components.A4InvoiceViewerModal
@@ -106,8 +107,10 @@ import com.example.ui.tracker.InstallationTrackerViewModel
 import com.example.ui.wifi.WifiRadarViewModel
 import com.example.widget.ExpiryWidgetStorage
 import com.example.widget.OneClickExpiryWidgetProvider
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 enum class AppScreen {
   HOME,
@@ -216,7 +219,10 @@ class MainActivity : ComponentActivity() {
           ) { /* Gracefully continue regardless of grant or deny */ }
 
         LaunchedEffect(Unit) {
-          NotificationHealthWorker.schedulePeriodicHealthCheck(appInstance)
+          withContext(Dispatchers.IO) {
+            NotificationHealthWorker.schedulePeriodicHealthCheck(appInstance)
+            PdfReceiptGenerator.prewarmAssets(appInstance)
+          }
           if (
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
               !didPromptNotificationPermission &&
@@ -232,17 +238,25 @@ class MainActivity : ComponentActivity() {
             }
           }
           delay(1_200L)
-          val batteryPrefs =
-            runCatching {
-              appInstance.getSharedPreferences("oneclick_battery_prefs", Context.MODE_PRIVATE)
-            }.getOrNull()
           val alreadyPrompted =
-            runCatching { batteryPrefs?.getBoolean("did_prompt_battery_opt", false) ?: true }
-              .getOrDefault(true)
-          if (!alreadyPrompted && !NotificationHelper.isIgnoringBatteryOptimizations(appInstance)) {
-            runCatching {
-              batteryPrefs?.edit()?.putBoolean("did_prompt_battery_opt", true)?.apply()
+            withContext(Dispatchers.IO) {
+              val batteryPrefs =
+                runCatching {
+                  appInstance.getSharedPreferences("oneclick_battery_prefs", Context.MODE_PRIVATE)
+                }.getOrNull()
+              val prompted =
+                runCatching { batteryPrefs?.getBoolean("did_prompt_battery_opt", false) ?: true }
+                  .getOrDefault(true)
+              if (!prompted && !NotificationHelper.isIgnoringBatteryOptimizations(appInstance)) {
+                runCatching {
+                  batteryPrefs?.edit()?.putBoolean("did_prompt_battery_opt", true)?.apply()
+                }
+                false
+              } else {
+                true
+              }
             }
+          if (!alreadyPrompted) {
             showBatteryOptDialog = true
           }
         }
@@ -282,9 +296,6 @@ class MainActivity : ComponentActivity() {
         val firestoreDb = remember { FirebaseProvider.firestoreOrNull(context.applicationContext) }
         val firebaseStorage = remember { FirebaseProvider.storageOrNull(context.applicationContext) }
         val customerLogTracker = remember { CustomerLogTracker.getInstance(appInstance) }
-        LaunchedEffect(Unit) {
-          customerLogTracker.logAppOpenedIfNeeded()
-        }
         val bookingRepository =
           remember(firestoreDb, firebaseStorage) {
             BookingRepository(db = firestoreDb, storage = firebaseStorage)
@@ -900,7 +911,7 @@ class MainActivity : ComponentActivity() {
             } else {
               AnimatedContent(
                 targetState = targetKey,
-                transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(180)) },
+                transitionSpec = { fadeIn(tween(110)) togetherWith fadeOut(tween(80)) },
                 label = "app_screen_transition",
               ) { target ->
               when (target) {

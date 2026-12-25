@@ -200,7 +200,7 @@ fun IptvPlansScreen(
         ) {
           // Checkout status or error banners
           if (uiState.checkoutMessage != null) {
-            item {
+            item(key = "iptv_checkout_success_banner", contentType = "banner") {
               Surface(
                 shape = MaterialTheme.shapes.medium,
                 color = VerificationSuccessEmerald.copy(alpha = 0.14f),
@@ -256,7 +256,7 @@ fun IptvPlansScreen(
           }
 
           if (uiState.checkoutError != null) {
-            item {
+            item(key = "iptv_checkout_error_banner", contentType = "banner") {
               Surface(
                 shape = MaterialTheme.shapes.medium,
                 color = VerificationErrorRed.copy(alpha = 0.14f),
@@ -298,7 +298,11 @@ fun IptvPlansScreen(
           val canPay = uiState.selectedGateway != null
 
           // Render the Exact 5 IPTV Plan Cards
-          items(uiState.plans, key = { it.id }) { plan ->
+          items(
+            items = uiState.plans,
+            key = { it.id },
+            contentType = { "iptv_plan_card" },
+          ) { plan ->
             IptvPlanCard(
               plan = plan,
               isPaying = uiState.payingPlanId == plan.id,

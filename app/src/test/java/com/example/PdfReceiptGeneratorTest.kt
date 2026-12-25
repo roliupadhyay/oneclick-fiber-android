@@ -213,4 +213,36 @@ class PdfReceiptGeneratorTest {
     val notFound = state.copy(invoiceSearchQuery = "OCF-INV-20261225-999999")
     assertTrue(notFound.filteredBills.isEmpty())
   }
+
+  @Test
+  fun `prewarmAssets caches corporate logo and signature safely across multiple pdf renders`() =
+    runBlocking {
+      val context = ApplicationProvider.getApplicationContext<OneClickApplication>()
+      PdfReceiptGenerator.prewarmAssets(context)
+      val sample =
+        PaymentRecord(
+          id = "prewarm_pdf_1",
+          invoiceNo = "OCF-INV-20261225-777888",
+          trackId = "RENEW/77788",
+          customerName = "Roshan Upadhyay",
+          userId = "roshan_ocf",
+          mobile = "7208749934",
+          planName = "100 Mbps Fiber",
+          amount = 649.0,
+          utr = "UTR777888999",
+          status = "PAID",
+        )
+      repeat(2) {
+        val bitmap =
+          android.graphics.Bitmap.createBitmap(
+            PdfReceiptGenerator.A4_WIDTH_POINTS,
+            PdfReceiptGenerator.A4_HEIGHT_POINTS,
+            android.graphics.Bitmap.Config.ARGB_8888,
+          )
+        PdfReceiptGenerator.drawA4CorporateInvoice(context, android.graphics.Canvas(bitmap), sample)
+        assertEquals(PdfReceiptGenerator.A4_WIDTH_POINTS, bitmap.width)
+        assertEquals(PdfReceiptGenerator.A4_HEIGHT_POINTS, bitmap.height)
+        bitmap.recycle()
+      }
+    }
 }

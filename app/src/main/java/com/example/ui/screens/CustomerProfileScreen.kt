@@ -174,7 +174,7 @@ fun CustomerProfileScreen(
           verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
           // 1. Editable Customer Profile Card
-          item {
+          item(key = "profile_details_card", contentType = "service_card") {
             ServiceSectionCard(
               icon = Icons.Rounded.Person,
               title = stringResource(id = R.string.profile_section_title),
@@ -286,7 +286,7 @@ fun CustomerProfileScreen(
           }
 
           // 2. Address Update Request Card
-          item {
+          item(key = "address_update_card", contentType = "service_card") {
             ServiceSectionCard(
               icon = Icons.Rounded.EditLocationAlt,
               title = stringResource(id = R.string.service_address_title),
@@ -376,7 +376,7 @@ fun CustomerProfileScreen(
           }
 
           // 3. Wi-Fi Password Change Request Card
-          item {
+          item(key = "wifi_password_card", contentType = "service_card") {
             ServiceSectionCard(
               icon = Icons.Rounded.WifiPassword,
               title = stringResource(id = R.string.service_wifi_title),
@@ -445,7 +445,7 @@ fun CustomerProfileScreen(
           }
 
           // 4. MAC Reset Request Card
-          item {
+          item(key = "mac_reset_card", contentType = "service_card") {
             ServiceSectionCard(
               icon = Icons.Rounded.RestartAlt,
               title = stringResource(id = R.string.service_mac_title),
@@ -494,7 +494,7 @@ fun CustomerProfileScreen(
           }
 
           // 5. Live Submitted Requests History
-          item {
+          item(key = "service_history_heading", contentType = "heading") {
             Text(
               text = stringResource(id = R.string.service_history_heading),
               style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
@@ -503,7 +503,7 @@ fun CustomerProfileScreen(
           }
 
           if (uiState.myRequests.isEmpty()) {
-            item {
+            item(key = "service_history_empty", contentType = "empty_state") {
               Text(
                 text = stringResource(id = R.string.service_history_empty),
                 style = MaterialTheme.typography.bodyMedium,
@@ -512,12 +512,16 @@ fun CustomerProfileScreen(
               )
             }
           } else {
-            items(items = uiState.myRequests, key = { it.id }) { req ->
+            items(
+              items = uiState.myRequests,
+              key = { it.id },
+              contentType = { "service_request_row" },
+            ) { req ->
               ServiceRequestHistoryRow(item = req, dateFormatter = dateFormatter)
             }
           }
 
-          item {
+          item(key = "profile_version_footer", contentType = "footer") {
             Text(
               text =
                 stringResource(
@@ -531,7 +535,7 @@ fun CustomerProfileScreen(
             )
           }
 
-          item { Spacer(modifier = Modifier.height(14.dp)) }
+          item(key = "profile_bottom_spacer", contentType = "spacer") { Spacer(modifier = Modifier.height(14.dp)) }
         }
       }
     }

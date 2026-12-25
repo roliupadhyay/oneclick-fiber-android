@@ -717,7 +717,7 @@ fun FiberPlansScreen(
 
           // Checkout status or error banners
           if (uiState.checkoutMessage != null) {
-            item {
+            item(key = "plan_checkout_success_banner", contentType = "banner") {
               Surface(
                 shape = MaterialTheme.shapes.medium,
                 color = VerificationSuccessEmerald.copy(alpha = 0.14f),
@@ -779,7 +779,7 @@ fun FiberPlansScreen(
           }
 
           if (uiState.checkoutError != null) {
-            item {
+            item(key = "plan_checkout_error_banner", contentType = "banner") {
               Surface(
                 shape = MaterialTheme.shapes.medium,
                 color = VerificationErrorRed.copy(alpha = 0.14f),
@@ -824,7 +824,7 @@ fun FiberPlansScreen(
           if (!uiState.isRenewalMode && uiState.lockedPlan == null) {
             when (uiState.selectedTab.coerceIn(0, 1)) {
               0 -> {
-                item {
+                item(key = "fiber_plans_heading", contentType = "heading") {
                   Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -841,7 +841,11 @@ fun FiberPlansScreen(
                   }
                 }
 
-                items(fiberPlans, key = { it.id }) { plan ->
+                items(
+                  items = fiberPlans,
+                  key = { it.id },
+                  contentType = { "fiber_plan_card" },
+                ) { plan ->
                   val currentSelectedDuration = selectedCardDurations[plan.id] ?: uiState.selectedDuration
                   val selectedRateOption = plan.rates.firstOrNull { it.duration == currentSelectedDuration }
                     ?: plan.rates.firstOrNull()
@@ -861,7 +865,7 @@ fun FiberPlansScreen(
               }
 
               else -> {
-                item {
+                item(key = "iptv_plans_heading", contentType = "heading") {
                   Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -878,7 +882,11 @@ fun FiberPlansScreen(
                   }
                 }
 
-                items(iptvPlans, key = { it.id }) { plan ->
+                items(
+                  items = iptvPlans,
+                  key = { it.id },
+                  contentType = { "iptv_plan_card" },
+                ) { plan ->
                   IptvPlanCard(
                     plan = plan,
                     isPaying = false,
