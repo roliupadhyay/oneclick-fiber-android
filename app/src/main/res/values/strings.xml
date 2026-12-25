@@ -110,6 +110,7 @@
     <string name="dashboard_email">Email</string>
     <string name="dashboard_database_label">Firestore DB</string>
     <string name="dashboard_logout_button">Logout</string>
+    <string name="session_logged_out_other_device">You were logged out because your account was signed in on another device.</string>
 
     <!-- Step 4: Push Notifications, Notice Center, Update Checker & WhatsApp Support -->
     <string name="notification_channel_name">OneClick Fiber Alerts</string>

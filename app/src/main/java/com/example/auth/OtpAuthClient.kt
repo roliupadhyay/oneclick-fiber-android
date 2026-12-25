@@ -28,6 +28,7 @@ data class VerifiedCustomerSession(
   val identifier: String,
   val customerId: String?,
   val token: String?,
+  val sessionId: String = "",
 )
 
 /**

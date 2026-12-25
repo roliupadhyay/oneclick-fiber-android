@@ -26,6 +26,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Snackbar
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -52,6 +53,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.auth.OtpChannel
 import com.example.auth.SessionStorage
+import com.example.auth.SingleDeviceSessionManager
 import com.example.auth.VerifiedCustomerSession
 import com.example.data.ActivityAndServiceRepository
 import com.example.data.BookingRepository
@@ -186,9 +188,21 @@ class MainActivity : ComponentActivity() {
 
         val context = LocalContext.current
         val appInstance = application
-        var activeSession by remember {
-          mutableStateOf(runCatching { SessionStorage.load(appInstance) }.getOrNull())
+        val initialSessionBundle = remember {
+          val loaded = runCatching { SessionStorage.load(appInstance) }.getOrNull()
+          if (loaded == null) {
+            null to false
+          } else {
+            val (withId, wasGenerated) = SingleDeviceSessionManager.ensureSessionWithId(loaded)
+            if (wasGenerated) {
+              SingleDeviceSessionManager.markRegistrationPending(withId.sessionId)
+              runCatching { SessionStorage.save(appInstance, withId) }
+            }
+            withId to wasGenerated
+          }
         }
+        var activeSession by remember { mutableStateOf(initialSessionBundle.first) }
+        var needsLegacySessionSync by remember { mutableStateOf(initialSessionBundle.second) }
         var didPromptNotificationPermission by rememberSaveable { mutableStateOf(false) }
         val lifecycleOwner = LocalLifecycleOwner.current
 
@@ -461,6 +475,47 @@ class MainActivity : ComponentActivity() {
               }
           )
         val loginUiState by loginViewModel.uiState.collectAsStateWithLifecycle()
+
+        // Single-device session protection: sync upgraded legacy sessionId once,
+        // and immediately log out this phone if another device signs into the same account.
+        val otherDeviceLogoutMessage = stringResource(id = R.string.session_logged_out_other_device)
+        LaunchedEffect(activeSession, firestoreDb) {
+          val session = activeSession ?: return@LaunchedEffect
+          val db = firestoreDb ?: return@LaunchedEffect
+          val (sessionWithId, wasGenerated) = SingleDeviceSessionManager.ensureSessionWithId(session)
+          if (wasGenerated) {
+            SingleDeviceSessionManager.markRegistrationPending(sessionWithId.sessionId)
+            runCatching { SessionStorage.save(appInstance, sessionWithId) }
+            activeSession = sessionWithId
+            return@LaunchedEffect
+          }
+          if (needsLegacySessionSync) {
+            needsLegacySessionSync = false
+            SingleDeviceSessionManager.registerSessionInFirestore(
+              firestore = db,
+              session = sessionWithId,
+              onlyIfRemoteBlankOrMatching = true,
+            )
+          }
+          SingleDeviceSessionManager.observeRemoteSessionConflict(db, sessionWithId).collect { isConflict ->
+            if (isConflict && activeSession?.sessionId == sessionWithId.sessionId) {
+              pendingPostLoginScreenName = null
+              activeSession = null
+              runCatching { SessionStorage.clear(appInstance) }
+              ExpiryWidgetStorage.clearOnLogout(appInstance)
+              customerLogTracker.clearAuthenticatedIdentity()
+              loginViewModel.resetAll()
+              setCurrentScreen(AppScreen.LOGIN)
+              appScope.launch {
+                noticeDownloadSnackbarHostState.currentSnackbarData?.dismiss()
+                noticeDownloadSnackbarHostState.showSnackbar(
+                  message = otherDeviceLogoutMessage,
+                  duration = SnackbarDuration.Long,
+                )
+              }
+            }
+          }
+        }
 
         fun navigateBack() {
           if (navStack.size > 1) {
@@ -1001,9 +1056,18 @@ class MainActivity : ComponentActivity() {
                       onTrackBookingClick = { openTracker(AppScreen.DASHBOARD) },
                       onHelpAndReferClick = { openHelpAndRefer(AppScreen.DASHBOARD) },
                       onLogoutClick = {
+                        val departingSession = activeSession
                         pendingPostLoginScreenName = null
                         activeSession = null
                         runCatching { SessionStorage.clear(appInstance) }
+                        if (departingSession != null) {
+                          appScope.launch {
+                            SingleDeviceSessionManager.clearSessionInFirestoreIfMatching(
+                              firestore = firestoreDb,
+                              session = departingSession,
+                            )
+                          }
+                        }
                         loginViewModel.resetAll()
                         setCurrentScreen(AppScreen.HOME)
                       },
@@ -1023,9 +1087,19 @@ class MainActivity : ComponentActivity() {
                     onOtpChange = loginViewModel::onOtpChange,
                     onOtpFocusChange = loginViewModel::onOtpFocusChange,
                     onVerifyOtp = {
-                      loginViewModel.verifyOtp { session ->
-                        activeSession = session
+                      loginViewModel.verifyOtp { rawSession ->
+                        val (session, _) = SingleDeviceSessionManager.ensureSessionWithId(rawSession)
+                        SingleDeviceSessionManager.markRegistrationPending(session.sessionId)
+                        needsLegacySessionSync = false
                         runCatching { SessionStorage.save(appInstance, session) }
+                        activeSession = session
+                        appScope.launch {
+                          SingleDeviceSessionManager.registerSessionInFirestore(
+                            firestore = firestoreDb,
+                            session = session,
+                            onlyIfRemoteBlankOrMatching = false,
+                          )
+                        }
                         val postLogin = pendingPostLoginScreenName
                         pendingPostLoginScreenName = null
                         if (postLogin != null) {

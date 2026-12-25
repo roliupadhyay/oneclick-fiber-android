@@ -301,7 +301,9 @@ class CustomerLoginViewModel(
           }
 
         result
-          .onSuccess { session ->
+          .onSuccess { rawSession ->
+            val session =
+              rawSession.copy(sessionId = com.example.auth.SessionStorage.generateNewSessionId())
             val verifiedMobile =
               if (session.channel != OtpChannel.EMAIL) session.identifier else null
             logTracker?.updateIdentity(

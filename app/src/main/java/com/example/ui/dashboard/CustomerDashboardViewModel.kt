@@ -82,8 +82,19 @@ class CustomerDashboardViewModel(application: Application) : AndroidViewModel(ap
           .collect { summary ->
             val resolvedUserId = summary.userId.trim()
             if (resolvedUserId.isNotBlank() && !resolvedUserId.equals(session.customerId.orEmpty(), ignoreCase = true)) {
-              val updatedSession = session.copy(customerId = resolvedUserId)
+              val storedSessionId =
+                session.sessionId.ifBlank { SessionStorage.getSessionId(getApplication()).orEmpty() }
+                  .ifBlank { SessionStorage.generateNewSessionId() }
+              val updatedSession =
+                session.copy(customerId = resolvedUserId, sessionId = storedSessionId)
               runCatching { SessionStorage.save(getApplication(), updatedSession) }
+              viewModelScope.launch(safeHandler) {
+                com.example.auth.SingleDeviceSessionManager.registerSessionInFirestore(
+                  firestore = firestoreDb,
+                  session = updatedSession,
+                  onlyIfRemoteBlankOrMatching = true,
+                )
+              }
               FirebaseProvider.syncCustomerTopics(
                 context = getApplication(),
                 userId = resolvedUserId,
