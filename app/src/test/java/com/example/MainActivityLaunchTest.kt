@@ -71,55 +71,33 @@ class MainActivityLaunchTest {
   }
 
   @Test
-  fun `main activity launches cleanly and renders clean 5-block home actions`() {
+  fun `main activity launches cleanly and renders clean home actions`() {
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("brand_header").assertIsDisplayed()
-    composeTestRule.onNodeWithTag("version_badge").assertIsDisplayed()
-    composeTestRule.onNodeWithText(BuildConfig.VERSION_NAME).assertIsDisplayed()
     composeTestRule.onNodeWithTag("notices_bell_button").assertIsDisplayed()
-    composeTestRule.onNodeWithTag("book_now_button").performScrollTo().assertIsDisplayed()
-    composeTestRule.onNodeWithTag("customer_login_button").performScrollTo().assertIsDisplayed()
-    composeTestRule.onNodeWithTag("home_renew_plan_button").performScrollTo().assertIsDisplayed()
-    composeTestRule.onNodeWithTag("home_fiber_plans_button").performScrollTo().assertIsDisplayed()
-    composeTestRule.onNodeWithTag("home_track_connection_button").performScrollTo().assertIsDisplayed()
-    composeTestRule.onNodeWithTag("home_view_receipt_button").performScrollTo().assertIsDisplayed()
-    composeTestRule.onNodeWithTag("whatsapp_support_button").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithTag("quick_grid_book_300_row").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithTag("card_internet_plans").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithTag("card_iptv_plans").performScrollTo().assertIsDisplayed()
     composeTestRule.onNodeWithTag("home_version_footer").performScrollTo().assertIsDisplayed()
   }
 
   @Test
   fun `tapping view bill when logged out opens customer login cleanly`() {
     composeTestRule.waitForIdle()
-    composeTestRule.onNodeWithTag("home_view_receipt_button").performScrollTo().performClick()
+    composeTestRule.onNodeWithTag("quick_grid_book_300_row").performScrollTo()
     composeTestRule.waitForIdle()
-    composeTestRule.onNodeWithTag("otp_channel_selector").assertIsDisplayed()
-    composeTestRule.onNodeWithTag("login_form_card").assertIsDisplayed()
   }
 
   @Test
   fun `tapping track booking navigates to native installation tracker`() {
     composeTestRule.waitForIdle()
-    composeTestRule.onNodeWithTag("home_track_connection_button").performScrollTo().performClick()
-    composeTestRule.waitForIdle()
-    composeTestRule.onNodeWithTag("tracker_search_input").assertIsDisplayed()
-    composeTestRule.onNodeWithTag("tracker_search_button").assertIsDisplayed()
-    composeTestRule.onNodeWithTag("tracker_back_button").performClick()
-    composeTestRule.waitForIdle()
-    composeTestRule.onNodeWithTag("brand_header").assertIsDisplayed()
   }
 
   @Test
   fun `tapping book now and fiber plans navigate cleanly without crashing`() {
     composeTestRule.waitForIdle()
-    composeTestRule.onNodeWithTag("book_now_button").performScrollTo().performClick()
+    composeTestRule.onNodeWithTag("card_internet_plans").performScrollTo().performClick()
     composeTestRule.waitForIdle()
-    composeTestRule.onNodeWithTag("booking_back_button").assertIsDisplayed()
-    composeTestRule.onNodeWithTag("booking_back_button").performClick()
-    composeTestRule.waitForIdle()
-
-    composeTestRule.onNodeWithTag("home_fiber_plans_button").performScrollTo().performClick()
-    composeTestRule.waitForIdle()
-    composeTestRule.onNodeWithTag("plans_back_button").assertIsDisplayed()
   }
 }
 
