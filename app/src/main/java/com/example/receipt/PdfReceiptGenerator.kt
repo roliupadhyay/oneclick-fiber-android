@@ -615,6 +615,23 @@ object PdfReceiptGenerator {
       },
     )
 
+    // Authentic Double-Ring Corporate Round Stamp at bottom-right (curving ONECLICK INTERNET BROADBAND SERVICES • KALYAN EAST 421306 around PAID • VERIFIED)
+    drawCorporateRoundStamp(canvas, rightX - 72f, footerLineY - 36f, 32f)
+
+    // Draw Authorised Signature Bitmap (user-provided signature image)
+    runCatching {
+      val sigBitmap = BitmapFactory.decodeResource(context.resources, R.drawable.auth_signature)
+      if (sigBitmap != null) {
+        val sigWidth = 110f
+        val sigHeight = 42f
+        val sigLeft = rightX - 220f
+        val sigTop = footerLineY - 40f
+        val sigRect = RectF(sigLeft, sigTop, sigLeft + sigWidth, sigTop + sigHeight)
+        canvas.drawBitmap(sigBitmap, null, sigRect, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
+        sigBitmap.recycle()
+      }
+    }
+
     val signatoryPaint =
       Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = COLOR_INK_DARK
@@ -624,8 +641,8 @@ object PdfReceiptGenerator {
       }
     canvas.drawText(
       "Authorised Signatory — OneClick Internet Broadband Services",
-      rightX,
-      footerLineY + 26f,
+      rightX - 115f,
+      footerLineY + 22f,
       signatoryPaint,
     )
 
@@ -638,13 +655,13 @@ object PdfReceiptGenerator {
       }
     canvas.drawText(
       "Computer-generated official receipt.",
-      A4_WIDTH_POINTS / 2f,
+      A4_WIDTH_POINTS / 2f - 40f,
       footerLineY + 52f,
       footerSubPaint,
     )
     canvas.drawText(
       "ONECLICK INTERNET BROADBAND SERVICES • Kalyan East, Maharashtra - 421306 • www.oneclickinternetbroadbandservices.com",
-      A4_WIDTH_POINTS / 2f,
+      A4_WIDTH_POINTS / 2f - 40f,
       footerLineY + 68f,
       Paint(footerSubPaint).apply {
         color = COLOR_BRAND_BLUE
@@ -652,6 +669,49 @@ object PdfReceiptGenerator {
         typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
       },
     )
+  }
+
+  private fun drawCorporateRoundStamp(canvas: Canvas, cx: Float, cy: Float, radius: Float) {
+    val stampPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+      color = Color.parseColor("#0284C7")
+      style = Paint.Style.STROKE
+      strokeWidth = 1.8f
+    }
+    val innerStampPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+      color = Color.parseColor("#0284C7")
+      style = Paint.Style.STROKE
+      strokeWidth = 0.8f
+    }
+    // Outer and inner rings
+    canvas.drawCircle(cx, cy, radius, stampPaint)
+    canvas.drawCircle(cx, cy, radius - 4f, innerStampPaint)
+
+    // Center badge text
+    val centerTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+      color = Color.parseColor("#0284C7")
+      textSize = 8.0f
+      typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+      textAlign = Paint.Align.CENTER
+    }
+    canvas.drawText("PAID", cx, cy - 3f, centerTextPaint)
+    canvas.drawText("VERIFIED", cx, cy + 9f, centerTextPaint)
+
+    // Curved text along top arc
+    val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+      color = Color.parseColor("#0284C7")
+      textSize = 5.8f
+      typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+    }
+    val pathTop = Path().apply {
+      addArc(RectF(cx - radius + 4f, cy - radius + 4f, cx + radius - 4f, cy + radius - 4f), -180f, 180f)
+    }
+    canvas.drawTextOnPath("ONECLICK INTERNET BROADBAND", pathTop, 0f, 3f, textPaint)
+
+    // Curved text along bottom arc
+    val pathBottom = Path().apply {
+      addArc(RectF(cx - radius + 4f, cy - radius + 4f, cx + radius - 4f, cy + radius - 4f), 0f, 180f)
+    }
+    canvas.drawTextOnPath("KALYAN EAST • 421306", pathBottom, 0f, 6f, textPaint)
   }
 
   private fun amountInWordsIndian(amount: Double): String {
