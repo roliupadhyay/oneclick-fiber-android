@@ -2,7 +2,6 @@ package com.example.ui.components
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.InfiniteRepeatableSpec
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
@@ -216,7 +215,15 @@ fun AppUpdateDialog(
                 color = colorScheme.primary
               )
               val cleanNotes = updateConfig.releaseNotes
-                .takeIf { it.isNotBlank() && !it.contains("com.oneclick") && !it.contains("Firestore") }
+                .takeIf { notes ->
+                  val lower = notes.lowercase()
+                  notes.isNotBlank() &&
+                    !lower.contains("com.oneclick") &&
+                    !lower.contains("firestore") &&
+                    !lower.contains("jetpack compose") &&
+                    !lower.contains("kotlin") &&
+                    !lower.contains("(code ")
+                }
                 ?: "• Faster 1-Tap Plan Renewal & Instant A4 PDF Invoice\n• Improved In-App UPI & Payment Checkout\n• Real-Time Bill Tracking & Live Support Alerts"
               Text(
                 text = cleanNotes,

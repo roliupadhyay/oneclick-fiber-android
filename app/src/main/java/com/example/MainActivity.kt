@@ -833,7 +833,7 @@ class MainActivity : ComponentActivity() {
                         NotificationHelper.showHighPriorityAlert(
                           context = appInstance,
                           title = "Payment Received: ${verifiedRecord.displayTrackId}",
-                          body = "₹${verifiedRecord.amount} verified • Invoice ${verifiedRecord.displayInvoiceNo} generated • UTR: ${verifiedRecord.utr}",
+                          body = "${verifiedRecord.displayAmountFormatted} verified • Invoice ${verifiedRecord.displayInvoiceNo} generated • UTR: ${verifiedRecord.displayUtr}",
                           notificationKey = "payment_${verifiedRecord.id}",
                           wakeScreen = true,
                         )

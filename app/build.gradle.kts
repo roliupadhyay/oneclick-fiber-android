@@ -138,7 +138,7 @@ dependencies {
   implementation(libs.androidx.credentials)
   implementation(libs.androidx.credentials.play.services)
   implementation(libs.googleid)
-  implementation(libs.androidx.browser)
+  // implementation(libs.androidx.browser)
   implementation(libs.lottie.compose)
   implementation(libs.androidx.work.runtime.ktx)
   // implementation(libs.firebase.appcheck.recaptcha)
