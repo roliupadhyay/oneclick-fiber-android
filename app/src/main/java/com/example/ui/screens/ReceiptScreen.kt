@@ -69,6 +69,7 @@ import com.example.R
 import com.example.auth.OtpChannel
 import com.example.auth.VerifiedCustomerSession
 import com.example.data.PaymentRecord
+import com.example.payment.ReceiptAlertClient
 import com.example.ui.components.OneClickBackButton
 import com.example.ui.receipt.ReceiptUiState
 import com.example.ui.theme.VerificationErrorRed
@@ -86,6 +87,9 @@ fun ReceiptScreen(
   onDownloadPdfClick: (Context, PaymentRecord) -> Unit,
   onShareClick: (Context, PaymentRecord) -> Unit,
   onOpenPdfClick: (Context, PaymentRecord) -> Unit,
+  onWhatsAppReceiptClick: (Context, PaymentRecord) -> Unit = { ctx, bill ->
+    ReceiptAlertClient.openWhatsAppReceipt(ctx, bill)
+  },
   selectedSubTab: Int = 0,
   onSubTabSelected: (Int) -> Unit = {},
   onLookupQueryChange: (String) -> Unit = {},
@@ -652,6 +656,7 @@ fun ReceiptScreen(
                     },
                     onShareClick = { onShareClick(context, currentBill) },
                     onOpenPdfClick = { onOpenPdfClick(context, currentBill) },
+                    onWhatsAppReceiptClick = { onWhatsAppReceiptClick(context, currentBill) },
                   )
                 }
 
@@ -692,6 +697,7 @@ fun ReceiptScreen(
                       },
                       onShareClick = { onShareClick(context, pastBill) },
                       onOpenPdfClick = { onOpenPdfClick(context, pastBill) },
+                      onWhatsAppReceiptClick = { onWhatsAppReceiptClick(context, pastBill) },
                     )
                   }
                 }
@@ -751,6 +757,7 @@ private fun BillCard(
   onPrintClick: () -> Unit,
   onShareClick: () -> Unit,
   onOpenPdfClick: () -> Unit,
+  onWhatsAppReceiptClick: () -> Unit = {},
 ) {
   val colorScheme = MaterialTheme.colorScheme
   val borderColor = if (isLatest) colorScheme.secondary.copy(alpha = 0.7f) else colorScheme.outline
@@ -962,6 +969,27 @@ private fun BillCard(
             contentDescription = "Print A4 Invoice",
             tint = colorScheme.onSurface,
             modifier = Modifier.size(18.dp),
+          )
+        }
+      }
+
+      if (!isPending) {
+        OutlinedButton(
+          onClick = onWhatsAppReceiptClick,
+          enabled = !anyGenerating,
+          shape = MaterialTheme.shapes.medium,
+          border = BorderStroke(1.25.dp, VerificationSuccessEmerald.copy(alpha = 0.7f)),
+          colors = ButtonDefaults.outlinedButtonColors(contentColor = VerificationSuccessEmerald),
+          modifier =
+            Modifier.fillMaxWidth()
+              .heightIn(min = 48.dp)
+              .testTag("whatsapp_receipt_button"),
+        ) {
+          Text(
+            text = "📲 WhatsApp Receipt",
+            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
           )
         }
       }

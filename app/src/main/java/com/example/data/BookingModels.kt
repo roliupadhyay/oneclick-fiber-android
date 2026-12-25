@@ -84,6 +84,10 @@ data class BookingConfirmation(
   val checkoutError: String?,
   val completionOtp: String = "",
   val technicianStatus: String = ConnectionBooking.STATUS_AWAITING_TECHNICIAN,
+  val trackId: String = "",
+  val invoiceNo: String = "",
+  val utr: String = "",
+  val paymentMethod: String = "PayU UPI",
 )
 
 data class BookingDraft(

@@ -13,12 +13,15 @@ import com.example.data.CustomerLogTracker
 import com.example.data.KalyanEastData
 import com.example.data.KycDocumentTypes
 import com.example.data.PartialLeadDraft
+import com.example.data.PaymentRecord
 import com.example.location.LocationHelper
 import com.example.payment.InAppCheckoutSession
 import com.example.payment.MultiGatewayCheckoutClient
 import com.example.payment.PayUCheckoutClient
+import com.example.payment.PayUReturnPayload
 import com.example.payment.PaymentGateway
 import com.example.payment.PaymentGatewaysConfig
+import com.example.payment.toPaymentRecord
 import com.example.ui.components.VerificationBadgeState
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -730,6 +733,7 @@ class BookingViewModel(
                     amount = savedBooking.amount.toDouble(),
                     checkoutUrl = session.checkoutUrl,
                     isBooking = true,
+                    paymentRecord = savedBooking.toPaymentRecord(paymentModeOverride = activeGateway.displayName),
                   )
                   savedBooking.copy(checkoutError = null)
                 },
@@ -788,6 +792,7 @@ class BookingViewModel(
               amount = existing.amount.toDouble(),
               checkoutUrl = session.checkoutUrl,
               isBooking = true,
+              paymentRecord = existing.toPaymentRecord(paymentModeOverride = activeGateway.displayName),
             )
             existing.copy(checkoutError = null)
           },
@@ -811,6 +816,61 @@ class BookingViewModel(
 
   fun clearInAppCheckoutSession() {
     _uiState.update { it.copy(inAppCheckoutSession = null) }
+  }
+
+  fun markConfirmationPaid(
+    payload: PayUReturnPayload?,
+    fallbackRecord: PaymentRecord?,
+  ): PaymentRecord? {
+    val existing = _uiState.value.confirmation ?: return fallbackRecord?.copy(status = "PAID")
+    val resolvedUtr =
+      payload?.utr?.takeIf { it.isNotBlank() }
+        ?: payload?.bankRefNum?.takeIf { it.isNotBlank() }
+        ?: payload?.mihpayid?.takeIf { it.isNotBlank() }
+        ?: fallbackRecord?.utr?.takeIf { it.isNotBlank() }
+        ?: existing.utr.ifBlank { existing.txnId }
+    val resolvedMode =
+      payload?.paymentMode?.takeIf { it.isNotBlank() }
+        ?: fallbackRecord?.paymentMode?.takeIf { it.isNotBlank() }
+        ?: existing.paymentMethod
+    val resolvedInvoiceNo =
+      payload?.invoiceNo?.takeIf { it.isNotBlank() }
+        ?: fallbackRecord?.invoiceNo?.takeIf { it.isNotBlank() }
+        ?: existing.invoiceNo
+    val resolvedTrackId =
+      payload?.trackId?.takeIf { it.isNotBlank() }
+        ?: fallbackRecord?.trackId?.takeIf { it.isNotBlank() }
+        ?: existing.trackId
+
+    val updatedConfirmation =
+      existing.copy(
+        status = "PAID",
+        utr = resolvedUtr,
+        paymentMethod = resolvedMode,
+        invoiceNo = resolvedInvoiceNo,
+        trackId = resolvedTrackId,
+        checkoutError = null,
+      )
+    _uiState.update { it.copy(confirmation = updatedConfirmation) }
+
+    viewModelScope.launch {
+      repository.markBookingPaymentPaid(
+        bookingId = updatedConfirmation.bookingId,
+        txnId = payload?.txnId?.takeIf { it.isNotBlank() } ?: updatedConfirmation.txnId,
+        utr = resolvedUtr,
+        paymentMode = resolvedMode,
+        invoiceNo = resolvedInvoiceNo,
+        trackId = resolvedTrackId,
+      )
+    }
+
+    return updatedConfirmation.toPaymentRecord(
+      statusOverride = "PAID",
+      utrOverride = resolvedUtr,
+      paymentModeOverride = resolvedMode,
+      trackIdOverride = resolvedTrackId,
+      invoiceNoOverride = resolvedInvoiceNo,
+    )
   }
 
   fun resetForm() {

@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.data.ActivityAndServiceRepository
 import com.example.data.IptvPlan
 import com.example.data.IptvPlanCatalog
+import com.example.data.PaymentRecord
 import com.example.data.PlansAndPaymentsRepository
 import com.example.data.TrackingAndInvoiceHelper
 import com.example.payment.InAppCheckoutSession
@@ -85,6 +86,27 @@ class IptvPlansViewModel(
       )
     }
 
+    val validityDays = if (plan.validityLabel.contains("3")) 90 else 30
+    val localRecord =
+      PaymentRecord(
+        id = txnId,
+        txnId = txnId,
+        trackId = trackId,
+        invoiceNo = invoiceNo,
+        customerName = "IPTV Subscriber",
+        userId = "iptv_user",
+        planName = plan.title,
+        planPackage = "${plan.title} • ${plan.validityLabel}",
+        validityDays = validityDays,
+        validityLabel = plan.validityLabel,
+        amount = price.toDouble(),
+        paymentMode = activeGateway.displayName,
+        paymentMethod = activeGateway.displayName,
+        utr = txnId,
+        status = "SUCCESS",
+        serviceType = "IPTV Services",
+      )
+
     viewModelScope.launch {
       runCatching {
         repository.recordRenewalPayment(
@@ -98,7 +120,7 @@ class IptvPlansViewModel(
           planName = plan.title,
           planPackage = "${plan.title} • ${plan.validityLabel}",
           speedMbps = 0,
-          validityDays = if (plan.validityLabel.contains("3")) 90 else 30,
+          validityDays = validityDays,
           amount = price.toDouble(),
           paymentMethod = activeGateway.displayName,
         )
@@ -116,7 +138,7 @@ class IptvPlansViewModel(
           email = null,
           planId = plan.id,
           speedMbps = 0,
-          validityDays = if (plan.validityLabel.contains("3")) 90 else 30,
+          validityDays = validityDays,
           isRenewal = true,
         )
 
@@ -142,6 +164,7 @@ class IptvPlansViewModel(
                 title = "🔒 Secure ${activeGateway.displayName} Checkout",
                 amount = price.toDouble(),
                 checkoutUrl = session.checkoutUrl,
+                paymentRecord = localRecord,
               ),
             )
           }

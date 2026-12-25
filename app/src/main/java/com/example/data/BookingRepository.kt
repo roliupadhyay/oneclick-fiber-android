@@ -277,6 +277,10 @@ class BookingRepository(
           checkoutError = null,
           completionOtp = completionOtp,
           technicianStatus = ConnectionBooking.STATUS_AWAITING_TECHNICIAN,
+          trackId = trackId,
+          invoiceNo = invoiceNo,
+          utr = txnId,
+          paymentMethod = "PayU UPI",
         )
       )
     } catch (e: CancellationException) {
@@ -284,6 +288,39 @@ class BookingRepository(
     } catch (e: Exception) {
       handleFirestoreError(e, OperationType.CREATE, bookingRef.path)
       Result.failure(e)
+    }
+  }
+
+  suspend fun markBookingPaymentPaid(
+    bookingId: String,
+    txnId: String,
+    utr: String,
+    paymentMode: String,
+    invoiceNo: String,
+    trackId: String,
+  ) {
+    val firestore = db ?: return
+    val cleanBookingId = bookingId.trim()
+    if (cleanBookingId.isBlank()) return
+    val updates = hashMapOf<String, Any>(
+      "paymentStatus" to "Paid",
+      "status" to "Paid",
+      "utr" to utr.ifBlank { txnId },
+      "paymentMethod" to paymentMode.ifBlank { "Online / UPI" },
+      "updatedAt" to FieldValue.serverTimestamp(),
+    )
+    if (txnId.isNotBlank()) updates["txnId"] = txnId
+    if (invoiceNo.isNotBlank()) {
+      updates["invoiceNo"] = invoiceNo
+      updates["receiptNo"] = invoiceNo
+    }
+    if (trackId.isNotBlank()) updates["trackId"] = trackId
+
+    runCatching {
+      val batch = firestore.batch()
+      batch.set(firestore.collection(COLLECTION_BOOKINGS).document(cleanBookingId), updates, SetOptions.merge())
+      batch.set(firestore.collection(COLLECTION_CUSTOMERS).document(cleanBookingId), updates, SetOptions.merge())
+      batch.commit().await()
     }
   }
 

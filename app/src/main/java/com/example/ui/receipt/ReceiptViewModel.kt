@@ -10,6 +10,7 @@ import com.example.data.CustomerLogTracker
 import com.example.data.PaymentRecord
 import com.example.data.PlansAndPaymentsRepository
 import android.util.Log
+import com.example.payment.ReceiptAlertClient
 import com.example.receipt.PdfReceiptGenerator
 import java.io.File
 import kotlinx.coroutines.CoroutineExceptionHandler
@@ -278,6 +279,33 @@ class ReceiptViewModel(
     if (!opened) {
       _uiState.update {
         it.copy(actionFeedback = "No external PDF viewer installed. Use Download, Print A4, or Share.")
+      }
+    }
+  }
+
+  fun sendWhatsAppReceipt(context: Context, payment: PaymentRecord) {
+    val opened = ReceiptAlertClient.openWhatsAppReceipt(context, payment)
+    if (opened) {
+      logTracker?.logAction(
+        intent = "Shared WhatsApp Receipt Link",
+        screenName = "View Bill",
+        typedText = payment.displayInvoiceNo,
+        selectedPlan = payment.planName.ifBlank { null },
+        userIdOverride = payment.userId.ifBlank { null },
+        customerNameOverride = payment.customerName.ifBlank { null },
+        mobileOverride = payment.mobile.ifBlank { null },
+      )
+      activityRepository?.let { repo ->
+        viewModelScope.launch {
+          repo.logActivity(
+            type = "WHATSAPP_RECEIPT_SHARED",
+            customerName = payment.customerName,
+            userId = payment.userId,
+            mobile = payment.mobile,
+            details = "WhatsApp Receipt ${payment.displayInvoiceNo} (${payment.displayAmountFormatted})",
+            status = "Completed",
+          )
+        }
       }
     }
   }

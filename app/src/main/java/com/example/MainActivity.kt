@@ -72,6 +72,8 @@ import com.example.payment.PaymentGatewayRepository
 import com.example.payment.PaymentGatewaysConfig
 import com.example.payment.PayUReturnHandler
 import com.example.payment.PayUReturnPayload
+import com.example.payment.ReceiptAlertClient
+import com.example.payment.toPaymentRecord
 import com.example.ui.auth.CustomerLoginViewModel
 import com.example.ui.booking.BookingViewModel
 import com.example.ui.components.A4InvoiceViewerModal
@@ -579,6 +581,9 @@ class MainActivity : ComponentActivity() {
             setCurrentScreen(AppScreen.VIEW_BILL)
           }
           receiptViewModel.recordVerifiedPaymentAndOpenPdf(context, savedPayment)
+          if (!savedPayment.isPendingStatus) {
+            appScope.launch { ReceiptAlertClient.sendReceiptAlert(savedPayment) }
+          }
         }
 
         val shouldOpenRenew by openRenewOnLaunch
@@ -816,11 +821,39 @@ class MainActivity : ComponentActivity() {
                 onSuccess = { callbackUrl ->
                   plansViewModel.clearInAppCheckoutSession()
                   bookingViewModel.clearInAppCheckoutSession()
+                  val parsedPayload = PayUReturnHandler.parseReturnUrl(callbackUrl)
                   if (activeInAppSession.isBooking) {
+                    appScope.launch {
+                      val savedRecord =
+                        if (parsedPayload != null) {
+                          plansAndPaymentsRepository.upsertVerifiedPayUReturnPayment(
+                            payload = parsedPayload,
+                            fallbackSession = activeSession,
+                          )
+                        } else {
+                          null
+                        }
+                      val verifiedRecord =
+                        bookingViewModel.markConfirmationPaid(
+                          payload = parsedPayload,
+                          fallbackRecord = savedRecord ?: activeInAppSession.paymentRecord,
+                        )
+                      if (verifiedRecord != null) {
+                        if (!verifiedRecord.isPendingStatus) {
+                          launch { ReceiptAlertClient.sendReceiptAlert(verifiedRecord) }
+                        }
+                        NotificationHelper.showHighPriorityAlert(
+                          context = appInstance,
+                          title = "Payment Received: ${verifiedRecord.displayTrackId}",
+                          body = "${verifiedRecord.displayAmountFormatted} verified • Invoice ${verifiedRecord.displayInvoiceNo} generated • UTR: ${verifiedRecord.displayUtr}",
+                          notificationKey = "payment_${verifiedRecord.id}",
+                          wakeScreen = true,
+                        )
+                      }
+                    }
                     setCurrentScreen(AppScreen.CONFIRM)
                   } else {
                     openViewBill(AppScreen.RENEW)
-                    val parsedPayload = PayUReturnHandler.parseReturnUrl(callbackUrl)
                     val baseRecord = activeInAppSession.paymentRecord
                     if (parsedPayload != null) {
                       appScope.launch {
@@ -830,6 +863,9 @@ class MainActivity : ComponentActivity() {
                             fallbackSession = activeSession,
                           )
                         receiptViewModel.recordVerifiedPaymentAndOpenPdf(context, verifiedRecord)
+                        if (!verifiedRecord.isPendingStatus) {
+                          launch { ReceiptAlertClient.sendReceiptAlert(verifiedRecord) }
+                        }
                         NotificationHelper.showHighPriorityAlert(
                           context = appInstance,
                           title = "Payment Received: ${verifiedRecord.displayTrackId}",
@@ -841,10 +877,11 @@ class MainActivity : ComponentActivity() {
                     } else if (baseRecord != null) {
                       val verifiedRecord = baseRecord.copy(status = "SUCCESS")
                       receiptViewModel.recordVerifiedPaymentAndOpenPdf(context, verifiedRecord)
+                      appScope.launch { ReceiptAlertClient.sendReceiptAlert(verifiedRecord) }
                       NotificationHelper.showHighPriorityAlert(
                         context = appInstance,
                         title = "Payment Received: ${verifiedRecord.displayTrackId}",
-                        body = "₹${verifiedRecord.amount} verified • Invoice ${verifiedRecord.displayInvoiceNo} generated",
+                        body = "${verifiedRecord.displayAmountFormatted} verified • Invoice ${verifiedRecord.displayInvoiceNo} generated • UTR: ${verifiedRecord.displayUtr}",
                         notificationKey = "payment_${verifiedRecord.id}",
                         wakeScreen = true,
                       )
@@ -967,6 +1004,7 @@ class MainActivity : ComponentActivity() {
                     },
                     onShareClick = { ctx, bill -> receiptViewModel.shareBillPdf(ctx, bill) },
                     onOpenPdfClick = { ctx, bill -> receiptViewModel.openBillPdf(ctx, bill) },
+                    onWhatsAppReceiptClick = receiptViewModel::sendWhatsAppReceipt,
                     selectedSubTab = billsSubTab,
                     onSubTabSelected = { newTab ->
                       billsSubTab = newTab
@@ -1138,6 +1176,9 @@ class MainActivity : ComponentActivity() {
                       onRetryPayUClick = { bookingViewModel.retryPayUCheckout(context) },
                       onDoneHomeClick = ::closeBookingConfirmation,
                       onViewReceiptClick = { openViewBill(AppScreen.HOME) },
+                      onWhatsAppReceiptClick = { conf ->
+                        ReceiptAlertClient.openWhatsAppReceipt(context, conf.toPaymentRecord())
+                      },
                     )
                   }
                 }
@@ -1308,6 +1349,7 @@ class MainActivity : ComponentActivity() {
           onPrintClick = receiptViewModel::downloadAndPrintBill,
           onShareClick = receiptViewModel::shareBillPdf,
           onOpenExternalClick = receiptViewModel::openExternalPdf,
+          onWhatsAppReceiptClick = receiptViewModel::sendWhatsAppReceipt,
         )
       }
 

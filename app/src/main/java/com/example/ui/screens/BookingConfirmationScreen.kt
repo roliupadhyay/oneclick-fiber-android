@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -57,9 +58,12 @@ import com.example.data.BookingConfirmation
 import com.example.data.KycDocumentTypes
 import com.example.payment.PaymentGateway
 import com.example.payment.PaymentGatewaysConfig
+import com.example.payment.ReceiptAlertClient
+import com.example.payment.toPaymentRecord
 import com.example.ui.components.OneClickBackButton
 import com.example.ui.components.PaymentGatewaySelector
 import com.example.ui.components.SafeCompletionOtpBox
+import com.example.ui.theme.VerificationSuccessEmerald
 
 @Composable
 fun BookingConfirmationScreen(
@@ -71,6 +75,7 @@ fun BookingConfirmationScreen(
   onGatewaySelected: (PaymentGateway) -> Unit = {},
   onRetryPayUClick: () -> Unit,
   onViewReceiptClick: () -> Unit = {},
+  onWhatsAppReceiptClick: ((BookingConfirmation) -> Unit)? = null,
   onDoneHomeClick: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
@@ -374,6 +379,33 @@ fun BookingConfirmationScreen(
             text = stringResource(id = R.string.receipt_cta_button),
             style = MaterialTheme.typography.labelLarge,
           )
+        }
+
+        val isBookingPaid =
+          confirmation.status.equals("PAID", ignoreCase = true) ||
+            confirmation.status.equals("SUCCESS", ignoreCase = true)
+        if (isBookingPaid) {
+          Button(
+            onClick = {
+              onWhatsAppReceiptClick?.invoke(confirmation)
+                ?: ReceiptAlertClient.openWhatsAppReceipt(context, confirmation.toPaymentRecord())
+            },
+            modifier =
+              Modifier.fillMaxWidth()
+                .heightIn(min = 50.dp)
+                .testTag("confirm_whatsapp_receipt_button"),
+            shape = MaterialTheme.shapes.medium,
+            colors =
+              ButtonDefaults.buttonColors(
+                containerColor = VerificationSuccessEmerald,
+                contentColor = androidx.compose.ui.graphics.Color.White,
+              ),
+          ) {
+            Text(
+              text = "📲 WhatsApp Receipt",
+              style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+            )
+          }
         }
 
         OutlinedButton(

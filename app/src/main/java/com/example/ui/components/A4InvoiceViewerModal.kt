@@ -67,6 +67,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.data.PaymentRecord
+import com.example.payment.ReceiptAlertClient
 import com.example.receipt.PdfReceiptGenerator
 import com.example.ui.theme.VerificationSuccessEmerald
 import java.io.File
@@ -91,6 +92,9 @@ fun A4InvoiceViewerModal(
   onPrintClick: (Activity, PaymentRecord) -> Unit,
   onShareClick: (Context, PaymentRecord) -> Unit,
   onOpenExternalClick: (Context, File) -> Unit,
+  onWhatsAppReceiptClick: (Context, PaymentRecord) -> Unit = { ctx, rec ->
+    ReceiptAlertClient.openWhatsAppReceipt(ctx, rec)
+  },
 ) {
   val context = LocalContext.current
   val colorScheme = MaterialTheme.colorScheme
@@ -240,68 +244,97 @@ fun A4InvoiceViewerModal(
         ) {
           Column(modifier = Modifier.fillMaxWidth()) {
             HorizontalDivider(color = colorScheme.outline.copy(alpha = 0.6f))
-            // Two clear primary bottom actions: "⬇️ Save PDF" & "📤 Share PDF"
-            Row(
+            Column(
               modifier =
                 Modifier.fillMaxWidth()
                   .padding(horizontal = 16.dp, vertical = 12.dp),
-              horizontalArrangement = Arrangement.spacedBy(12.dp),
-              verticalAlignment = Alignment.CenterVertically,
+              verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-              Button(
-                onClick = { onDownloadPdfClick(context, payment) },
-                shape = RoundedCornerShape(12.dp),
-                colors =
-                  ButtonDefaults.buttonColors(
-                    containerColor = colorScheme.primary,
-                    contentColor = colorScheme.onPrimary,
-                  ),
-                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
-                modifier =
-                  Modifier.weight(1f)
-                    .heightIn(min = 50.dp)
-                    .testTag("invoice_viewer_download_button"),
+              // Two clear primary bottom actions: "⬇️ Save PDF" & "📤 Share PDF"
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
               ) {
-                Icon(
-                  imageVector = Icons.Rounded.Download,
-                  contentDescription = null,
-                  modifier = Modifier.size(18.dp),
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                  text = "⬇️ Save PDF",
-                  style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                  maxLines = 1,
-                  overflow = TextOverflow.Ellipsis,
-                )
+                Button(
+                  onClick = { onDownloadPdfClick(context, payment) },
+                  shape = RoundedCornerShape(12.dp),
+                  colors =
+                    ButtonDefaults.buttonColors(
+                      containerColor = colorScheme.primary,
+                      contentColor = colorScheme.onPrimary,
+                    ),
+                  contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                  modifier =
+                    Modifier.weight(1f)
+                      .heightIn(min = 50.dp)
+                      .testTag("invoice_viewer_download_button"),
+                ) {
+                  Icon(
+                    imageVector = Icons.Rounded.Download,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                  )
+                  Spacer(modifier = Modifier.width(6.dp))
+                  Text(
+                    text = "⬇️ Save PDF",
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                  )
+                }
+
+                Button(
+                  onClick = { onShareClick(context, payment) },
+                  shape = RoundedCornerShape(12.dp),
+                  colors =
+                    ButtonDefaults.buttonColors(
+                      containerColor = colorScheme.secondary,
+                      contentColor = colorScheme.onSecondary,
+                    ),
+                  contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                  modifier =
+                    Modifier.weight(1f)
+                      .heightIn(min = 50.dp)
+                      .testTag("invoice_viewer_share_button"),
+                ) {
+                  Icon(
+                    imageVector = Icons.Rounded.Share,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                  )
+                  Spacer(modifier = Modifier.width(6.dp))
+                  Text(
+                    text = "📤 Share PDF",
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                  )
+                }
               }
 
-              Button(
-                onClick = { onShareClick(context, payment) },
-                shape = RoundedCornerShape(12.dp),
-                colors =
-                  ButtonDefaults.buttonColors(
-                    containerColor = colorScheme.secondary,
-                    contentColor = colorScheme.onSecondary,
-                  ),
-                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
-                modifier =
-                  Modifier.weight(1f)
-                    .heightIn(min = 50.dp)
-                    .testTag("invoice_viewer_share_button"),
-              ) {
-                Icon(
-                  imageVector = Icons.Rounded.Share,
-                  contentDescription = null,
-                  modifier = Modifier.size(18.dp),
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                  text = "📤 Share PDF",
-                  style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                  maxLines = 1,
-                  overflow = TextOverflow.Ellipsis,
-                )
+              if (!payment.isPendingStatus) {
+                Button(
+                  onClick = { onWhatsAppReceiptClick(context, payment) },
+                  shape = RoundedCornerShape(12.dp),
+                  colors =
+                    ButtonDefaults.buttonColors(
+                      containerColor = VerificationSuccessEmerald,
+                      contentColor = Color.White,
+                    ),
+                  contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                  modifier =
+                    Modifier.fillMaxWidth()
+                      .heightIn(min = 48.dp)
+                      .testTag("invoice_viewer_whatsapp_button"),
+                ) {
+                  Text(
+                    text = "📲 WhatsApp Receipt",
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                  )
+                }
               }
             }
           }
