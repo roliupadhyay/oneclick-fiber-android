@@ -81,6 +81,8 @@ import com.example.ui.components.A4InvoiceViewerModal
 import com.example.ui.components.AppBottomTab
 import com.example.ui.components.AppUpdateDialog
 import com.example.ui.components.BilingualNoticeDialog
+import com.example.ui.components.DocumentPreviewModal
+import com.example.ui.components.DocumentPreviewPayload
 import com.example.ui.components.NoticeCenterSheet
 import com.example.ui.components.OneClickBottomNavigationBar
 import com.example.ui.dashboard.CustomerDashboardViewModel
@@ -609,6 +611,7 @@ class MainActivity : ComponentActivity() {
         }
 
         var billsSubTab by rememberSaveable { androidx.compose.runtime.mutableIntStateOf(0) }
+        var previewNoticeAttachment by remember { mutableStateOf<DocumentPreviewPayload?>(null) }
 
         fun openViewBill(from: AppScreen, subTab: Int = 0) {
           billsSubTab = subTab
@@ -1011,9 +1014,9 @@ class MainActivity : ComponentActivity() {
                       receiptViewModel.downloadAndPrintBill(activity, bill)
                     },
                     onDownloadPdfClick = { ctx, bill ->
-                      receiptViewModel.downloadPdfToDownloadsFolder(ctx, bill)
+                      receiptViewModel.openBillPdf(ctx, bill)
                     },
-                    onShareClick = { ctx, bill -> receiptViewModel.shareBillPdf(ctx, bill) },
+                    onShareClick = { ctx, bill -> receiptViewModel.openBillPdf(ctx, bill) },
                     onOpenPdfClick = { ctx, bill -> receiptViewModel.openBillPdf(ctx, bill) },
                     onWhatsAppReceiptClick = receiptViewModel::sendWhatsAppReceipt,
                     selectedSubTab = billsSubTab,
@@ -1364,6 +1367,14 @@ class MainActivity : ComponentActivity() {
         )
       }
 
+      val noticeAttachmentPreview = previewNoticeAttachment
+      if (noticeAttachmentPreview != null) {
+        DocumentPreviewModal(
+          payload = noticeAttachmentPreview,
+          onDismiss = { previewNoticeAttachment = null },
+        )
+      }
+
       if (homeHubState.isNoticeSheetOpen) {
           NoticeCenterSheet(
             notices = homeHubState.notices,
@@ -1411,22 +1422,13 @@ class MainActivity : ComponentActivity() {
             },
             onDownloadAttachmentClick = {
               val targetFileName = popupNotice.resolvedAttachmentName
-              appScope.launch {
-                noticeDownloadSnackbarHostState.currentSnackbarData?.dismiss()
-                noticeDownloadSnackbarHostState.showSnackbar("✅ Downloading $targetFileName...")
-              }
-              NoticeAttachmentDownloader.enqueueDownloadAndAutoOpen(
-                context = context,
-                scope = appScope,
-                attachmentUrl = popupNotice.attachmentUrl,
-                attachmentName = targetFileName,
-                onStatusMessage = { statusMsg ->
-                  appScope.launch {
-                    noticeDownloadSnackbarHostState.currentSnackbarData?.dismiss()
-                    noticeDownloadSnackbarHostState.showSnackbar(statusMsg)
-                  }
-                },
-              )
+              previewNoticeAttachment =
+                DocumentPreviewPayload(
+                  title = "Notice Attachment",
+                  fileName = targetFileName,
+                  remoteUrl = popupNotice.attachmentUrl,
+                  subtitleExtra = popupNotice.displayTitleEn.takeIf { it.isNotBlank() },
+                )
             },
             snackbarHostState = noticeDownloadSnackbarHostState,
           )

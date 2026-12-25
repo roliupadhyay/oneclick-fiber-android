@@ -420,7 +420,9 @@ class BookingRepository(
       else -> trySend(emptyList())
     }
 
-    awaitClose { registrations.forEach { it.remove() } }
+    awaitClose {
+      registrations.forEach { it.remove() }
+    }
   }
 
   /**

@@ -5,6 +5,7 @@ import android.content.ActivityNotFoundException
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
@@ -1751,6 +1752,69 @@ object PdfReceiptGenerator {
           Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
         downloadsDir.mkdirs()
         val destinationFile = File(downloadsDir, cleanName)
+        sourceFile.copyTo(destinationFile, overwrite = true)
+        destinationFile
+      }
+    } catch (_: Exception) {
+      null
+    }
+  }
+
+  fun saveFileToUri(context: Context, sourceFile: File, targetUri: Uri): Boolean {
+    return try {
+      context.contentResolver.openOutputStream(targetUri)?.use { outputStream ->
+        sourceFile.inputStream().use { inputStream ->
+          inputStream.copyTo(outputStream)
+        }
+      } != null
+    } catch (_: Exception) {
+      false
+    }
+  }
+
+  fun saveAnyFileToDownloads(
+    context: Context,
+    sourceFile: File,
+    displayName: String,
+    mimeType: String = "application/octet-stream",
+  ): File? {
+    return try {
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        val resolver = context.contentResolver
+        val contentValues =
+          ContentValues().apply {
+            put(MediaStore.Downloads.DISPLAY_NAME, displayName)
+            put(MediaStore.Downloads.MIME_TYPE, mimeType)
+            put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+            put(MediaStore.Downloads.IS_PENDING, 1)
+          }
+        val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, contentValues)
+        if (uri != null) {
+          try {
+            resolver.openOutputStream(uri)?.use { outputStream ->
+              sourceFile.inputStream().use { inputStream ->
+                inputStream.copyTo(outputStream)
+              }
+            } ?: run {
+              resolver.delete(uri, null, null)
+              return null
+            }
+            contentValues.clear()
+            contentValues.put(MediaStore.Downloads.IS_PENDING, 0)
+            resolver.update(uri, contentValues, null, null)
+            sourceFile
+          } catch (e: Exception) {
+            runCatching { resolver.delete(uri, null, null) }
+            null
+          }
+        } else {
+          null
+        }
+      } else {
+        val downloadsDir =
+          Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+        downloadsDir.mkdirs()
+        val destinationFile = File(downloadsDir, displayName)
         sourceFile.copyTo(destinationFile, overwrite = true)
         destinationFile
       }

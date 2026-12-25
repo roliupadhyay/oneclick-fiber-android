@@ -6,4 +6,19 @@
     <cache-path
         name="updates"
         path="updates/" />
+    <cache-path
+        name="attachments"
+        path="attachments/" />
+    <cache-path
+        name="kyc"
+        path="kyc/" />
+    <cache-path
+        name="shared_cache"
+        path="." />
+    <files-path
+        name="internal_files"
+        path="." />
+    <external-files-path
+        name="external_files"
+        path="." />
 </paths>

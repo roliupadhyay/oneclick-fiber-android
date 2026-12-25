@@ -7,7 +7,10 @@ import android.graphics.Bitmap
 import android.graphics.Color as AndroidColor
 import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -34,6 +37,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Print
+import androidx.compose.material.icons.rounded.SaveAlt
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material3.Button
@@ -100,6 +104,25 @@ fun A4InvoiceViewerModal(
   val colorScheme = MaterialTheme.colorScheme
   var renderedBitmap by remember(pdfFile.absolutePath) { mutableStateOf<Bitmap?>(null) }
   var isRendering by remember(pdfFile.absolutePath) { mutableStateOf(true) }
+
+  val safeInvoiceFileName = remember(payment.displayInvoiceNo) {
+    val clean = payment.displayInvoiceNo.replace(Regex("[^a-zA-Z0-9_-]"), "_")
+    if (clean.isBlank()) "OneClick_Invoice.pdf" else "OneClick_Invoice_$clean.pdf"
+  }
+
+  val saveAsLauncher =
+    rememberLauncherForActivityResult(
+      contract = ActivityResultContracts.CreateDocument("application/pdf"),
+    ) { uri ->
+      if (uri != null) {
+        val success = PdfReceiptGenerator.saveFileToUri(context, pdfFile, uri)
+        Toast.makeText(
+          context,
+          if (success) "✅ Saved $safeInvoiceFileName" else "Failed to save PDF",
+          Toast.LENGTH_SHORT,
+        ).show()
+      }
+    }
 
   LaunchedEffect(pdfFile.absolutePath, pdfFile.lastModified()) {
     isRendering = true
@@ -250,12 +273,40 @@ fun A4InvoiceViewerModal(
                   .padding(horizontal = 16.dp, vertical = 12.dp),
               verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-              // Two clear primary bottom actions: "⬇️ Save PDF" & "📤 Share PDF"
+              // Three clear primary bottom actions: "💾 Save As", "⬇️ Save to Downloads", & "📤 Share"
               Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
               ) {
+                Button(
+                  onClick = { saveAsLauncher.launch(safeInvoiceFileName) },
+                  shape = RoundedCornerShape(12.dp),
+                  colors =
+                    ButtonDefaults.buttonColors(
+                      containerColor = colorScheme.primaryContainer,
+                      contentColor = colorScheme.onPrimaryContainer,
+                    ),
+                  contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
+                  modifier =
+                    Modifier.weight(1f)
+                      .heightIn(min = 50.dp)
+                      .testTag("invoice_viewer_save_as_button"),
+                ) {
+                  Icon(
+                    imageVector = Icons.Rounded.SaveAlt,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                  )
+                  Spacer(modifier = Modifier.width(4.dp))
+                  Text(
+                    text = "💾 Save As",
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                  )
+                }
+
                 Button(
                   onClick = { onDownloadPdfClick(context, payment) },
                   shape = RoundedCornerShape(12.dp),
@@ -264,7 +315,7 @@ fun A4InvoiceViewerModal(
                       containerColor = colorScheme.primary,
                       contentColor = colorScheme.onPrimary,
                     ),
-                  contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                  contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
                   modifier =
                     Modifier.weight(1f)
                       .heightIn(min = 50.dp)
@@ -275,10 +326,10 @@ fun A4InvoiceViewerModal(
                     contentDescription = null,
                     modifier = Modifier.size(18.dp),
                   )
-                  Spacer(modifier = Modifier.width(6.dp))
+                  Spacer(modifier = Modifier.width(4.dp))
                   Text(
-                    text = "⬇️ Save PDF",
-                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                    text = "⬇️ Downloads",
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                   )
@@ -292,7 +343,7 @@ fun A4InvoiceViewerModal(
                       containerColor = colorScheme.secondary,
                       contentColor = colorScheme.onSecondary,
                     ),
-                  contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                  contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
                   modifier =
                     Modifier.weight(1f)
                       .heightIn(min = 50.dp)
@@ -303,10 +354,10 @@ fun A4InvoiceViewerModal(
                     contentDescription = null,
                     modifier = Modifier.size(18.dp),
                   )
-                  Spacer(modifier = Modifier.width(6.dp))
+                  Spacer(modifier = Modifier.width(4.dp))
                   Text(
-                    text = "📤 Share PDF",
-                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                    text = "📤 Share",
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                   )

@@ -12,7 +12,9 @@ import android.provider.Settings
 import android.util.Log
 import android.webkit.MimeTypeMap
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import com.example.update.ApkUpdateDownloader
+import java.io.File
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CoroutineScope
@@ -285,7 +287,7 @@ object NoticeAttachmentDownloader {
     }.getOrNull()
   }
 
-  private fun sanitizeFileName(attachmentName: String, url: String): String {
+  fun sanitizeFileName(attachmentName: String, url: String): String {
     val urlTail =
       url.substringBefore('?').substringBefore('#').substringAfterLast('/')
     val candidate =
@@ -310,7 +312,7 @@ object NoticeAttachmentDownloader {
     return cleaned
   }
 
-  private fun resolveMimeType(fileName: String, reportedMimeType: String?): String? {
+  fun resolveMimeType(fileName: String, reportedMimeType: String?): String? {
     val ext = fileName.substringAfterLast('.', missingDelimiterValue = "").lowercase(Locale.ROOT)
     return when (ext) {
       "apk" -> "application/vnd.android.package-archive"
@@ -327,6 +329,90 @@ object NoticeAttachmentDownloader {
             ?.trim()
             ?.takeIf { it.isNotBlank() && it != "application/octet-stream" }
       }
+    }
+  }
+
+  /**
+   * Fetches the attachment file into the local app cache directory so it can be previewed
+   * in-app first (as high-DPI rendered PDF pages or high-res image) before the user chooses
+   * "Save As" (SAF picker), "Save to Downloads", or "Share".
+   */
+  suspend fun cacheAttachmentForPreview(
+    context: Context,
+    attachmentUrl: String,
+    attachmentName: String,
+  ): Result<File> = withContext(Dispatchers.IO) {
+    runCatching {
+      val cleanUrl = attachmentUrl.trim()
+      if (!cleanUrl.startsWith("http://", ignoreCase = true) && !cleanUrl.startsWith("https://", ignoreCase = true)) {
+        throw IllegalArgumentException("Attachment URL must start with http:// or https://")
+      }
+      val safeFileName = sanitizeFileName(attachmentName, cleanUrl)
+      val cacheDir = File(context.cacheDir, "attachments").apply { mkdirs() }
+      val targetFile = File(cacheDir, safeFileName)
+      // Reuse cached file if exists and was modified within the last 2 hours
+      if (targetFile.exists() && targetFile.length() > 0 && (System.currentTimeMillis() - targetFile.lastModified() < 7200_000L)) {
+        return@runCatching targetFile
+      }
+      val urlObj = java.net.URL(cleanUrl)
+      val connection = urlObj.openConnection() as java.net.HttpURLConnection
+      connection.connectTimeout = 15_000
+      connection.readTimeout = 30_000
+      connection.instanceFollowRedirects = true
+      connection.connect()
+      val responseCode = connection.responseCode
+      if (responseCode !in 200..299) {
+        throw java.io.IOException("HTTP error $responseCode downloading attachment.")
+      }
+      val tempFile = File(cacheDir, "$safeFileName.tmp")
+      connection.inputStream.use { input ->
+        tempFile.outputStream().use { output ->
+          input.copyTo(output)
+        }
+      }
+      if (targetFile.exists()) targetFile.delete()
+      if (!tempFile.renameTo(targetFile)) {
+        tempFile.copyTo(targetFile, overwrite = true)
+        tempFile.delete()
+      }
+      targetFile
+    }
+  }
+
+  fun shareFile(
+    context: Context,
+    file: File,
+    displayName: String,
+    mimeType: String = "*/*",
+  ): Boolean {
+    return try {
+      val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+      val intent = Intent(Intent.ACTION_SEND).apply {
+        type = mimeType
+        putExtra(Intent.EXTRA_STREAM, uri)
+        putExtra(Intent.EXTRA_SUBJECT, displayName)
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+      }
+      context.startActivity(Intent.createChooser(intent, "Share $displayName").apply {
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+      })
+      true
+    } catch (_: Exception) {
+      false
+    }
+  }
+
+  fun installApk(context: Context, apkFile: File): Boolean {
+    return try {
+      val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", apkFile)
+      val intent = Intent(Intent.ACTION_VIEW).apply {
+        setDataAndType(uri, "application/vnd.android.package-archive")
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+      }
+      context.startActivity(intent)
+      true
+    } catch (_: Exception) {
+      false
     }
   }
 }

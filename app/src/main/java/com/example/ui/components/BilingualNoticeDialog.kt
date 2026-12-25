@@ -418,6 +418,7 @@ fun BilingualNoticeDialog(
               shape = RoundedCornerShape(14.dp),
               color = VerificationSuccessEmerald.copy(alpha = 0.08f),
               border = BorderStroke(1.dp, VerificationSuccessEmerald.copy(alpha = 0.35f)),
+              onClick = onDownloadAttachmentClick,
               modifier = Modifier.fillMaxWidth().testTag("bilingual_popup_attachment_card"),
             ) {
               Column(
@@ -448,7 +449,7 @@ fun BilingualNoticeDialog(
                     verticalArrangement = Arrangement.spacedBy(2.dp),
                   ) {
                     Text(
-                      text = "ATTACHED FILE",
+                      text = "ATTACHED FILE • TAP TO PREVIEW",
                       style =
                         MaterialTheme.typography.labelSmall.copy(
                           fontWeight = FontWeight.ExtraBold,
@@ -489,7 +490,7 @@ fun BilingualNoticeDialog(
                   )
                   Spacer(modifier = Modifier.width(6.dp))
                   Text(
-                    text = "⬇️ Download File",
+                    text = "👁️ Preview & Save File",
                     style =
                       MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
                     maxLines = 1,

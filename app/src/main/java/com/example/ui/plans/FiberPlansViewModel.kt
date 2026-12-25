@@ -1,6 +1,7 @@
 package com.example.ui.plans
 
 import android.content.Context
+import java.io.File
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.ActivityAndServiceRepository
@@ -763,7 +764,7 @@ class FiberPlansViewModel(
     _uiState.update { it.copy(inAppCheckoutSession = null) }
   }
 
-  fun openLastInvoicePdf(context: Context) {
+  fun openLastInvoicePdf(context: Context, onReady: ((PaymentRecord, File) -> Unit)? = null) {
     val payment = _uiState.value.lastPaymentRecord ?: return
     if (_uiState.value.isOpeningInvoicePdf) return
     _uiState.update { it.copy(isOpeningInvoicePdf = true) }
@@ -779,14 +780,8 @@ class FiberPlansViewModel(
             customerNameOverride = payment.customerName,
             mobileOverride = payment.mobile,
           )
-          val opened = PdfReceiptGenerator.viewPdf(context, file)
-          _uiState.update {
-            it.copy(
-              isOpeningInvoicePdf = false,
-              checkoutError =
-                if (opened) null else "No PDF viewer app installed on this device.",
-            )
-          }
+          _uiState.update { it.copy(isOpeningInvoicePdf = false) }
+          onReady?.invoke(payment, file)
         }
         .onFailure { error ->
           _uiState.update {

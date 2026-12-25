@@ -96,6 +96,8 @@ import com.example.data.KalyanEastData
 import com.example.data.KycDocumentTypes
 import com.example.payment.PaymentGateway
 import com.example.ui.booking.BookingUiState
+import com.example.ui.components.DocumentPreviewModal
+import com.example.ui.components.DocumentPreviewPayload
 import com.example.ui.components.LottieVerificationBadge
 import com.example.ui.components.OneClickBackButton
 import com.example.ui.components.PaymentGatewaySelector
@@ -137,6 +139,7 @@ fun BookingScreen(
 
   val context = LocalContext.current
   val colorScheme = MaterialTheme.colorScheme
+  var showKycPreviewModal by remember { mutableStateOf(false) }
 
   // 1.5s debounced partial lead sync whenever the user enters their Name or updates any field
   LaunchedEffect(
@@ -690,6 +693,7 @@ fun BookingScreen(
                   shape = MaterialTheme.shapes.medium,
                   color = colorScheme.primaryContainer.copy(alpha = 0.45f),
                   border = BorderStroke(1.dp, colorScheme.primary.copy(alpha = 0.55f)),
+                  onClick = { showKycPreviewModal = true },
                   modifier = Modifier.fillMaxWidth().testTag("kyc_file_preview_card"),
                 ) {
                   Row(
@@ -723,11 +727,11 @@ fun BookingScreen(
                       Text(
                         text =
                           if (sizeLabel != null) {
-                            "${stringResource(id = R.string.kyc_selected_label)} • $sizeLabel"
+                            "👁️ Tap to Preview • $sizeLabel"
                           } else {
-                            stringResource(id = R.string.kyc_selected_label)
+                            "👁️ Tap to Preview Document"
                           },
-                        style = MaterialTheme.typography.labelSmall,
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                         color = colorScheme.primary,
                       )
                     }
@@ -960,6 +964,20 @@ fun BookingScreen(
         Spacer(modifier = Modifier.height(16.dp))
       }
     }
+  }
+
+  if (showKycPreviewModal && uiState.kycFileUri != null) {
+    DocumentPreviewModal(
+      payload =
+        DocumentPreviewPayload(
+          title = "KYC Verification Document",
+          fileName = uiState.kycFileName ?: "kyc_document",
+          mimeType = uiState.kycFileMimeType,
+          sourceUri = uiState.kycFileUri,
+          subtitleExtra = uiState.documentType.ifBlank { "Selected ID Proof" },
+        ),
+      onDismiss = { showKycPreviewModal = false },
+    )
   }
 }
 
