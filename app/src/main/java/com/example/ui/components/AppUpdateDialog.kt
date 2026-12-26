@@ -272,12 +272,47 @@ fun AppUpdateDialog(
                       style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                       color = colorScheme.secondary,
                     )
-                    if (downloadState.progressPercent != null) {
-                      Text(
-                        text = "${downloadState.progressPercent}%",
-                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                        color = colorScheme.primary,
-                      )
+                    Row(
+                      verticalAlignment = Alignment.CenterVertically,
+                      horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                      if (downloadState.speedMbPerSec > 0.0) {
+                        Surface(
+                          shape = RoundedCornerShape(50),
+                          color = VerificationSuccessEmerald.copy(alpha = 0.14f),
+                          border = BorderStroke(0.5.dp, VerificationSuccessEmerald.copy(alpha = 0.4f)),
+                          modifier = Modifier.testTag("update_speed_badge"),
+                        ) {
+                          val speedLabel =
+                            if (downloadState.activeThreads > 1) {
+                              String.format(
+                                java.util.Locale.US,
+                                "⚡ %.1f MB/s • %dx",
+                                downloadState.speedMbPerSec,
+                                downloadState.activeThreads,
+                              )
+                            } else {
+                              String.format(
+                                java.util.Locale.US,
+                                "⚡ %.1f MB/s",
+                                downloadState.speedMbPerSec,
+                              )
+                            }
+                          Text(
+                            text = speedLabel,
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = VerificationSuccessEmerald,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                          )
+                        }
+                      }
+                      if (downloadState.progressPercent != null) {
+                        Text(
+                          text = "${downloadState.progressPercent}%",
+                          style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                          color = colorScheme.primary,
+                        )
+                      }
                     }
                   }
                   Text(
