@@ -97,7 +97,7 @@ fun A4InvoiceViewerModal(
   onShareClick: (Context, PaymentRecord) -> Unit,
   onOpenExternalClick: (Context, File) -> Unit,
   onWhatsAppReceiptClick: (Context, PaymentRecord) -> Unit = { ctx, rec ->
-    ReceiptAlertClient.openWhatsAppReceipt(ctx, rec)
+    ReceiptAlertClient.openCompanyWhatsAppReceipt(ctx, rec)
   },
 ) {
   val context = LocalContext.current
@@ -328,7 +328,7 @@ fun A4InvoiceViewerModal(
                   )
                   Spacer(modifier = Modifier.width(4.dp))
                   Text(
-                    text = "⬇️ Downloads",
+                    text = "⬇️ Download PDF",
                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -356,7 +356,7 @@ fun A4InvoiceViewerModal(
                   )
                   Spacer(modifier = Modifier.width(4.dp))
                   Text(
-                    text = "📤 Share",
+                    text = "📤 Share PDF",
                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -370,7 +370,7 @@ fun A4InvoiceViewerModal(
                   shape = RoundedCornerShape(12.dp),
                   colors =
                     ButtonDefaults.buttonColors(
-                      containerColor = VerificationSuccessEmerald,
+                      containerColor = Color(0xFF16A34A),
                       contentColor = Color.White,
                     ),
                   contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
@@ -380,7 +380,7 @@ fun A4InvoiceViewerModal(
                       .testTag("invoice_viewer_whatsapp_button"),
                 ) {
                   Text(
-                    text = "📲 WhatsApp Receipt",
+                    text = "📲 Share on Company WhatsApp (${ReceiptAlertClient.COMPANY_WHATSAPP_DISPLAY})",
                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,

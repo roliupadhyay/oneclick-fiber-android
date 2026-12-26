@@ -32,6 +32,8 @@ object ReceiptAlertClient {
   const val SEND_RECEIPT_ALERT_ENDPOINT =
     "https://oneclickinternetbroadbandservices.com/api/send-receipt-alert"
   const val INVOICE_LINK_BASE = "https://oneclickinternetbroadbandservices.com/?invoiceId="
+  const val COMPANY_WHATSAPP_NUMBER = "917208749934"
+  const val COMPANY_WHATSAPP_DISPLAY = "7208749934"
   private const val TAG = "ReceiptAlertClient"
 
   private val sentReceiptKeys: MutableSet<String> = ConcurrentHashMap.newKeySet()
@@ -61,6 +63,8 @@ object ReceiptAlertClient {
       put("userId", payment.userId.trim())
       put("mobile", cleanMobile)
       put("phone", cleanPhone)
+      put("companyPhone", COMPANY_WHATSAPP_NUMBER)
+      put("adminPhone", COMPANY_WHATSAPP_NUMBER)
       put("email", payment.email.trim())
       put("planName", payment.displayItemDescription)
       put("amount", payment.amount)
@@ -74,31 +78,47 @@ object ReceiptAlertClient {
   fun buildWhatsAppReceiptMessage(payment: PaymentRecord): String {
     val invoiceNo = payment.displayInvoiceNo
     val invoiceUrl = buildInvoiceUrl(invoiceNo)
+    val cleanMobile = payment.mobile.filter(Char::isDigit).takeLast(10)
     return buildString {
       appendLine("*ONECLICK INTERNET BROADBAND SERVICES*")
       appendLine("✅ Official Payment Receipt (${payment.displayStatusLabel})")
       appendLine()
-      appendLine("• *Invoice No:* $invoiceNo")
-      appendLine("• *Track ID:* ${payment.displayTrackId}")
       if (payment.customerName.isNotBlank()) {
-        appendLine("• *Customer:* ${payment.customerName.trim()}")
+        appendLine("• *Name:* ${payment.customerName.trim()}")
       }
       if (payment.userId.isNotBlank()) {
         appendLine("• *User ID:* ${payment.userId.trim()}")
       }
-      appendLine("• *Plan / Service:* ${payment.displayItemDescription}")
-      appendLine("• *Amount Paid:* ${payment.displayAmountFormatted} (No Extra GST)")
+      if (cleanMobile.isNotBlank()) {
+        appendLine("• *Mobile:* $cleanMobile")
+      }
+      appendLine("• *Plan:* ${payment.displayItemDescription}")
+      appendLine("• *Amount:* ${payment.displayAmountFormatted} (No Extra GST)")
+      appendLine("• *Invoice No:* $invoiceNo")
       appendLine("• *Bank UTR:* ${payment.displayUtr}")
+      appendLine("• *Track ID:* ${payment.displayTrackId}")
       appendLine("• *Gateway:* ${payment.displayPaymentMode}")
       appendLine()
       append("🧾 *Download A4 Invoice:* $invoiceUrl")
     }
   }
 
+  fun buildCompanyWhatsAppUrl(payment: PaymentRecord): String {
+    val message = buildWhatsAppReceiptMessage(payment)
+    val encoded = URLEncoder.encode(message, Charsets.UTF_8.name()).replace("+", "%20")
+    return "https://wa.me/$COMPANY_WHATSAPP_NUMBER?text=$encoded"
+  }
+
+  fun openCompanyWhatsAppReceipt(context: Context, payment: PaymentRecord): Boolean =
+    launchWhatsAppUri(context, Uri.parse(buildCompanyWhatsAppUrl(payment)))
+
   fun openWhatsAppReceipt(context: Context, payment: PaymentRecord): Boolean {
     val message = buildWhatsAppReceiptMessage(payment)
-    val uri = Uri.parse("https://wa.me/?text=${Uri.encode(message)}")
-    return try {
+    return launchWhatsAppUri(context, Uri.parse("https://wa.me/?text=${Uri.encode(message)}"))
+  }
+
+  private fun launchWhatsAppUri(context: Context, uri: Uri): Boolean =
+    try {
       val intent =
         Intent(Intent.ACTION_VIEW, uri).apply {
           if (context !is android.app.Activity) {
@@ -122,7 +142,6 @@ object ReceiptAlertClient {
       ).show()
       false
     }
-  }
 
   suspend fun sendReceiptAlert(
     payment: PaymentRecord,

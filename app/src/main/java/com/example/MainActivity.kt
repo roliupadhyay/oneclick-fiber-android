@@ -59,6 +59,7 @@ import com.example.data.ActivityAndServiceRepository
 import com.example.data.BookingRepository
 import com.example.data.CustomerLogTracker
 import com.example.data.OneClickLinks
+import com.example.data.PaymentRecord
 import com.example.data.PlansAndPaymentsRepository
 import com.example.data.PromoBannerConfig
 import com.example.data.SupportRepository
@@ -83,6 +84,7 @@ import com.example.ui.components.A4InvoiceViewerModal
 import com.example.ui.components.AppBottomTab
 import com.example.ui.components.AppUpdateDialog
 import com.example.ui.components.BilingualNoticeDialog
+import com.example.ui.components.CompactPaymentReceiptDialog
 import com.example.ui.components.DocumentPreviewModal
 import com.example.ui.components.DocumentPreviewPayload
 import com.example.ui.components.NoticeCenterSheet
@@ -325,6 +327,7 @@ class MainActivity : ComponentActivity() {
           mutableStateOf<Pair<String, SupportTicketCreatedResult>?>(null)
         }
         var instantTicketError by remember { mutableStateOf<String?>(null) }
+        var compactReceiptPayment by remember { mutableStateOf<PaymentRecord?>(null) }
 
         val bookingViewModel: BookingViewModel =
           viewModel(
@@ -630,7 +633,8 @@ class MainActivity : ComponentActivity() {
             setPreviousScreen(currentScreen)
             setCurrentScreen(AppScreen.VIEW_BILL)
           }
-          receiptViewModel.recordVerifiedPaymentAndOpenPdf(context, savedPayment)
+          receiptViewModel.recordVerifiedPayment(savedPayment)
+          compactReceiptPayment = savedPayment
           if (!savedPayment.isPendingStatus) {
             appScope.launch { ReceiptAlertClient.sendReceiptAlert(savedPayment) }
           }
@@ -936,7 +940,8 @@ class MainActivity : ComponentActivity() {
                           fallbackRecord = savedRecord ?: activeInAppSession.paymentRecord,
                         )
                       if (verifiedRecord != null) {
-                        receiptViewModel.recordVerifiedPaymentAndOpenPdf(context, verifiedRecord)
+                        receiptViewModel.recordVerifiedPayment(verifiedRecord)
+                        compactReceiptPayment = verifiedRecord
                         if (!verifiedRecord.isPendingStatus) {
                           launch { ReceiptAlertClient.sendReceiptAlert(verifiedRecord) }
                         }
@@ -958,7 +963,8 @@ class MainActivity : ComponentActivity() {
                             payload = parsedPayload,
                             fallbackSession = activeSession,
                           )
-                        receiptViewModel.recordVerifiedPaymentAndOpenPdf(context, verifiedRecord)
+                        receiptViewModel.recordVerifiedPayment(verifiedRecord)
+                        compactReceiptPayment = verifiedRecord
                         if (!verifiedRecord.isPendingStatus) {
                           launch { ReceiptAlertClient.sendReceiptAlert(verifiedRecord) }
                         }
@@ -971,7 +977,8 @@ class MainActivity : ComponentActivity() {
                         )
                       } else if (baseRecord != null) {
                         val verifiedRecord = baseRecord.copy(status = "SUCCESS")
-                        receiptViewModel.recordVerifiedPaymentAndOpenPdf(context, verifiedRecord)
+                        receiptViewModel.recordVerifiedPayment(verifiedRecord)
+                        compactReceiptPayment = verifiedRecord
                         launch { ReceiptAlertClient.sendReceiptAlert(verifiedRecord) }
                         NotificationHelper.showHighPriorityAlert(
                           context = appInstance,
@@ -1448,6 +1455,20 @@ class MainActivity : ComponentActivity() {
             }
           }
         }
+      }
+
+      val pendingReceipt = compactReceiptPayment
+      if (pendingReceipt != null) {
+        CompactPaymentReceiptDialog(
+          payment = pendingReceipt,
+          onOpenFullInvoice = {
+            compactReceiptPayment = null
+            receiptViewModel.openBillPdf(context, pendingReceipt)
+          },
+          onDismiss = {
+            compactReceiptPayment = null
+          },
+        )
       }
 
       val activeInvoicePreview = receiptUiState.activeInvoicePreview

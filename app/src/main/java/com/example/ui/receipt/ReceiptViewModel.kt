@@ -284,7 +284,7 @@ class ReceiptViewModel(
   }
 
   fun sendWhatsAppReceipt(context: Context, payment: PaymentRecord) {
-    val opened = ReceiptAlertClient.openWhatsAppReceipt(context, payment)
+    val opened = ReceiptAlertClient.openCompanyWhatsAppReceipt(context, payment)
     if (opened) {
       logTracker?.logAction(
         intent = "Shared WhatsApp Receipt Link",
@@ -410,7 +410,7 @@ class ReceiptViewModel(
     }
   }
 
-  fun recordVerifiedPaymentAndOpenPdf(context: Context, payment: PaymentRecord) {
+  fun recordVerifiedPayment(payment: PaymentRecord) {
     _uiState.update { state ->
       val deduped = state.bills.filterNot { it.id == payment.id || (payment.txnId.isNotBlank() && it.txnId == payment.txnId) }
       state.copy(
@@ -420,6 +420,10 @@ class ReceiptViewModel(
         actionFeedback = "Payment verified! UTR: ${payment.displayUtr}",
       )
     }
+  }
+
+  fun recordVerifiedPaymentAndOpenPdf(context: Context, payment: PaymentRecord) {
+    recordVerifiedPayment(payment)
     openBillPdf(context, payment)
   }
 
