@@ -9,6 +9,7 @@ import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.IgnoreExtraProperties
+import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.SetOptions
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.awaitClose
@@ -300,6 +301,116 @@ class ActivityAndServiceRepository(private val firestore: FirebaseFirestore?) {
           }
 
       awaitClose { registration.remove() }
+    }
+
+  /**
+   * Real-time 0-second listener on `(default)` Firestore `customers` collection
+   * scoped strictly to the verified customer session (`userId`, `username`, `mobile`, `phone`, `email`).
+   * Emits profile metadata and all `visibleToCustomer == true` PDF Document Vault entries.
+   */
+  fun observeCustomerVault(session: VerifiedCustomerSession): Flow<CustomerVaultSnapshot?> =
+    callbackFlow {
+      val db = firestore
+      if (db == null) {
+        trySend(null)
+        awaitClose {}
+        return@callbackFlow
+      }
+
+      val filters =
+        buildList<Pair<String, String>> {
+          val cid = session.customerId?.trim().orEmpty()
+          if (cid.isNotBlank()) {
+            add("userId" to cid)
+            add("username" to cid)
+          }
+          if (session.channel == OtpChannel.EMAIL) {
+            val email = session.identifier.trim().lowercase(java.util.Locale.ROOT)
+            if (email.isNotBlank()) add("email" to email)
+          } else {
+            val mobile = session.identifier.filter(Char::isDigit).takeLast(10)
+            if (mobile.length == 10) {
+              add("mobile" to mobile)
+              add("phone" to mobile)
+              add("mobile" to "+91$mobile")
+            }
+          }
+        }.distinct()
+
+      if (filters.isEmpty()) {
+        trySend(null)
+        awaitClose {}
+        return@callbackFlow
+      }
+
+      val docsByFilter = mutableMapOf<Int, List<DocumentSnapshot>>()
+      val registrations = mutableListOf<ListenerRegistration>()
+
+      fun emitMerged() {
+        val uniqueDocs = linkedMapOf<String, DocumentSnapshot>()
+        docsByFilter.values.flatten().forEach { doc -> uniqueDocs[doc.id] = doc }
+        if (uniqueDocs.isEmpty()) {
+          trySend(null)
+          return
+        }
+        val mergedDocs = linkedMapOf<String, CustomerVaultDocument>()
+        var primary: DocumentSnapshot? = null
+        uniqueDocs.values.forEach { doc ->
+          val data = doc.data ?: return@forEach
+          if (primary == null) primary = doc
+          CustomerVaultParser.parseVisibleDocuments(doc.id, data).forEach { vaultDoc ->
+            val key = vaultDoc.id.ifBlank { vaultDoc.fileUrl }
+            val existing = mergedDocs[key]
+            if (existing == null || (vaultDoc.uploadedAt?.time ?: 0L) >= (existing.uploadedAt?.time ?: 0L)) {
+              mergedDocs[key] = vaultDoc
+            }
+          }
+        }
+        val pData = primary?.data.orEmpty()
+        trySend(
+          CustomerVaultSnapshot(
+            docId = primary?.id.orEmpty(),
+            userId =
+              ((pData["userId"] as? String) ?: (pData["username"] as? String) ?: primary?.id)
+                ?.trim()
+                .orEmpty(),
+            customerName =
+              ((pData["fullName"] as? String) ?: (pData["customerName"] as? String) ?: (pData["name"] as? String))
+                ?.trim()
+                .orEmpty(),
+            mobile =
+              ((pData["mobile"] as? String) ?: (pData["phone"] as? String))
+                ?.filter(Char::isDigit)
+                ?.takeLast(10)
+                .orEmpty(),
+            email = (pData["email"] as? String)?.trim().orEmpty(),
+            address =
+              ((pData["address"] as? String) ?: (pData["fullAddress"] as? String))
+                ?.trim()
+                .orEmpty(),
+            documents = mergedDocs.values.sortedByDescending { it.uploadedAt?.time ?: 0L },
+          )
+        )
+      }
+
+      filters.forEachIndexed { index, (field, value) ->
+        val reg =
+          db
+            .collection(BookingRepository.COLLECTION_CUSTOMERS)
+            .whereEqualTo(field, value)
+            .limit(5)
+            .addSnapshotListener { snapshot, error ->
+              if (error != null) {
+                handleFirestoreError(error, OperationType.LIST, BookingRepository.COLLECTION_CUSTOMERS)
+                return@addSnapshotListener
+              }
+              docsByFilter[index] = snapshot?.documents.orEmpty()
+              emitMerged()
+            }
+        registrations.add(reg)
+      }
+
+      awaitClose { registrations.forEach { it.remove() } }
     }
 
   private fun DocumentSnapshot.toServiceRequestItem(): ServiceRequestItem? {

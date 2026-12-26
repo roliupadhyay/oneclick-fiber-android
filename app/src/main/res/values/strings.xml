@@ -201,15 +201,25 @@
     <string name="bills_login_required_banner">Verify your OTP to securely access your Current &amp; Previous PDF Bills.</string>
     <string name="receipt_print_button">View Bill</string>
 
-    <!-- Customer Profile & Router Service Requests -->
-    <string name="dashboard_profile_button">My Profile &amp; Router Requests</string>
-    <string name="profile_screen_title">Customer Profile</string>
-    <string name="profile_screen_subtitle">Manage account details &amp; router requests</string>
+    <!-- Customer Profile, Document Vault & Router Service Requests -->
+    <string name="dashboard_profile_button">My Profile &amp; Documents</string>
+    <string name="profile_screen_title">My Profile &amp; Documents</string>
+    <string name="profile_screen_subtitle">Synced KYC PDF Vault, account details &amp; requests</string>
     <string name="profile_section_title">Account Details</string>
     <string name="profile_field_userid">User ID / Subscriber ID</string>
     <string name="profile_field_userid_hint">Enter User ID</string>
     <string name="profile_field_current_address">Current Building / Area</string>
     <string name="profile_save_button">Save Profile</string>
+
+    <string name="vault_section_title">My PDF Document Vault</string>
+    <string name="vault_section_subtitle">Aadhaar, PAN, CAF &amp; account PDFs synced live</string>
+    <string name="vault_live_badge">LIVE SYNC</string>
+    <string name="vault_empty_title">No documents uploaded yet</string>
+    <string name="vault_empty_subtitle">Your KYC PDFs (Aadhaar, PAN, CAF) uploaded by OneClick Fiber will appear here automatically in real time.</string>
+    <string name="vault_preview_button">Preview</string>
+    <string name="vault_uploaded_by">By %1$s</string>
+    <string name="vault_doc_count_singular">1 file</string>
+    <string name="vault_doc_count_plural">%1$d files</string>
 
     <string name="service_address_title">Address Update Request</string>
     <string name="service_address_subtitle">Request shifting or updated installation address (PIN 421306)</string>

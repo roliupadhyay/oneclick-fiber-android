@@ -23,8 +23,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Badge
+import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.EditLocationAlt
+import androidx.compose.material.icons.rounded.FolderShared
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.Visibility
@@ -60,6 +64,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -67,6 +72,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.data.CustomerVaultDocument
 import com.example.data.KalyanEastData
 import com.example.data.ServiceRequestItem
 import com.example.ui.components.LottieVerificationBadge
@@ -100,6 +106,7 @@ fun CustomerProfileScreen(
   onSubmitWifiPasswordChange: () -> Unit,
   onMacRemarkChange: (String) -> Unit,
   onSubmitMacReset: () -> Unit,
+  onPreviewDocument: (CustomerVaultDocument) -> Unit = {},
   modifier: Modifier = Modifier,
 ) {
   BackHandler { onBackClick() }
@@ -173,6 +180,17 @@ fun CustomerProfileScreen(
           contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
           verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
+          // 0. Live Shared Cloud PDF Document Vault
+          item(key = "document_vault_card", contentType = "vault_card") {
+            CustomerDocumentVaultCard(
+              documents = uiState.vaultDocuments,
+              isLoading = uiState.isLoadingDocuments,
+              isLiveSynced = uiState.vaultSyncActive,
+              dateFormatter = dateFormatter,
+              onPreviewDocument = onPreviewDocument,
+            )
+          }
+
           // 1. Editable Customer Profile Card
           item(key = "profile_details_card", contentType = "service_card") {
             ServiceSectionCard(
@@ -682,6 +700,259 @@ private fun ServiceRequestHistoryRow(
           color = statusColor,
           modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
         )
+      }
+    }
+  }
+}
+
+@Composable
+private fun CustomerDocumentVaultCard(
+  documents: List<CustomerVaultDocument>,
+  isLoading: Boolean,
+  isLiveSynced: Boolean,
+  dateFormatter: SimpleDateFormat,
+  onPreviewDocument: (CustomerVaultDocument) -> Unit,
+) {
+  val colorScheme = MaterialTheme.colorScheme
+  val countLabel =
+    when (documents.size) {
+      1 -> stringResource(id = R.string.vault_doc_count_singular)
+      else -> stringResource(id = R.string.vault_doc_count_plural, documents.size)
+    }
+
+  Surface(
+    shape = MaterialTheme.shapes.large,
+    color = colorScheme.surface,
+    border = BorderStroke(1.dp, colorScheme.primary.copy(alpha = 0.28f)),
+    tonalElevation = 1.dp,
+    modifier = Modifier.fillMaxWidth().testTag("document_vault_card"),
+  ) {
+    Column(
+      modifier = Modifier.fillMaxWidth().padding(18.dp),
+      verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+      ) {
+        Row(
+          modifier = Modifier.weight(1f).padding(end = 8.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+          Surface(
+            shape = RoundedCornerShape(12.dp),
+            color = colorScheme.primaryContainer,
+            modifier = Modifier.size(42.dp),
+          ) {
+            Box(contentAlignment = Alignment.Center) {
+              Icon(
+                imageVector = Icons.Rounded.FolderShared,
+                contentDescription = null,
+                tint = colorScheme.primary,
+                modifier = Modifier.size(22.dp),
+              )
+            }
+          }
+          Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+              text = stringResource(id = R.string.vault_section_title),
+              style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+              color = colorScheme.onSurface,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+              text = stringResource(id = R.string.vault_section_subtitle),
+              style = MaterialTheme.typography.bodySmall,
+              color = colorScheme.onSurfaceVariant,
+              maxLines = 2,
+              overflow = TextOverflow.Ellipsis,
+            )
+          }
+        }
+        Surface(
+          shape = RoundedCornerShape(50),
+          color =
+            if (isLiveSynced) VerificationSuccessEmerald.copy(alpha = 0.14f)
+            else colorScheme.surfaceVariant,
+        ) {
+          Text(
+            text = if (isLiveSynced) countLabel else stringResource(id = R.string.vault_live_badge),
+            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+            color = if (isLiveSynced) VerificationSuccessEmerald else colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+          )
+        }
+      }
+
+      when {
+        isLoading -> {
+          Row(
+            modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            CircularProgressIndicator(
+              modifier = Modifier.size(20.dp),
+              strokeWidth = 2.dp,
+              color = colorScheme.primary,
+            )
+            Spacer(modifier = Modifier.size(10.dp))
+            Text(
+              text = "Syncing document vault…",
+              style = MaterialTheme.typography.bodySmall,
+              color = colorScheme.onSurfaceVariant,
+            )
+          }
+        }
+
+        documents.isEmpty() -> {
+          Surface(
+            shape = MaterialTheme.shapes.medium,
+            color = colorScheme.surfaceVariant.copy(alpha = 0.45f),
+            border = BorderStroke(1.dp, colorScheme.outline.copy(alpha = 0.5f)),
+            modifier = Modifier.fillMaxWidth().testTag("vault_empty_state"),
+          ) {
+            Column(
+              modifier = Modifier.fillMaxWidth().padding(16.dp),
+              horizontalAlignment = Alignment.CenterHorizontally,
+              verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+              Icon(
+                imageVector = Icons.Rounded.PictureAsPdf,
+                contentDescription = null,
+                tint = colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                modifier = Modifier.size(30.dp),
+              )
+              Text(
+                text = stringResource(id = R.string.vault_empty_title),
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                color = colorScheme.onSurface,
+              )
+              Text(
+                text = stringResource(id = R.string.vault_empty_subtitle),
+                style = MaterialTheme.typography.bodySmall,
+                color = colorScheme.onSurfaceVariant,
+              )
+            }
+          }
+        }
+
+        else -> {
+          Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            documents.forEach { doc ->
+              VaultDocumentRow(
+                document = doc,
+                dateFormatter = dateFormatter,
+                onPreviewClick = { onPreviewDocument(doc) },
+              )
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun VaultDocumentRow(
+  document: CustomerVaultDocument,
+  dateFormatter: SimpleDateFormat,
+  onPreviewClick: () -> Unit,
+) {
+  val colorScheme = MaterialTheme.colorScheme
+  val dateLabel =
+    remember(document.uploadedAt) {
+      document.uploadedAt?.let { dateFormatter.format(it) } ?: "Synced"
+    }
+  val categoryIcon =
+    when (document.categoryLabel) {
+      "AADHAAR", "PAN" -> Icons.Rounded.Badge
+      "CAF" -> Icons.Rounded.Description
+      else -> Icons.Rounded.PictureAsPdf
+    }
+  val badgeTint =
+    when (document.categoryLabel) {
+      "AADHAAR" -> colorScheme.primary
+      "PAN" -> colorScheme.secondary
+      "CAF" -> VerificationSuccessEmerald
+      else -> colorScheme.tertiary
+    }
+
+  Surface(
+    onClick = onPreviewClick,
+    shape = MaterialTheme.shapes.medium,
+    color = colorScheme.surfaceVariant.copy(alpha = 0.35f),
+    border = BorderStroke(1.dp, colorScheme.outline.copy(alpha = 0.7f)),
+    modifier = Modifier.fillMaxWidth().testTag("vault_doc_row_${document.id}"),
+  ) {
+    Row(
+      modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 12.dp),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+      Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = badgeTint.copy(alpha = 0.14f),
+        modifier = Modifier.size(42.dp),
+      ) {
+        Box(contentAlignment = Alignment.Center) {
+          Icon(
+            imageVector = categoryIcon,
+            contentDescription = document.categoryLabel,
+            tint = badgeTint,
+            modifier = Modifier.size(21.dp),
+          )
+        }
+      }
+
+      Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(
+          text = document.displayTitle,
+          style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+          color = colorScheme.onSurface,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+          text = document.fileName,
+          style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+          color = colorScheme.primary,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+          text = "${document.categoryLabel} • ${stringResource(id = R.string.vault_uploaded_by, document.uploaderLabel)} • $dateLabel",
+          style = MaterialTheme.typography.labelSmall,
+          color = colorScheme.onSurfaceVariant,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+        )
+      }
+
+      Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = colorScheme.primary,
+      ) {
+        Row(
+          modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+          Icon(
+            imageVector = Icons.Rounded.Visibility,
+            contentDescription = "Preview ${document.displayTitle}",
+            tint = colorScheme.onPrimary,
+            modifier = Modifier.size(16.dp),
+          )
+          Text(
+            text = stringResource(id = R.string.vault_preview_button),
+            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+            color = colorScheme.onPrimary,
+          )
+        }
       }
     }
   }

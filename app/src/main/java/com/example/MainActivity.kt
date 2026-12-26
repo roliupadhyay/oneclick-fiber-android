@@ -1087,6 +1087,17 @@ class MainActivity : ComponentActivity() {
                       onSubmitWifiPasswordChange = profileViewModel::submitWifiPasswordChange,
                       onMacRemarkChange = profileViewModel::onMacRemarkChange,
                       onSubmitMacReset = profileViewModel::submitMacReset,
+                      onPreviewDocument = { vaultDoc ->
+                        previewNoticeAttachment =
+                          DocumentPreviewPayload(
+                            title = vaultDoc.displayTitle,
+                            fileName = vaultDoc.fileName,
+                            mimeType = if (vaultDoc.isPdf) "application/pdf" else null,
+                            remoteUrl = vaultDoc.fileUrl,
+                            subtitleExtra = "${vaultDoc.categoryLabel} • ${vaultDoc.uploaderLabel}",
+                            requireHttps = true,
+                          )
+                      },
                     )
                   }
                 }

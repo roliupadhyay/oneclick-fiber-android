@@ -341,15 +341,27 @@ object NoticeAttachmentDownloader {
     context: Context,
     attachmentUrl: String,
     attachmentName: String,
+    requireHttps: Boolean = false,
   ): Result<File> = withContext(Dispatchers.IO) {
     runCatching {
       val cleanUrl = attachmentUrl.trim()
-      if (!cleanUrl.startsWith("http://", ignoreCase = true) && !cleanUrl.startsWith("https://", ignoreCase = true)) {
+      val isHttps = cleanUrl.startsWith("https://", ignoreCase = true)
+      val isHttp = cleanUrl.startsWith("http://", ignoreCase = true)
+      if (requireHttps && !isHttps) {
+        throw IllegalArgumentException("Document URL must use secure HTTPS.")
+      }
+      if (!isHttps && !isHttp) {
         throw IllegalArgumentException("Attachment URL must start with http:// or https://")
       }
       val safeFileName = sanitizeFileName(attachmentName, cleanUrl)
+      val urlHash = Integer.toHexString(cleanUrl.hashCode())
+      val cacheFileName = "${urlHash}_$safeFileName"
       val cacheDir = File(context.cacheDir, "attachments").apply { mkdirs() }
-      val targetFile = File(cacheDir, safeFileName)
+      val canonicalDir = cacheDir.canonicalPath + File.separator
+      val targetFile = File(cacheDir, cacheFileName)
+      if (!targetFile.canonicalPath.startsWith(canonicalDir)) {
+        throw SecurityException("Invalid attachment cache path.")
+      }
       // Reuse cached file if exists and was modified within the last 2 hours
       if (targetFile.exists() && targetFile.length() > 0 && (System.currentTimeMillis() - targetFile.lastModified() < 7200_000L)) {
         return@runCatching targetFile
@@ -359,23 +371,45 @@ object NoticeAttachmentDownloader {
       connection.connectTimeout = 15_000
       connection.readTimeout = 30_000
       connection.instanceFollowRedirects = true
-      connection.connect()
-      val responseCode = connection.responseCode
-      if (responseCode !in 200..299) {
-        throw java.io.IOException("HTTP error $responseCode downloading attachment.")
-      }
-      val tempFile = File(cacheDir, "$safeFileName.tmp")
-      connection.inputStream.use { input ->
-        tempFile.outputStream().use { output ->
-          input.copyTo(output)
+      try {
+        connection.connect()
+        val responseCode = connection.responseCode
+        if (responseCode !in 200..299) {
+          throw java.io.IOException("HTTP error $responseCode downloading attachment.")
         }
+        val finalUrl = connection.url?.toString().orEmpty()
+        if (requireHttps && finalUrl.isNotBlank() && !finalUrl.startsWith("https://", ignoreCase = true)) {
+          throw SecurityException("Document redirect must remain on HTTPS.")
+        }
+        val maxBytes = 25L * 1024L * 1024L
+        if (connection.contentLengthLong > maxBytes) {
+          throw java.io.IOException("Document exceeds 25 MB preview limit.")
+        }
+        val tempFile = File(cacheDir, "$cacheFileName.tmp")
+        var totalRead = 0L
+        connection.inputStream.use { input ->
+          tempFile.outputStream().use { output ->
+            val buffer = ByteArray(16 * 1024)
+            while (true) {
+              val read = input.read(buffer)
+              if (read <= 0) break
+              totalRead += read
+              if (totalRead > maxBytes) {
+                throw java.io.IOException("Document exceeds 25 MB preview limit.")
+              }
+              output.write(buffer, 0, read)
+            }
+          }
+        }
+        if (targetFile.exists()) targetFile.delete()
+        if (!tempFile.renameTo(targetFile)) {
+          tempFile.copyTo(targetFile, overwrite = true)
+          tempFile.delete()
+        }
+        targetFile
+      } finally {
+        connection.disconnect()
       }
-      if (targetFile.exists()) targetFile.delete()
-      if (!tempFile.renameTo(targetFile)) {
-        tempFile.copyTo(targetFile, overwrite = true)
-        tempFile.delete()
-      }
-      targetFile
     }
   }
 

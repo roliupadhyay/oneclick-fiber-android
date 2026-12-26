@@ -101,6 +101,7 @@ data class DocumentPreviewPayload(
   val sourceFile: File? = null,
   val remoteUrl: String? = null,
   val subtitleExtra: String? = null,
+  val requireHttps: Boolean = false,
 )
 
 /**
@@ -161,6 +162,7 @@ fun DocumentPreviewModal(
           context = context,
           attachmentUrl = payload.remoteUrl,
           attachmentName = payload.fileName,
+          requireHttps = payload.requireHttps,
         )
         res.onSuccess { file ->
           resolvedLocalFile = file
@@ -195,25 +197,30 @@ fun DocumentPreviewModal(
     }
   }
 
-  // Bitmap for rendered PDF page(s)
-  var renderedPdfBitmap by remember(resolvedLocalFile?.absolutePath) { mutableStateOf<Bitmap?>(null) }
+  // Bitmaps for rendered PDF pages (multi-page support, memory-safe cap)
+  var renderedPdfPages by remember(resolvedLocalFile?.absolutePath) { mutableStateOf<List<Bitmap>>(emptyList()) }
+  var totalPdfPageCount by remember(resolvedLocalFile?.absolutePath) { mutableStateOf(0) }
   var isRenderingPdf by remember(resolvedLocalFile?.absolutePath) { mutableStateOf(false) }
 
   LaunchedEffect(resolvedLocalFile?.absolutePath, isPdf) {
     if (isPdf && resolvedLocalFile != null && resolvedLocalFile?.exists() == true) {
       isRenderingPdf = true
-      renderedPdfBitmap = withContext(Dispatchers.IO) {
-        renderPdfFirstPage(resolvedLocalFile!!)
+      val (pages, totalCount) = withContext(Dispatchers.IO) {
+        renderPdfPages(resolvedLocalFile!!)
       }
+      renderedPdfPages = pages
+      totalPdfPageCount = totalCount
       isRenderingPdf = false
     }
   }
 
-  DisposableEffect(renderedPdfBitmap) {
-    val bmp = renderedPdfBitmap
+  DisposableEffect(renderedPdfPages) {
+    val pages = renderedPdfPages
     onDispose {
-      if (bmp != null && !bmp.isRecycled) {
-        bmp.recycle()
+      pages.forEach { bmp ->
+        if (!bmp.isRecycled) {
+          bmp.recycle()
+        }
       }
     }
   }
@@ -363,7 +370,7 @@ fun DocumentPreviewModal(
                   )
                   Spacer(modifier = Modifier.width(4.dp))
                   Text(
-                    text = "💾 Save As",
+                    text = "Save As",
                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -409,7 +416,7 @@ fun DocumentPreviewModal(
                   )
                   Spacer(modifier = Modifier.width(4.dp))
                   Text(
-                    text = "⬇️ Downloads",
+                    text = "Download",
                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -453,7 +460,7 @@ fun DocumentPreviewModal(
                   )
                   Spacer(modifier = Modifier.width(4.dp))
                   Text(
-                    text = "📤 Share",
+                    text = "Share",
                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -560,27 +567,55 @@ fun DocumentPreviewModal(
                 }
               }
 
-              renderedPdfBitmap != null && renderedPdfBitmap?.isRecycled == false -> {
-                val pageAspectRatio =
-                  PdfReceiptGenerator.A4_WIDTH_POINTS.toFloat() /
-                    PdfReceiptGenerator.A4_HEIGHT_POINTS.toFloat()
-
-                Surface(
-                  shape = RoundedCornerShape(8.dp),
-                  color = Color.White,
-                  shadowElevation = 6.dp,
-                  border = BorderStroke(1.dp, colorScheme.outline.copy(alpha = 0.4f)),
-                  modifier =
-                    Modifier.widthIn(max = 640.dp)
-                      .fillMaxWidth()
-                      .aspectRatio(pageAspectRatio),
+              renderedPdfPages.isNotEmpty() -> {
+                Column(
+                  modifier = Modifier.widthIn(max = 640.dp).fillMaxWidth(),
+                  verticalArrangement = Arrangement.spacedBy(12.dp),
+                  horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                  Image(
-                    bitmap = renderedPdfBitmap!!.asImageBitmap(),
-                    contentDescription = payload.fileName,
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier.fillMaxSize(),
-                  )
+                  renderedPdfPages.forEachIndexed { idx, bmp ->
+                    if (!bmp.isRecycled) {
+                      val pageAspectRatio =
+                        (bmp.width.toFloat() / bmp.height.coerceAtLeast(1).toFloat())
+                          .coerceIn(0.45f, 2.2f)
+                      Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = Color.White,
+                        shadowElevation = 6.dp,
+                        border = BorderStroke(1.dp, colorScheme.outline.copy(alpha = 0.4f)),
+                        modifier =
+                          Modifier.fillMaxWidth()
+                            .aspectRatio(pageAspectRatio),
+                      ) {
+                        Image(
+                          bitmap = bmp.asImageBitmap(),
+                          contentDescription = "${payload.fileName} page ${idx + 1}",
+                          contentScale = ContentScale.Fit,
+                          modifier = Modifier.fillMaxSize(),
+                        )
+                      }
+                      if (totalPdfPageCount > 1) {
+                        Surface(
+                          shape = RoundedCornerShape(50),
+                          color = colorScheme.surfaceVariant,
+                        ) {
+                          Text(
+                            text = "Page ${idx + 1} of $totalPdfPageCount",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                          )
+                        }
+                      }
+                    }
+                  }
+                  if (totalPdfPageCount > renderedPdfPages.size) {
+                    Text(
+                      text = "Showing first ${renderedPdfPages.size} of $totalPdfPageCount pages. Use Save As or Download to view all pages.",
+                      style = MaterialTheme.typography.labelSmall,
+                      color = colorScheme.onSurfaceVariant,
+                    )
+                  }
                 }
               }
 
@@ -697,22 +732,39 @@ fun DocumentPreviewModal(
   }
 }
 
-private fun renderPdfFirstPage(pdfFile: File): Bitmap? {
-  if (!pdfFile.exists() || pdfFile.length() <= 0L) return null
+private const val MAX_PREVIEW_PDF_PAGES = 20
+
+private fun renderPdfPages(pdfFile: File): Pair<List<Bitmap>, Int> {
+  if (!pdfFile.exists() || pdfFile.length() <= 0L) return emptyList<Bitmap>() to 0
   return runCatching {
     ParcelFileDescriptor.open(pdfFile, ParcelFileDescriptor.MODE_READ_ONLY).use { descriptor ->
       PdfRenderer(descriptor).use { renderer ->
-        if (renderer.pageCount <= 0) return@use null
-        renderer.openPage(0).use { page ->
-          val scale = 2.5f
-          val width = (page.width * scale).toInt().coerceAtLeast(1)
-          val height = (page.height * scale).toInt().coerceAtLeast(1)
-          val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-          bitmap.eraseColor(AndroidColor.WHITE)
-          page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-          bitmap
+        val total = renderer.pageCount
+        if (total <= 0) return@use emptyList<Bitmap>() to 0
+        val countToRender = total.coerceAtMost(MAX_PREVIEW_PDF_PAGES)
+        val scale = if (countToRender <= 3) 2.2f else if (countToRender <= 8) 1.6f else 1.2f
+        val bitmaps = mutableListOf<Bitmap>()
+        for (i in 0 until countToRender) {
+          renderer.openPage(i).use { page ->
+            val maxDim = 2200
+            val rawW = (page.width * scale).toInt().coerceAtLeast(1)
+            val rawH = (page.height * scale).toInt().coerceAtLeast(1)
+            val factor =
+              if (rawW > maxDim || rawH > maxDim) {
+                maxDim.toFloat() / maxOf(rawW, rawH).toFloat()
+              } else {
+                1f
+              }
+            val width = (rawW * factor).toInt().coerceAtLeast(1)
+            val height = (rawH * factor).toInt().coerceAtLeast(1)
+            val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+            bitmap.eraseColor(AndroidColor.WHITE)
+            page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+            bitmaps.add(bitmap)
+          }
         }
+        bitmaps to total
       }
     }
-  }.getOrNull()
+  }.getOrDefault(emptyList<Bitmap>() to 0)
 }

@@ -7,6 +7,7 @@ import com.example.auth.VerifiedCustomerSession
 import com.example.data.ActivityAndServiceRepository
 import com.example.data.BookingRepository
 import com.example.data.CustomerLogTracker
+import com.example.data.CustomerVaultDocument
 import com.example.data.ServiceRequestItem
 import android.util.Log
 import com.example.ui.components.VerificationBadgeState
@@ -53,6 +54,10 @@ data class CustomerProfileUiState(
   val macError: String? = null,
   // Live submitted requests history from (default) Firestore
   val myRequests: List<ServiceRequestItem> = emptyList(),
+  // Real-time synced PDF Document Vault from customers/{userId}
+  val vaultDocuments: List<CustomerVaultDocument> = emptyList(),
+  val isLoadingDocuments: Boolean = false,
+  val vaultSyncActive: Boolean = false,
 )
 
 class CustomerProfileViewModel(
@@ -65,6 +70,7 @@ class CustomerProfileViewModel(
 
   private var activeSession: VerifiedCustomerSession? = null
   private var requestsJob: Job? = null
+  private var vaultJob: Job? = null
   private var boundKey: String? = null
   private val safeHandler = CoroutineExceptionHandler { _, throwable ->
     Log.w("CustomerProfileVM", "Recovered profile listener error: ${throwable.message}")
@@ -76,7 +82,7 @@ class CustomerProfileViewModel(
       return
     }
     val key = "${session.channel.apiKey}:${session.customerId.orEmpty()}:${session.identifier}"
-    if (boundKey == key && requestsJob?.isActive == true) return
+    if (boundKey == key && requestsJob?.isActive == true && vaultJob?.isActive == true) return
 
     activeSession = session
     boundKey = key
@@ -94,6 +100,7 @@ class CustomerProfileViewModel(
           if (initialMobile.length == 10) VerificationBadgeState.SUCCESS else state.profileMobileBadge,
         profileEmailBadge =
           if (initialEmail.isNotBlank()) VerificationBadgeState.SUCCESS else state.profileEmailBadge,
+        isLoadingDocuments = true,
       )
     }
 
@@ -107,11 +114,49 @@ class CustomerProfileViewModel(
             _uiState.update { it.copy(myRequests = list) }
           }
       }
+
+    vaultJob?.cancel()
+    vaultJob =
+      viewModelScope.launch(safeHandler) {
+        repository
+          .observeCustomerVault(session)
+          .catch { emit(null) }
+          .collect { snapshot ->
+            _uiState.update { state ->
+              val updatedMobile = state.mobile.ifBlank { snapshot?.mobile.orEmpty() }
+              val updatedEmail = state.email.ifBlank { snapshot?.email.orEmpty() }
+              state.copy(
+                customerName = state.customerName.ifBlank { snapshot?.customerName.orEmpty() },
+                userId = state.userId.ifBlank { snapshot?.userId.orEmpty() },
+                mobile = updatedMobile,
+                email = updatedEmail,
+                currentBuildingArea = state.currentBuildingArea.ifBlank { snapshot?.address.orEmpty() },
+                profileMobileBadge =
+                  if (updatedMobile.length == 10 && BookingRepository.INDIAN_MOBILE_REGEX.matches(updatedMobile)) {
+                    VerificationBadgeState.SUCCESS
+                  } else {
+                    state.profileMobileBadge
+                  },
+                profileEmailBadge =
+                  if (updatedEmail.isNotBlank() && BookingRepository.EMAIL_REGEX.matches(updatedEmail)) {
+                    VerificationBadgeState.SUCCESS
+                  } else {
+                    state.profileEmailBadge
+                  },
+                vaultDocuments = snapshot?.documents.orEmpty(),
+                isLoadingDocuments = false,
+                vaultSyncActive = true,
+              )
+            }
+          }
+      }
   }
 
   fun clearSession() {
     requestsJob?.cancel()
     requestsJob = null
+    vaultJob?.cancel()
+    vaultJob = null
     activeSession = null
     boundKey = null
     _uiState.value = CustomerProfileUiState()
