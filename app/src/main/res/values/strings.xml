@@ -100,7 +100,7 @@
     <string name="otp_change_email">Change Email</string>
     <string name="otp_resend_countdown">Resend in %1$ds</string>
     <string name="otp_resend_now">Resend OTP</string>
-    <string name="otp_provider_note">Secured by MSG91 OTP Widget (WhatsApp • SMS • Email)</string>
+    <string name="otp_provider_note">Secured by Firebase Phone Authentication &amp; Email OTP (No MSG91 Error 204)</string>
 
     <!-- Customer Dashboard -->
     <string name="dashboard_title">OneClick Fiber Account</string>

@@ -47,6 +47,16 @@ class OneClickApplication : Application(), ImageLoaderFactory {
       Log.e(TAG, "Notification channel init error (handled safely): ${e.message}", e)
     }
 
+    registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
+      override fun onActivityCreated(activity: android.app.Activity, savedInstanceState: android.os.Bundle?) { currentActivity = activity }
+      override fun onActivityStarted(activity: android.app.Activity) { currentActivity = activity }
+      override fun onActivityResumed(activity: android.app.Activity) { currentActivity = activity }
+      override fun onActivityPaused(activity: android.app.Activity) { if (currentActivity == activity) currentActivity = null }
+      override fun onActivityStopped(activity: android.app.Activity) { if (currentActivity == activity) currentActivity = null }
+      override fun onActivitySaveInstanceState(activity: android.app.Activity, outState: android.os.Bundle) {}
+      override fun onActivityDestroyed(activity: android.app.Activity) { if (currentActivity == activity) currentActivity = null }
+    })
+
     // Offload Firestore persistent cache warmup, Keystore session decryption, FCM topics,
     // PDF asset decoding, and WorkManager scheduling onto Dispatchers.IO for instant cold startup.
     startupScope.launch {
@@ -111,5 +121,8 @@ class OneClickApplication : Application(), ImageLoaderFactory {
 
   companion object {
     private const val TAG = "OneClickInit"
+
+    @Volatile
+    var currentActivity: android.app.Activity? = null
   }
 }

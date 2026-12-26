@@ -221,7 +221,7 @@ class CustomerLoginViewModel(
               isSendingOtp = false,
               identifierBadge = VerificationBadgeState.ERROR,
               identifierError =
-                error.localizedMessage ?: "No account found with these details. Please book a New Connection or contact Support (+91 7208749934).",
+                error.localizedMessage ?: "User Not Found. Please check your details, book a New Connection, or contact Support (+91 7208749934).",
             )
           }
         }
