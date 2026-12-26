@@ -510,7 +510,7 @@ class MainActivity : ComponentActivity() {
           viewModel(
             factory =
               viewModelFactory {
-                initializer { CustomerLoginViewModel(customerLogTracker) }
+                initializer { CustomerLoginViewModel(appInstance, customerLogTracker) }
               }
           )
         val loginUiState by loginViewModel.uiState.collectAsStateWithLifecycle()

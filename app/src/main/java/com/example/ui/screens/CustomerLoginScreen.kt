@@ -203,12 +203,11 @@ fun CustomerLoginScreen(
               Text(
                 text =
                   if (!uiState.otpSent) {
-                    if (isEmail) stringResource(id = R.string.otp_email_subtitle)
-                    else stringResource(id = R.string.otp_phone_subtitle)
+                    "Enter your User ID, Registered Mobile Number, or Email to receive a 6-digit OTP."
                   } else {
                     stringResource(
                       id = R.string.otp_enter_code_subtitle,
-                      if (isEmail) uiState.identifier else "+91 ${uiState.identifier}",
+                      uiState.identifier,
                     )
                   },
                 style = MaterialTheme.typography.bodyMedium,
@@ -244,32 +243,14 @@ fun CustomerLoginScreen(
                 value = uiState.identifier,
                 onValueChange = onIdentifierChange,
                 label = {
-                  Text(
-                    stringResource(
-                      id = if (isEmail) R.string.field_login_email else R.string.field_login_mobile
-                    )
-                  )
+                  Text("User ID, Mobile, or Email")
                 },
                 placeholder = {
-                  Text(
-                    stringResource(
-                      id = if (isEmail) R.string.field_email_hint else R.string.field_mobile_hint
-                    )
-                  )
+                  Text("Enter User ID, Mobile, or Email")
                 },
-                prefix =
-                  if (!isEmail) {
-                    {
-                      Text(
-                        text = "+91 ",
-                        color = colorScheme.onSurfaceVariant,
-                        style = MaterialTheme.typography.bodyLarge,
-                      )
-                    }
-                  } else null,
                 leadingIcon = {
                   Icon(
-                    imageVector = if (isEmail) Icons.Rounded.Email else Icons.Rounded.Phone,
+                    imageVector = Icons.Rounded.Phone,
                     contentDescription = null,
                     tint = colorScheme.primary,
                   )
@@ -289,7 +270,7 @@ fun CustomerLoginScreen(
                 singleLine = true,
                 keyboardOptions =
                   KeyboardOptions(
-                    keyboardType = if (isEmail) KeyboardType.Email else KeyboardType.Phone
+                    keyboardType = KeyboardType.Text
                   ),
                 colors =
                   OutlinedTextFieldDefaults.colors(

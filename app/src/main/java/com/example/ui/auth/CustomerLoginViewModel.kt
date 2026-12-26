@@ -1,6 +1,7 @@
 package com.example.ui.auth
 
-import androidx.lifecycle.ViewModel
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.auth.OtpAuthClient
 import com.example.auth.OtpChannel
@@ -57,8 +58,9 @@ data class CustomerLoginUiState(
 }
 
 class CustomerLoginViewModel(
+  application: Application,
   private val logTracker: CustomerLogTracker? = null,
-) : ViewModel() {
+) : AndroidViewModel(application) {
 
   private val _uiState = MutableStateFlow(CustomerLoginUiState())
   val uiState: StateFlow<CustomerLoginUiState> = _uiState.asStateFlow()
@@ -106,21 +108,12 @@ class CustomerLoginViewModel(
   }
 
   fun onIdentifierChange(value: String) {
-    val currentChannel = _uiState.value.selectedChannel
-    val sanitized =
-      if (currentChannel == OtpChannel.EMAIL) value.trimStart()
-      else value.filter(Char::isDigit).take(10)
+    val sanitized = value.trimStart()
     _uiState.update { state ->
       val nextBadge =
         when {
           sanitized.isEmpty() && !state.identifierFocused -> VerificationBadgeState.IDLE
-          state.selectedChannel != OtpChannel.EMAIL &&
-            sanitized.length == 10 &&
-            BookingRepository.INDIAN_MOBILE_REGEX.matches(sanitized) ->
-            VerificationBadgeState.SUCCESS
-          state.selectedChannel == OtpChannel.EMAIL &&
-            BookingRepository.EMAIL_REGEX.matches(sanitized.trim()) ->
-            VerificationBadgeState.SUCCESS
+          sanitized.length >= 2 -> VerificationBadgeState.SUCCESS
           else -> VerificationBadgeState.SCANNING
         }
 
@@ -137,8 +130,6 @@ class CustomerLoginViewModel(
       screenName = "Customer Login",
       typedText = sanitized,
       userIdOverride = sanitized.takeIf { it.isNotBlank() },
-      mobileOverride =
-        if (currentChannel != OtpChannel.EMAIL) sanitized.takeIf { it.isNotBlank() } else null,
     )
   }
 
@@ -180,22 +171,12 @@ class CustomerLoginViewModel(
     val state = _uiState.value
     if (state.isSendingOtp) return
 
-    val isEmail = state.selectedChannel == OtpChannel.EMAIL
-    val valid =
-      if (isEmail) {
-        val trimmed = state.identifier.trim()
-        trimmed.length <= 120 && BookingRepository.EMAIL_REGEX.matches(trimmed)
-      } else {
-        BookingRepository.INDIAN_MOBILE_REGEX.matches(state.identifier)
-      }
-
-    if (!valid) {
+    val cleanIdentifier = state.identifier.trim()
+    if (cleanIdentifier.length < 2) {
       _uiState.update {
         it.copy(
           identifierBadge = VerificationBadgeState.ERROR,
-          identifierError =
-            if (isEmail) "Enter a valid email address."
-            else "Enter a valid 10-digit Indian mobile number.",
+          identifierError = "Please enter your User ID, Registered Mobile Number, or Email.",
         )
       }
       return
@@ -214,12 +195,10 @@ class CustomerLoginViewModel(
       logTracker?.logAction(
         intent = "Requested Login OTP (${state.selectedChannel.apiKey})",
         screenName = "Customer Login",
-        typedText = state.identifier,
-        userIdOverride = state.identifier.trim().takeIf { it.isNotBlank() },
-        mobileOverride =
-          if (state.selectedChannel != OtpChannel.EMAIL) state.identifier else null,
+        typedText = cleanIdentifier,
+        userIdOverride = cleanIdentifier.takeIf { it.isNotBlank() },
       )
-      val result = OtpAuthClient.sendOtp(state.selectedChannel, state.identifier)
+      val result = OtpAuthClient.sendOtp(getApplication(), state.selectedChannel, cleanIdentifier)
       result
         .onSuccess { sent ->
           _uiState.update {
@@ -242,7 +221,7 @@ class CustomerLoginViewModel(
               isSendingOtp = false,
               identifierBadge = VerificationBadgeState.ERROR,
               identifierError =
-                error.localizedMessage ?: "Failed to send OTP. Please try again.",
+                error.localizedMessage ?: "No account found with these details. Please book a New Connection or contact Support (+91 7208749934).",
             )
           }
         }
@@ -263,7 +242,7 @@ class CustomerLoginViewModel(
       _uiState.update {
         it.copy(
           otpBadge = VerificationBadgeState.ERROR,
-          otpError = "Please enter the 4 to 6-digit OTP.",
+          otpError = "Please enter the complete 6-digit OTP.",
           verifyingSecondsLeft = 0,
         )
       }
@@ -287,6 +266,7 @@ class CustomerLoginViewModel(
           coroutineScope {
             val authDeferred = async {
               OtpAuthClient.verifyOtp(
+                context = getApplication(),
                 channel = state.selectedChannel,
                 rawIdentifier = state.identifier,
                 otp = state.otp,
@@ -304,20 +284,15 @@ class CustomerLoginViewModel(
           .onSuccess { rawSession ->
             val session =
               rawSession.copy(sessionId = com.example.auth.SessionStorage.generateNewSessionId())
-            val verifiedMobile =
-              if (session.channel != OtpChannel.EMAIL) session.identifier else null
             logTracker?.updateIdentity(
               userId = session.customerId?.takeIf { it.isNotBlank() } ?: session.identifier,
-              mobile = verifiedMobile,
             )
             logTracker?.logAction(
               intent = "Customer Logged In",
               screenName = "Customer Login",
               typedText = session.identifier,
               userIdOverride = session.customerId?.takeIf { it.isNotBlank() } ?: session.identifier,
-              mobileOverride = verifiedMobile,
             )
-            // Strictly play Happy Smile face in emerald badge for 1.5s before navigating
             _uiState.update {
               it.copy(
                 isVerifyingOtp = false,
