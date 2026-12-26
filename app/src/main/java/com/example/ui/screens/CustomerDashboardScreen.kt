@@ -68,6 +68,7 @@ import com.example.auth.VerifiedCustomerSession
 import com.example.data.CustomerAccountSummary
 import com.example.data.PlanHealthStatus
 import com.example.ui.components.LiveTechnicianTrackerCard
+import com.example.ui.components.NeighborRewardsSectionCard
 import com.example.ui.components.OneClickBackButton
 import com.example.ui.dashboard.CustomerDashboardUiState
 import com.example.ui.theme.VerificationErrorRed
@@ -92,6 +93,7 @@ fun CustomerDashboardScreen(
   onSupportClick: () -> Unit = {},
   onTrackBookingClick: () -> Unit = {},
   onHelpAndReferClick: () -> Unit = {},
+  onShareReferralWhatsApp: (channel: String) -> Unit = {},
   onLogoutClick: () -> Unit,
   onBackClick: () -> Unit = {},
   modifier: Modifier = Modifier,
@@ -395,6 +397,33 @@ fun CustomerDashboardScreen(
             )
           }
         }
+
+        val effectiveReferralCode =
+          remember(
+            dashboardState.summary.referralCode,
+            session.customerId,
+            session.identifier,
+          ) {
+            dashboardState.summary.referralCode.ifBlank {
+              CustomerAccountSummary.computeReferralCode(
+                userId = session.customerId.orEmpty(),
+                customerName = dashboardState.summary.customerName,
+                mobile = if (session.channel != OtpChannel.EMAIL) session.identifier else "",
+              )
+            }
+          }
+
+        NeighborRewardsSectionCard(
+          referralCode = effectiveReferralCode,
+          onShareWhatsAppLogged = onShareReferralWhatsApp,
+          onOpenError = { message ->
+            scope.launch {
+              snackbarHostState.currentSnackbarData?.dismiss()
+              snackbarHostState.showSnackbar(message = message, duration = SnackbarDuration.Short)
+            }
+          },
+          modifier = Modifier.testTag("dashboard_referral_card"),
+        )
 
         OutlinedButton(
           onClick = onHelpAndReferClick,

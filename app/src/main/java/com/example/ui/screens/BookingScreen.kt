@@ -36,6 +36,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Apartment
 import androidx.compose.material.icons.rounded.Badge
+import androidx.compose.material.icons.rounded.CardGiftcard
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudDone
@@ -131,6 +132,7 @@ fun BookingScreen(
   onSyncPartialLead: () -> Unit = {},
   onDetectLocation: () -> Unit,
   onGpsPermissionDenied: () -> Unit,
+  onReferralCodeChange: (String) -> Unit = {},
   onGatewaySelected: (PaymentGateway) -> Unit = {},
   onSubmitBooking: () -> Unit,
   modifier: Modifier = Modifier,
@@ -886,6 +888,37 @@ fun BookingScreen(
             }
           }
         }
+
+        OutlinedTextField(
+          value = uiState.referralCode,
+          onValueChange = onReferralCodeChange,
+          label = { Text(stringResource(id = R.string.booking_referral_field_label)) },
+          placeholder = { Text(stringResource(id = R.string.booking_referral_field_hint)) },
+          leadingIcon = {
+            Icon(
+              imageVector = Icons.Rounded.CardGiftcard,
+              contentDescription = null,
+              tint = VerificationSuccessEmerald,
+            )
+          },
+          supportingText =
+            if (uiState.referralCode.length >= 3) {
+              {
+                Text(
+                  text = stringResource(id = R.string.booking_referral_applied_helper),
+                  color = VerificationSuccessEmerald,
+                )
+              }
+            } else {
+              null
+            },
+          singleLine = true,
+          keyboardOptions =
+            KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
+          colors = bookingTextFieldColors(),
+          shape = MaterialTheme.shapes.medium,
+          modifier = Modifier.fillMaxWidth().testTag("booking_referral_input"),
+        )
 
         PaymentGatewaySelector(
           enabledGateways = uiState.enabledGateways,

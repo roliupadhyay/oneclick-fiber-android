@@ -291,7 +291,36 @@
     <string name="referral_code_label">Your Referral Code</string>
     <string name="referral_whatsapp_button">Invite via WhatsApp</string>
     <string name="referral_share_button">Share Invite Link</string>
-    <string name="referral_share_message">Switch to OneClick Internet Broadband (50–500 Mbps True FTTH in Kalyan East 421306)! Book your new connection @ ₹300/- &amp; use my referral code %1$s (I earn 1 Month FREE Internet once activated!). WhatsApp +91 7208749934 • https://oneclickinternetbroadbandservices.com</string>
+    <string name="referral_share_message">Switch to OneClick Internet Broadband (50–500 Mbps True FTTH in Kalyan East 421306)! Book your new connection @ ₹300/- using my referral code %1$s (I earn 1 Month FREE Internet once activated!). Book here: https://oneclickinternetbroadbandservices.com/?ref=%1$s • WhatsApp +91 7208749934</string>
+    <string name="referral_login_cta_title">Login to Get Your Personal Referral Code</string>
+    <string name="referral_login_cta_subtitle">Your unique referral code is generated automatically from your own User ID &amp; Name. Sign in once to start earning 1 Month FREE!</string>
+    <string name="referral_login_cta_button">Login to Unlock My Referral Code</string>
+    <string name="booking_referral_field_label">Referral Code (Optional)</string>
+    <string name="booking_referral_field_hint">e.g. OCF-XXXXXX (Earn referrer 1 Month FREE)</string>
+    <string name="booking_referral_applied_helper">Applied from referral link — your friend earns 1 Month FREE after activation!</string>
+
+    <!-- Self-Care Tools: Ookla Speedtest & Multi-Router Wi-Fi Password Changer -->
+    <string name="self_care_tools_heading">Self-Care Tools</string>
+    <string name="tool_speedtest_title">🚀 Live Speed Test (Ookla)</string>
+    <string name="tool_speedtest_subtitle">Measure real download, upload Mbps &amp; ping right inside the app</string>
+    <string name="speedtest_screen_title">Live Speed Test (Ookla)</string>
+    <string name="speedtest_screen_subtitle">Real-time download, upload &amp; ping check</string>
+    <string name="speedtest_reload_desc">Reload speed test</string>
+    <string name="speedtest_tip_banner">Tip: For 100–500 Mbps plans, connect to your 5 GHz Wi-Fi near the router for accurate results.</string>
+
+    <string name="tool_router_pwd_title">🔑 Change Wi-Fi Password</string>
+    <string name="tool_router_pwd_subtitle">Auto-detects router IP • Syrotech, Netlink, TP-Link, Tenda, D-Link</string>
+    <string name="router_pwd_screen_title">Change Wi-Fi Password</string>
+    <string name="router_pwd_screen_subtitle">Auto-detected router login &amp; step-by-step guide</string>
+    <string name="router_pwd_gateway_label">Router Gateway IP</string>
+    <string name="router_pwd_detected_badge">AUTO-DETECTED</string>
+    <string name="router_pwd_fallback_badge">FALLBACK IP</string>
+    <string name="router_pwd_brand_heading">Select Your Router Brand</string>
+    <string name="router_pwd_default_login_label">Default Admin Login Hint:</string>
+    <string name="router_pwd_steps_heading">3-Step Guide</string>
+    <string name="router_pwd_reload_desc">Reload router admin page</string>
+    <string name="router_pwd_rescan_desc">Re-detect Wi-Fi gateway IP</string>
+    <string name="router_pwd_offline_notice">Make sure your phone is connected to your home Wi-Fi router (not mobile data) to open the router admin page.</string>
     <string name="router_guide_heading">Offline Router Troubleshooting Guide</string>
     <string name="router_guide_raise_ticket">Still Facing Issue? Raise Support Ticket</string>
 
@@ -376,8 +405,8 @@
     <string name="neighbor_rewards_badge">NEIGHBOR REWARDS • 421306</string>
     <string name="neighbor_rewards_title">Refer a Neighbor &amp; Get 1 Month FREE Internet!</string>
     <string name="neighbor_rewards_subtitle">Invite friends in Ulhasnagar, Vitthalwadi &amp; Kalyan East to join OneClick Fiber. Once their connection activates, you get 1 Full Month Free credited automatically!</string>
-    <string name="neighbor_rewards_whatsapp_button">📲 Share on WhatsApp (English + मराठी / हिंदी)</string>
-    <string name="neighbor_rewards_trilingual_message">Switch to OneClick Fiber Broadband (50–500 Mbps True FTTH in Kalyan East, Ulhasnagar &amp; Vitthalwadi)! Book @ ₹300/- using my Referral Code: %1$s\n\nमराठी: तुमच्या घरी सुपरफास्ट OneClick Fiber कनेक्शन @ ₹300/- मध्ये बुक करा! रेफरल कोड: %1$s वापरा आणि मला 1 महिना मोफत इंटरनेट मिळवा!\n\nहिंदी: अपने घर सुपरफास्ट OneClick Fiber कनेक्शन @ ₹300/- में बुक करें! मेरा रेफरल कोड: %1$s इस्तेमाल करें!\n\nBook Now: https://oneclickinternetbroadbandservices.com</string>
+    <string name="neighbor_rewards_whatsapp_button">📲 Share Referral Link on WhatsApp</string>
+    <string name="neighbor_rewards_trilingual_message">Switch to OneClick Fiber Broadband (50–500 Mbps True FTTH in Kalyan East, Ulhasnagar &amp; Vitthalwadi)! Book @ ₹300/- using my Referral Code: %1$s\n\nमराठी: तुमच्या घरी सुपरफास्ट OneClick Fiber कनेक्शन @ ₹300/- मध्ये बुक करा! रेफरल कोड: %1$s वापरा आणि मला 1 महिना मोफत इंटरनेट मिळवा!\n\nहिंदी: अपने घर सुपरफास्ट OneClick Fiber कनेक्शन @ ₹300/- में बुक करें! मेरा रेफरल कोड: %1$s इस्तेमाल करें!\n\nBook Now: https://oneclickinternetbroadbandservices.com/?ref=%1$s</string>
 
     <string name="self_check_title">Fix No Internet / Red LOS Light</string>
     <string name="self_check_subtitle">Run this 2-step quick check before dispatching our local fiber technician</string>

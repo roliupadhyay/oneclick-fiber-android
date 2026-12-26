@@ -167,6 +167,7 @@ class BookingRepository(
     val cleanDocumentUrl =
       draft.documentUrl.trim().ifBlank { KycDocumentTypes.SHOW_AT_INSTALLATION }
     val safeLeadId = draft.leadId.replace(Regex("[^a-zA-Z0-9_\\-]"), "_")
+    val cleanReferralCode = CustomerAccountSummary.sanitizeReferralCode(draft.referralCode)
 
     val firestore = db ?: return Result.failure(IllegalStateException("Firestore service is unavailable."))
     val txnId = generateTxnId()
@@ -227,6 +228,7 @@ class BookingRepository(
           "documentType" to cleanDocumentType,
           "documentUrl" to cleanDocumentUrl,
           "showAtInstallation" to draft.showAtInstallation,
+          "referralCode" to cleanReferralCode.ifBlank { null },
           "createdAt" to FieldValue.serverTimestamp(),
           "updatedAt" to FieldValue.serverTimestamp(),
         )
@@ -257,6 +259,30 @@ class BookingRepository(
       }
       batch.commit().await()
 
+      if (cleanReferralCode.length >= 3) {
+        runCatching {
+          val referralPayload =
+            hashMapOf<String, Any>(
+              "referralCode" to cleanReferralCode,
+              "referredBookingId" to bookingRef.id,
+              "referredTrackId" to trackId,
+              "referredCustomerName" to cleanName,
+              "referredMobile" to cleanMobile,
+              "referredArea" to cleanArea,
+              "referredBuilding" to cleanBuilding,
+              "referredAmount" to KalyanEastData.CONNECTION_AMOUNT_INR.toLong(),
+              "referralUrl" to CustomerAccountSummary.buildReferralShareUrl(cleanReferralCode),
+              "status" to "Pending",
+              "rewardDays" to 30L,
+              "rewardLabel" to "1 Month FREE",
+              "source" to KycDocumentTypes.APP_SOURCE,
+              "createdAt" to FieldValue.serverTimestamp(),
+              "updatedAt" to FieldValue.serverTimestamp(),
+            )
+          firestore.collection(COLLECTION_REFERRALS).add(referralPayload).await()
+        }
+      }
+
       Result.success(
         BookingConfirmation(
           bookingId = bookingRef.id,
@@ -283,6 +309,7 @@ class BookingRepository(
           invoiceNo = invoiceNo,
           utr = txnId,
           paymentMethod = "PayU UPI",
+          referralCode = cleanReferralCode,
         )
       )
     } catch (e: CancellationException) {
@@ -812,6 +839,7 @@ class BookingRepository(
     const val COLLECTION_BOOKINGS = "bookings"
     const val COLLECTION_CUSTOMERS = "customers"
     const val COLLECTION_PARTIAL_LEADS = "partial_leads"
+    const val COLLECTION_REFERRALS = "referrals"
     val INDIAN_MOBILE_REGEX = Regex("^[6-9][0-9]{9}$")
     val EMAIL_REGEX = Regex("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$")
   }

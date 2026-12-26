@@ -54,6 +54,7 @@ data class ConnectionBooking(
   val completionOtp: String = "",
   val technicianStatus: String = STATUS_AWAITING_TECHNICIAN,
   val technicianName: String = "",
+  val referralCode: String = "",
   @ServerTimestamp val createdAt: Timestamp? = null,
   @ServerTimestamp val updatedAt: Timestamp? = null,
 ) {
@@ -88,6 +89,7 @@ data class BookingConfirmation(
   val invoiceNo: String = "",
   val utr: String = "",
   val paymentMethod: String = "PayU UPI",
+  val referralCode: String = "",
 )
 
 data class BookingDraft(
@@ -105,6 +107,7 @@ data class BookingDraft(
   val documentType: String,
   val documentUrl: String,
   val showAtInstallation: Boolean,
+  val referralCode: String = "",
 )
 
 data class PartialLeadDraft(

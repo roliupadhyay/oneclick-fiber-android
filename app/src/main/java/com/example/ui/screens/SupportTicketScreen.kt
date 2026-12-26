@@ -36,8 +36,10 @@ import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.ConfirmationNumber
 import androidx.compose.material.icons.rounded.Email
+import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.ReportProblem
 import androidx.compose.material.icons.rounded.Send
+import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -98,6 +100,8 @@ fun SupportTicketScreen(
   onSubmitClick: () -> Unit,
   submittingComplaintCategory: String? = null,
   onInstantComplaintClick: (category: String, priority: String, description: String) -> Unit = { _, _, _ -> },
+  onOpenSpeedTestClick: () -> Unit = {},
+  onOpenRouterPasswordClick: () -> Unit = {},
   modifier: Modifier = Modifier,
 ) {
   BackHandler { onBackClick() }
@@ -168,6 +172,44 @@ fun SupportTicketScreen(
           contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
           verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
+          // 0. Self-Care Tools (Live Ookla Speedtest & Multi-Router Wi-Fi Password Changer)
+          item(key = "support_self_care_tools", contentType = "self_care_tools") {
+            Column(
+              modifier = Modifier.fillMaxWidth(),
+              verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+              Text(
+                text = stringResource(id = R.string.self_care_tools_heading),
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                color = colorScheme.onBackground,
+              )
+
+              DirectContactActionCard(
+                title = stringResource(id = R.string.tool_speedtest_title),
+                subtitle = stringResource(id = R.string.tool_speedtest_subtitle),
+                icon = Icons.Rounded.Speed,
+                containerColor = colorScheme.primaryContainer.copy(alpha = 0.45f),
+                contentColor = colorScheme.onSurface,
+                borderColor = colorScheme.primary.copy(alpha = 0.5f),
+                iconTint = colorScheme.primary,
+                testTag = "support_speedtest_card",
+                onClick = onOpenSpeedTestClick,
+              )
+
+              DirectContactActionCard(
+                title = stringResource(id = R.string.tool_router_pwd_title),
+                subtitle = stringResource(id = R.string.tool_router_pwd_subtitle),
+                icon = Icons.Rounded.Key,
+                containerColor = colorScheme.secondaryContainer.copy(alpha = 0.45f),
+                contentColor = colorScheme.onSurface,
+                borderColor = colorScheme.secondary.copy(alpha = 0.5f),
+                iconTint = colorScheme.secondary,
+                testTag = "support_router_password_card",
+                onClick = onOpenRouterPasswordClick,
+              )
+            }
+          }
+
           // 1. Direct 1-Tap Contact Action Cards (WhatsApp, Call, Email)
           item(key = "support_direct_helpdesk", contentType = "helpdesk") {
             Column(

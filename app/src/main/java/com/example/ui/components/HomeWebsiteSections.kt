@@ -383,11 +383,18 @@ fun NeighborRewardsSectionCard(
   referralCode: String,
   onShareWhatsAppLogged: (channel: String) -> Unit,
   onOpenError: (String) -> Unit,
+  onLoginToUnlockClick: (() -> Unit)? = null,
   modifier: Modifier = Modifier,
 ) {
   val context = LocalContext.current
+  val cleanCode = referralCode.trim()
+  val hasPersonalCode = cleanCode.isNotBlank()
   val trilingualInvite =
-    stringResource(id = R.string.neighbor_rewards_trilingual_message, referralCode)
+    if (hasPersonalCode) {
+      stringResource(id = R.string.neighbor_rewards_trilingual_message, cleanCode)
+    } else {
+      ""
+    }
   val whatsappError = stringResource(id = R.string.whatsapp_open_error)
 
   Surface(
@@ -441,26 +448,35 @@ fun NeighborRewardsSectionCard(
             )
           }
 
-          Surface(
-            shape = RoundedCornerShape(50),
-            color = Color.White.copy(alpha = 0.14f),
-          ) {
-            Text(
-              text = referralCode,
-              style =
-                MaterialTheme.typography.labelSmall.copy(
-                  fontFamily = FontFamily.Monospace,
-                  fontWeight = FontWeight.ExtraBold,
-                ),
-              color = Color.White,
-              modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-              maxLines = 1,
-            )
+          if (hasPersonalCode) {
+            Surface(
+              shape = RoundedCornerShape(50),
+              color = Color.White.copy(alpha = 0.14f),
+            ) {
+              Text(
+                text = cleanCode,
+                style =
+                  MaterialTheme.typography.labelSmall.copy(
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.ExtraBold,
+                  ),
+                color = Color.White,
+                modifier =
+                  Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                    .testTag("neighbor_rewards_code_badge"),
+                maxLines = 1,
+              )
+            }
           }
         }
 
         Text(
-          text = stringResource(id = R.string.neighbor_rewards_title),
+          text =
+            if (hasPersonalCode) {
+              stringResource(id = R.string.neighbor_rewards_title)
+            } else {
+              stringResource(id = R.string.referral_login_cta_title)
+            },
           style =
             MaterialTheme.typography.titleLarge.copy(
               fontWeight = FontWeight.ExtraBold,
@@ -470,12 +486,17 @@ fun NeighborRewardsSectionCard(
         )
 
         Text(
-          text = stringResource(id = R.string.neighbor_rewards_subtitle),
+          text =
+            if (hasPersonalCode) {
+              stringResource(id = R.string.neighbor_rewards_subtitle)
+            } else {
+              stringResource(id = R.string.referral_login_cta_subtitle)
+            },
           style = MaterialTheme.typography.bodySmall.copy(lineHeight = 19.sp),
           color = Color.White.copy(alpha = 0.92f),
         )
 
-        // Vibrant green-to-gold gradient WhatsApp CTA button
+        // Vibrant green-to-gold gradient CTA button (Shares ?ref={code} if logged in, or opens Login)
         Surface(
           shape = RoundedCornerShape(14.dp),
           color = Color.Transparent,
@@ -495,13 +516,17 @@ fun NeighborRewardsSectionCard(
                 )
               )
               .clickable {
-                onShareWhatsAppLogged("WhatsApp (EN+MR+HI)")
-                val encoded = Uri.encode(trilingualInvite)
-                val uri = Uri.parse("https://wa.me/?text=$encoded")
-                try {
-                  context.startActivity(Intent(Intent.ACTION_VIEW, uri))
-                } catch (_: ActivityNotFoundException) {
-                  onOpenError(whatsappError)
+                if (hasPersonalCode) {
+                  onShareWhatsAppLogged("WhatsApp (EN+MR+HI)")
+                  val encoded = Uri.encode(trilingualInvite)
+                  val uri = Uri.parse("https://wa.me/?text=$encoded")
+                  try {
+                    context.startActivity(Intent(Intent.ACTION_VIEW, uri))
+                  } catch (_: ActivityNotFoundException) {
+                    onOpenError(whatsappError)
+                  }
+                } else {
+                  onLoginToUnlockClick?.invoke()
                 }
               }
               .testTag("neighbor_rewards_whatsapp_button"),
@@ -511,7 +536,12 @@ fun NeighborRewardsSectionCard(
             contentAlignment = Alignment.Center,
           ) {
             Text(
-              text = stringResource(id = R.string.neighbor_rewards_whatsapp_button),
+              text =
+                if (hasPersonalCode) {
+                  stringResource(id = R.string.neighbor_rewards_whatsapp_button)
+                } else {
+                  stringResource(id = R.string.referral_login_cta_button)
+                },
               style =
                 MaterialTheme.typography.labelLarge.copy(
                   fontWeight = FontWeight.ExtraBold,

@@ -247,96 +247,112 @@ fun RouterHelpAndReferralScreen(
                   }
                 }
 
-                Surface(
-                  shape = RoundedCornerShape(12.dp),
-                  color = colorScheme.background,
-                  border = BorderStroke(1.dp, colorScheme.primary.copy(alpha = 0.4f)),
-                  modifier = Modifier.fillMaxWidth(),
-                ) {
+                if (referralCode.isNotBlank()) {
+                  Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = colorScheme.background,
+                    border = BorderStroke(1.dp, colorScheme.primary.copy(alpha = 0.4f)),
+                    modifier = Modifier.fillMaxWidth(),
+                  ) {
+                    Row(
+                      modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+                      horizontalArrangement = Arrangement.SpaceBetween,
+                      verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                      Text(
+                        text = stringResource(id = R.string.referral_code_label),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colorScheme.onSurfaceVariant,
+                      )
+                      Text(
+                        text = referralCode,
+                        style =
+                          MaterialTheme.typography.titleMedium.copy(
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.Bold,
+                          ),
+                        color = colorScheme.primary,
+                        modifier = Modifier.testTag("referral_code_text"),
+                      )
+                    }
+                  }
+
                   Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                  ) {
+                    Button(
+                      onClick = {
+                        onReferralShared("WhatsApp")
+                        val encoded = Uri.encode(inviteMessage)
+                        val waIntent = Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/?text=$encoded"))
+                        runCatching { context.startActivity(waIntent) }
+                      },
+                      shape = MaterialTheme.shapes.medium,
+                      colors =
+                        ButtonDefaults.buttonColors(
+                          containerColor = VerificationSuccessEmerald,
+                          contentColor = colorScheme.background,
+                        ),
+                      modifier = Modifier.weight(1f).height(48.dp).testTag("referral_whatsapp_button"),
+                    ) {
+                      Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.Chat,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                      )
+                      Spacer(modifier = Modifier.size(6.dp))
+                      Text(
+                        text = stringResource(id = R.string.referral_whatsapp_button),
+                        style = MaterialTheme.typography.labelMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                      )
+                    }
+
+                    OutlinedButton(
+                      onClick = {
+                        onReferralShared("ShareSheet")
+                        val shareIntent =
+                          Intent(Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(Intent.EXTRA_TEXT, inviteMessage)
+                          }
+                        runCatching {
+                          context.startActivity(Intent.createChooser(shareIntent, "Share OneClick Fiber"))
+                        }
+                      },
+                      shape = MaterialTheme.shapes.medium,
+                      border = BorderStroke(1.25.dp, colorScheme.primary.copy(alpha = 0.7f)),
+                      colors = ButtonDefaults.outlinedButtonColors(contentColor = colorScheme.primary),
+                      modifier = Modifier.weight(1f).height(48.dp).testTag("referral_share_button"),
+                    ) {
+                      Icon(
+                        imageVector = Icons.Rounded.Share,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                      )
+                      Spacer(modifier = Modifier.size(6.dp))
+                      Text(
+                        text = stringResource(id = R.string.referral_share_button),
+                        style = MaterialTheme.typography.labelMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                      )
+                    }
+                  }
+                } else {
+                  Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = colorScheme.background,
+                    border = BorderStroke(1.dp, colorScheme.outline),
+                    modifier = Modifier.fillMaxWidth(),
                   ) {
                     Text(
-                      text = stringResource(id = R.string.referral_code_label),
+                      text = stringResource(id = R.string.referral_login_cta_subtitle),
                       style = MaterialTheme.typography.bodySmall,
                       color = colorScheme.onSurfaceVariant,
-                    )
-                    Text(
-                      text = referralCode,
-                      style =
-                        MaterialTheme.typography.titleMedium.copy(
-                          fontFamily = FontFamily.Monospace,
-                          fontWeight = FontWeight.Bold,
-                        ),
-                      color = colorScheme.primary,
-                      modifier = Modifier.testTag("referral_code_text"),
-                    )
-                  }
-                }
-
-                Row(
-                  modifier = Modifier.fillMaxWidth(),
-                  horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                  Button(
-                    onClick = {
-                      onReferralShared("WhatsApp")
-                      val encoded = Uri.encode(inviteMessage)
-                      val waIntent = Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/?text=$encoded"))
-                      runCatching { context.startActivity(waIntent) }
-                    },
-                    shape = MaterialTheme.shapes.medium,
-                    colors =
-                      ButtonDefaults.buttonColors(
-                        containerColor = VerificationSuccessEmerald,
-                        contentColor = colorScheme.background,
-                      ),
-                    modifier = Modifier.weight(1f).height(48.dp).testTag("referral_whatsapp_button"),
-                  ) {
-                    Icon(
-                      imageVector = Icons.AutoMirrored.Rounded.Chat,
-                      contentDescription = null,
-                      modifier = Modifier.size(18.dp),
-                    )
-                    Spacer(modifier = Modifier.size(6.dp))
-                    Text(
-                      text = stringResource(id = R.string.referral_whatsapp_button),
-                      style = MaterialTheme.typography.labelMedium,
-                      maxLines = 1,
-                      overflow = TextOverflow.Ellipsis,
-                    )
-                  }
-
-                  OutlinedButton(
-                    onClick = {
-                      onReferralShared("ShareSheet")
-                      val shareIntent =
-                        Intent(Intent.ACTION_SEND).apply {
-                          type = "text/plain"
-                          putExtra(Intent.EXTRA_TEXT, inviteMessage)
-                        }
-                      runCatching {
-                        context.startActivity(Intent.createChooser(shareIntent, "Share OneClick Fiber"))
-                      }
-                    },
-                    shape = MaterialTheme.shapes.medium,
-                    border = BorderStroke(1.25.dp, colorScheme.primary.copy(alpha = 0.7f)),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = colorScheme.primary),
-                    modifier = Modifier.weight(1f).height(48.dp).testTag("referral_share_button"),
-                  ) {
-                    Icon(
-                      imageVector = Icons.Rounded.Share,
-                      contentDescription = null,
-                      modifier = Modifier.size(18.dp),
-                    )
-                    Spacer(modifier = Modifier.size(6.dp))
-                    Text(
-                      text = stringResource(id = R.string.referral_share_button),
-                      style = MaterialTheme.typography.labelMedium,
-                      maxLines = 1,
-                      overflow = TextOverflow.Ellipsis,
+                      modifier = Modifier.padding(14.dp),
                     )
                   }
                 }

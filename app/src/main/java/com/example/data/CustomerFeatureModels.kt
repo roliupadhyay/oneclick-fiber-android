@@ -33,13 +33,64 @@ data class CustomerAccountSummary(
     get() = activePlanName.isNotBlank() || expiryDate != null || speedMbps > 0
 
   val referralCode: String
-    get() {
-      val seed =
-        userId.trim().replace(Regex("[^a-zA-Z0-9]"), "").uppercase().takeIf { it.length >= 4 }
-          ?: mobile.filter(Char::isDigit).takeLast(4).takeIf { it.length == 4 }
-          ?: "KLYNE"
-      return "OCF-$seed"
+    get() =
+      computeReferralCode(
+        userId = userId,
+        customerName = customerName,
+        mobile = mobile,
+      )
+
+  val hasPersonalReferralCode: Boolean
+    get() = referralCode.isNotBlank()
+
+  val referralShareUrl: String
+    get() = buildReferralShareUrl(referralCode)
+
+  companion object {
+    const val REFERRAL_BASE_URL = "https://oneclickinternetbroadbandservices.com"
+
+    fun computeReferralCode(
+      userId: String,
+      customerName: String = "",
+      mobile: String = "",
+    ): String {
+      val cleanUserId = userId.trim().replace(Regex("[^a-zA-Z0-9]"), "").uppercase()
+      if (cleanUserId.isNotEmpty()) {
+        return "OCF-${cleanUserId.take(6)}"
+      }
+      val cleanName = customerName.trim().replace(Regex("[^a-zA-Z0-9]"), "").uppercase()
+      if (cleanName.isNotEmpty()) {
+        return "OCF-${cleanName.take(6)}"
+      }
+      val digits = mobile.filter(Char::isDigit).takeLast(6)
+      if (digits.length >= 4) {
+        return "OCF-$digits"
+      }
+      return ""
     }
+
+    fun sanitizeReferralCode(raw: String?): String {
+      if (raw.isNullOrBlank()) return ""
+      return raw.trim()
+        .uppercase()
+        .replace(Regex("[^A-Z0-9\\-]"), "")
+        .take(20)
+    }
+
+    fun buildReferralShareUrl(referralCode: String): String {
+      val clean = sanitizeReferralCode(referralCode)
+      return if (clean.isNotEmpty()) {
+        "$REFERRAL_BASE_URL/?ref=$clean"
+      } else {
+        REFERRAL_BASE_URL
+      }
+    }
+
+    fun extractReferralCodeFromUri(uri: android.net.Uri?): String? {
+      val raw = uri?.getQueryParameter("ref") ?: return null
+      return sanitizeReferralCode(raw).takeIf { it.length >= 3 }
+    }
+  }
 }
 
 @Keep

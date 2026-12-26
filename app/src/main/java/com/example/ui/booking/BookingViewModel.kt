@@ -9,6 +9,7 @@ import com.example.data.ActivityAndServiceRepository
 import com.example.data.BookingConfirmation
 import com.example.data.BookingDraft
 import com.example.data.BookingRepository
+import com.example.data.CustomerAccountSummary
 import com.example.data.CustomerLogTracker
 import com.example.data.KalyanEastData
 import com.example.data.KycDocumentTypes
@@ -81,6 +82,7 @@ data class BookingUiState(
   val enabledGateways: List<PaymentGateway> = PaymentGatewaysConfig().enabledGateways(),
   val selectedGateway: PaymentGateway? = PaymentGateway.PAYU,
   val inAppCheckoutSession: InAppCheckoutSession? = null,
+  val referralCode: String = "",
 ) {
   companion object {
     fun newLeadId(): String = "lead_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(8)}"
@@ -116,6 +118,18 @@ class BookingViewModel(
       } else {
         state
       }
+    }
+  }
+
+  fun onReferralCodeChange(value: String) {
+    val sanitized = CustomerAccountSummary.sanitizeReferralCode(value)
+    _uiState.update { it.copy(referralCode = sanitized, submitError = null) }
+  }
+
+  fun prefillReferralCode(rawCode: String?) {
+    val sanitized = CustomerAccountSummary.sanitizeReferralCode(rawCode)
+    if (sanitized.length >= 3) {
+      _uiState.update { it.copy(referralCode = sanitized) }
     }
   }
 
@@ -685,6 +699,7 @@ class BookingViewModel(
           documentType = state.documentType,
           documentUrl = resolvedDocumentUrl,
           showAtInstallation = effectiveShowAtInstall,
+          referralCode = state.referralCode,
         )
 
       val saveResult = repository.createBooking(draft)
@@ -883,15 +898,17 @@ class BookingViewModel(
     )
   }
 
-  fun resetForm() {
+  fun resetForm(preserveReferralCode: Boolean = false) {
     silentLocationChecked = false
     val currentConfig = _uiState.value.gatewayConfig
+    val savedRef = if (preserveReferralCode) _uiState.value.referralCode else ""
     _uiState.value =
       BookingUiState(
         leadId = BookingUiState.newLeadId(),
         gatewayConfig = currentConfig,
         enabledGateways = currentConfig.enabledGateways(),
         selectedGateway = currentConfig.resolveSelectedGateway(_uiState.value.selectedGateway),
+        referralCode = savedRef,
       )
   }
 }

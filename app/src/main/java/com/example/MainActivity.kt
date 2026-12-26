@@ -57,6 +57,7 @@ import com.example.auth.SingleDeviceSessionManager
 import com.example.auth.VerifiedCustomerSession
 import com.example.data.ActivityAndServiceRepository
 import com.example.data.BookingRepository
+import com.example.data.CustomerAccountSummary
 import com.example.data.CustomerLogTracker
 import com.example.data.OneClickLinks
 import com.example.data.PaymentRecord
@@ -103,8 +104,10 @@ import com.example.ui.screens.FiberPlansScreen
 import com.example.ui.screens.InstallationTrackerScreen
 import com.example.ui.screens.InAppPaymentScreen
 import com.example.ui.screens.OneClickHomeScreen
+import com.example.ui.screens.OoklaSpeedTestScreen
 import com.example.ui.screens.ReceiptScreen
 import com.example.ui.screens.RouterHelpAndReferralScreen
+import com.example.ui.screens.RouterPasswordChangerScreen
 import com.example.ui.screens.SupportTicketScreen
 import com.example.ui.screens.WifiRadarScreen
 import com.example.ui.support.SupportViewModel
@@ -124,6 +127,8 @@ enum class AppScreen {
   RENEW,
   VIEW_BILL,
   SUPPORT,
+  SPEED_TEST,
+  ROUTER_PASSWORD,
   TRACKER,
   HELP_REFER,
   WIFI_RADAR,
@@ -139,6 +144,7 @@ class MainActivity : ComponentActivity() {
   private var openUpdateOnLaunch = mutableStateOf(false)
   private var openRenewOnLaunch = mutableStateOf(false)
   private var pendingPayUReturn = mutableStateOf<PayUReturnPayload?>(null)
+  private var pendingReferralCode = mutableStateOf<String?>(null)
 
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
@@ -155,6 +161,9 @@ class MainActivity : ComponentActivity() {
     }
     PayUReturnHandler.parseReturnIntent(intent)?.let {
       pendingPayUReturn.value = it
+    }
+    CustomerAccountSummary.extractReferralCodeFromUri(intent?.data)?.let { code ->
+      pendingReferralCode.value = code
     }
 
     enableEdgeToEdge(
@@ -422,6 +431,15 @@ class MainActivity : ComponentActivity() {
         LaunchedEffect(paymentGatewaysConfig) {
           bookingViewModel.applyGatewayConfig(paymentGatewaysConfig)
           plansViewModel.applyGatewayConfig(paymentGatewaysConfig)
+        }
+
+        val incomingReferralCode by pendingReferralCode
+        LaunchedEffect(incomingReferralCode) {
+          val ref = incomingReferralCode ?: return@LaunchedEffect
+          pendingReferralCode.value = null
+          bookingViewModel.resetForm(preserveReferralCode = false)
+          bookingViewModel.prefillReferralCode(ref)
+          setCurrentScreen(AppScreen.BOOKING)
         }
 
         LaunchedEffect(activeSession) {
@@ -768,6 +786,8 @@ class MainActivity : ComponentActivity() {
           when {
             currentScreen == AppScreen.VIEW_BILL -> "VIEW_BILL"
             currentScreen == AppScreen.SUPPORT -> "SUPPORT"
+            currentScreen == AppScreen.SPEED_TEST -> "SPEED_TEST"
+            currentScreen == AppScreen.ROUTER_PASSWORD -> "ROUTER_PASSWORD"
             currentScreen == AppScreen.PROFILE && activeSession != null -> "PROFILE"
             currentScreen == AppScreen.PROFILE && activeSession == null -> "LOGIN"
             currentScreen == AppScreen.TRACKER -> "TRACKER"
@@ -785,7 +805,7 @@ class MainActivity : ComponentActivity() {
         val currentTab = when (currentScreen) {
           AppScreen.PLANS, AppScreen.RENEW -> AppBottomTab.PLANS
           AppScreen.VIEW_BILL, AppScreen.TRACKER -> AppBottomTab.BILLS
-          AppScreen.SUPPORT -> AppBottomTab.SUPPORT
+          AppScreen.SUPPORT, AppScreen.SPEED_TEST, AppScreen.ROUTER_PASSWORD -> AppBottomTab.SUPPORT
           AppScreen.DASHBOARD, AppScreen.LOGIN, AppScreen.PROFILE -> AppBottomTab.ACCOUNT
           else -> AppBottomTab.HOME
         }
@@ -811,6 +831,9 @@ class MainActivity : ComponentActivity() {
               )
             "VIEW_BILL" -> customerLogTracker.logScreenView("View Bill", "Viewing View Bill")
             "WIFI_RADAR" -> customerLogTracker.logScreenView("Wi-Fi Radar", "Viewing Wi-Fi Radar")
+            "SPEED_TEST" -> customerLogTracker.logScreenView("Ookla Speed Test", "Running Ookla Speed Test")
+            "ROUTER_PASSWORD" ->
+              customerLogTracker.logScreenView("Wi-Fi Password Changer", "Opening Router Admin Page")
             "SUPPORT" -> customerLogTracker.logScreenView("Complaint", "Viewing Complaint")
             "TRACKER" -> customerLogTracker.logScreenView("Track Connection", "Viewing Track Booking")
             "LOGIN" -> customerLogTracker.logScreenView("Customer Login", "Viewing Customer Login")
@@ -1022,6 +1045,26 @@ class MainActivity : ComponentActivity() {
                     onSubmitClick = supportViewModel::submitTicket,
                     submittingComplaintCategory = submittingComplaintCategory,
                     onInstantComplaintClick = ::submitInstantComplaint,
+                    onOpenSpeedTestClick = {
+                      setPreviousScreen(AppScreen.SUPPORT)
+                      setCurrentScreen(AppScreen.SPEED_TEST)
+                    },
+                    onOpenRouterPasswordClick = {
+                      setPreviousScreen(AppScreen.SUPPORT)
+                      setCurrentScreen(AppScreen.ROUTER_PASSWORD)
+                    },
+                  )
+                }
+
+                "SPEED_TEST" -> {
+                  OoklaSpeedTestScreen(
+                    onBackClick = ::navigateBack,
+                  )
+                }
+
+                "ROUTER_PASSWORD" -> {
+                  RouterPasswordChangerScreen(
+                    onBackClick = ::navigateBack,
                   )
                 }
 
@@ -1046,11 +1089,23 @@ class MainActivity : ComponentActivity() {
 
                 "HELP_REFER" -> {
                   val summary = dashboardUiState.summary
+                  val session = activeSession
+                  val personalReferralCode =
+                    summary.referralCode.ifBlank {
+                      if (session != null) {
+                        CustomerAccountSummary.computeReferralCode(
+                          userId = session.customerId.orEmpty(),
+                          customerName = summary.customerName,
+                          mobile = if (session.channel != OtpChannel.EMAIL) session.identifier else "",
+                        )
+                      } else {
+                        ""
+                      }
+                    }
                   RouterHelpAndReferralScreen(
-                    referralCode = summary.referralCode,
+                    referralCode = personalReferralCode,
                     onBackClick = ::navigateBack,
                     onReferralShared = { channel ->
-                      val session = activeSession
                       if (session != null) {
                         appScope.launch {
                           activityRepository.logActivity(
@@ -1061,7 +1116,7 @@ class MainActivity : ComponentActivity() {
                               if (session.channel != OtpChannel.EMAIL) session.identifier
                               else summary.mobile,
                             email = if (session.channel == OtpChannel.EMAIL) session.identifier else "",
-                            details = "Shared referral code ${summary.referralCode} via $channel",
+                            details = "Shared referral code $personalReferralCode via $channel (${CustomerAccountSummary.buildReferralShareUrl(personalReferralCode)})",
                             status = "Logged",
                           )
                         }
@@ -1211,6 +1266,39 @@ class MainActivity : ComponentActivity() {
                       onSupportClick = { openSupport(AppScreen.DASHBOARD) },
                       onTrackBookingClick = { openTracker(AppScreen.DASHBOARD) },
                       onHelpAndReferClick = { openHelpAndRefer(AppScreen.DASHBOARD) },
+                      onShareReferralWhatsApp = { channel ->
+                        val summary = dashboardUiState.summary
+                        val personalCode =
+                          summary.referralCode.ifBlank {
+                            CustomerAccountSummary.computeReferralCode(
+                              userId = session.customerId.orEmpty(),
+                              customerName = summary.customerName,
+                              mobile =
+                                if (session.channel != OtpChannel.EMAIL) session.identifier else "",
+                            )
+                          }
+                        customerLogTracker.logAction(
+                          intent = "Shared Neighbor Referral ($channel)",
+                          screenName = "Dashboard",
+                          typedText = personalCode,
+                        )
+                        appScope.launch {
+                          activityRepository.logActivity(
+                            type = SupportRepository.TYPE_REFERRAL_SHARED,
+                            customerName = summary.customerName.ifBlank { session.identifier },
+                            userId = summary.userId.ifBlank { session.customerId.orEmpty() },
+                            mobile =
+                              if (session.channel != OtpChannel.EMAIL) session.identifier
+                              else summary.mobile,
+                            email =
+                              if (session.channel == OtpChannel.EMAIL) session.identifier
+                              else summary.email,
+                            details =
+                              "Shared Neighbor Rewards referral code $personalCode via $channel (${CustomerAccountSummary.buildReferralShareUrl(personalCode)})",
+                            status = "Logged",
+                          )
+                        }
+                      },
                       onLogoutClick = {
                         val departingSession = activeSession
                         pendingPostLoginScreenName = null
@@ -1324,12 +1412,32 @@ class MainActivity : ComponentActivity() {
                     onSyncPartialLead = { bookingViewModel.syncPartialLead(context) },
                     onDetectLocation = { bookingViewModel.detectLocation(context) },
                     onGpsPermissionDenied = bookingViewModel::onGpsPermissionDenied,
+                    onReferralCodeChange = bookingViewModel::onReferralCodeChange,
                     onGatewaySelected = bookingViewModel::selectGateway,
                     onSubmitBooking = { bookingViewModel.submitBookingAndPay(context) },
                   )
                 }
 
                 else -> {
+                  val sessionSnapshot = activeSession
+                  val homeSummary = dashboardUiState.summary
+                  val personalReferralCode =
+                    homeSummary.referralCode.ifBlank {
+                      if (sessionSnapshot != null) {
+                        CustomerAccountSummary.computeReferralCode(
+                          userId = sessionSnapshot.customerId.orEmpty(),
+                          customerName = homeSummary.customerName,
+                          mobile =
+                            if (sessionSnapshot.channel != OtpChannel.EMAIL) {
+                              sessionSnapshot.identifier
+                            } else {
+                              ""
+                            },
+                        )
+                      } else {
+                        ""
+                      }
+                    }
                   OneClickHomeScreen(
                     versionName = BuildConfig.VERSION_NAME,
                     notices = homeHubState.notices,
@@ -1343,7 +1451,7 @@ class MainActivity : ComponentActivity() {
                       homeHubViewModel.openNoticeSheet()
                     },
                     onBookNowClick = {
-                      bookingViewModel.resetForm()
+                      bookingViewModel.resetForm(preserveReferralCode = true)
                       setCurrentScreen(AppScreen.BOOKING)
                     },
                     onCustomerLoginClick = {
@@ -1414,19 +1522,19 @@ class MainActivity : ComponentActivity() {
                     },
                     onSupportClick = { openSupport(AppScreen.HOME) },
                     customerDisplayName = dashboardUiState.summary.customerName,
-                    referralCode = dashboardUiState.summary.referralCode,
+                    referralCode = personalReferralCode,
                     onShareReferralWhatsApp = { channel ->
                       val session = activeSession
                       val summary = dashboardUiState.summary
                       customerLogTracker.logAction(
                         intent = "Shared Neighbor Referral ($channel)",
                         screenName = "Home",
-                        typedText = summary.referralCode,
+                        typedText = personalReferralCode,
                       )
                       appScope.launch {
                         activityRepository.logActivity(
                           type = SupportRepository.TYPE_REFERRAL_SHARED,
-                          customerName = summary.customerName.ifBlank { "Guest Referrer" },
+                          customerName = summary.customerName.ifBlank { session?.identifier ?: "Customer" },
                           userId = summary.userId.ifBlank { session?.customerId.orEmpty() },
                           mobile =
                             if (session != null && session.channel != OtpChannel.EMAIL) {
@@ -1438,7 +1546,7 @@ class MainActivity : ComponentActivity() {
                             if (session?.channel == OtpChannel.EMAIL) session.identifier
                             else summary.email,
                           details =
-                            "Shared Neighbor Rewards referral code ${summary.referralCode} via $channel (${OneClickLinks.WEBSITE_URL})",
+                            "Shared Neighbor Rewards referral code $personalReferralCode via $channel (${CustomerAccountSummary.buildReferralShareUrl(personalReferralCode)})",
                           status = "Logged",
                         )
                       }
@@ -1604,6 +1712,9 @@ class MainActivity : ComponentActivity() {
     }
     PayUReturnHandler.parseReturnIntent(intent)?.let {
       pendingPayUReturn.value = it
+    }
+    CustomerAccountSummary.extractReferralCodeFromUri(intent?.data)?.let { code ->
+      pendingReferralCode.value = code
     }
   }
 }

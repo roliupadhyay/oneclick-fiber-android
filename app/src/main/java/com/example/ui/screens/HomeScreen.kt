@@ -142,7 +142,7 @@ fun OneClickHomeScreen(
   onWifiRadarClick: () -> Unit = {},
   onSupportClick: () -> Unit = {},
   customerDisplayName: String = "",
-  referralCode: String = "OCF-KLYNE",
+  referralCode: String = "",
   onShareReferralWhatsApp: (channel: String) -> Unit = {},
   submittingComplaintCategory: String? = null,
   instantTicketResult: Pair<String, SupportTicketCreatedResult>? = null,
@@ -349,6 +349,7 @@ fun OneClickHomeScreen(
             NeighborRewardsSectionCard(
               referralCode = referralCode,
               onShareWhatsAppLogged = onShareReferralWhatsApp,
+              onLoginToUnlockClick = { onCustomerLoginClick?.invoke() },
               onOpenError = { message ->
                 scope.launch {
                   snackbarHostState.currentSnackbarData?.dismiss()
