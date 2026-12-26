@@ -653,6 +653,17 @@ class MainActivity : ComponentActivity() {
           }
           receiptViewModel.recordVerifiedPayment(savedPayment)
           compactReceiptPayment = savedPayment
+          customerLogTracker.logAction(
+            intent = "Payment Completed (${savedPayment.displayTrackId})",
+            screenName = "Checkout Return",
+            typedText = savedPayment.displayInvoiceNo,
+            selectedPlan = savedPayment.planName.ifBlank { null },
+            userIdOverride = savedPayment.userId.ifBlank { null },
+            customerNameOverride = savedPayment.customerName.ifBlank { null },
+            mobileOverride = savedPayment.mobile.ifBlank { null },
+            trackIdOverride = savedPayment.displayTrackId,
+            isTestPaymentOverride = savedPayment.isStrictTestTransaction,
+          )
           if (!savedPayment.isPendingStatus) {
             appScope.launch { ReceiptAlertClient.sendReceiptAlert(savedPayment) }
           }
@@ -965,6 +976,17 @@ class MainActivity : ComponentActivity() {
                       if (verifiedRecord != null) {
                         receiptViewModel.recordVerifiedPayment(verifiedRecord)
                         compactReceiptPayment = verifiedRecord
+                        customerLogTracker.logAction(
+                          intent = "Booking Payment Completed (${verifiedRecord.displayTrackId})",
+                          screenName = "InApp Checkout",
+                          typedText = verifiedRecord.displayInvoiceNo,
+                          selectedPlan = verifiedRecord.planName.ifBlank { null },
+                          userIdOverride = verifiedRecord.userId.ifBlank { null },
+                          customerNameOverride = verifiedRecord.customerName.ifBlank { null },
+                          mobileOverride = verifiedRecord.mobile.ifBlank { null },
+                          trackIdOverride = verifiedRecord.displayTrackId,
+                          isTestPaymentOverride = verifiedRecord.isStrictTestTransaction,
+                        )
                         if (!verifiedRecord.isPendingStatus) {
                           launch { ReceiptAlertClient.sendReceiptAlert(verifiedRecord) }
                         }
@@ -988,6 +1010,17 @@ class MainActivity : ComponentActivity() {
                           )
                         receiptViewModel.recordVerifiedPayment(verifiedRecord)
                         compactReceiptPayment = verifiedRecord
+                        customerLogTracker.logAction(
+                          intent = "Renewal Payment Completed (${verifiedRecord.displayTrackId})",
+                          screenName = "InApp Checkout",
+                          typedText = verifiedRecord.displayInvoiceNo,
+                          selectedPlan = verifiedRecord.planName.ifBlank { null },
+                          userIdOverride = verifiedRecord.userId.ifBlank { null },
+                          customerNameOverride = verifiedRecord.customerName.ifBlank { null },
+                          mobileOverride = verifiedRecord.mobile.ifBlank { null },
+                          trackIdOverride = verifiedRecord.displayTrackId,
+                          isTestPaymentOverride = verifiedRecord.isStrictTestTransaction,
+                        )
                         if (!verifiedRecord.isPendingStatus) {
                           launch { ReceiptAlertClient.sendReceiptAlert(verifiedRecord) }
                         }

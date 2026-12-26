@@ -61,7 +61,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.data.PaymentRecord
+import com.example.data.TestPaymentCleanup
 import com.example.payment.ReceiptAlertClient
+import com.example.ui.theme.GoldAmber
 import com.example.ui.theme.VerificationSuccessEmerald
 
 private const val AUTO_OPEN_A4_DELAY_MS = 2500
@@ -240,6 +242,23 @@ fun CompactPaymentReceiptDialog(
                   style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.ExtraBold),
                   color = colorScheme.primary,
                   modifier = Modifier.testTag("compact_receipt_amount"),
+                )
+              }
+            }
+
+            if (payment.isStrictTestTransaction) {
+              Surface(
+                shape = RoundedCornerShape(50),
+                color = GoldAmber.copy(alpha = 0.14f),
+                border = BorderStroke(1.dp, GoldAmber.copy(alpha = 0.45f)),
+                modifier = Modifier.testTag("test_payment_auto_delete_badge"),
+              ) {
+                Text(
+                  text = TestPaymentCleanup.AUTO_DELETE_BADGE_LABEL,
+                  style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                  color = Color(0xFFB45309),
+                  modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                  maxLines = 1,
                 )
               }
             }

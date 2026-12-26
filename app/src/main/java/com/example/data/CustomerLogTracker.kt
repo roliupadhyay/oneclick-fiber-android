@@ -144,6 +144,8 @@ class CustomerLogTracker(
     customerNameOverride: String? = null,
     mobileOverride: String? = null,
     locationOverride: String? = null,
+    trackIdOverride: String? = null,
+    isTestPaymentOverride: Boolean? = null,
   ) {
     scope.launch {
       writeLogDocument(
@@ -155,6 +157,8 @@ class CustomerLogTracker(
         customerNameOverride = customerNameOverride,
         mobileOverride = mobileOverride,
         locationOverride = locationOverride,
+        trackIdOverride = trackIdOverride,
+        isTestPaymentOverride = isTestPaymentOverride,
       )
     }
   }
@@ -224,6 +228,8 @@ class CustomerLogTracker(
     customerNameOverride: String?,
     mobileOverride: String?,
     locationOverride: String?,
+    trackIdOverride: String? = null,
+    isTestPaymentOverride: Boolean? = null,
   ) {
     val db = firestoreProvider() ?: return
     val snapshot = contextRef.get()
@@ -241,6 +247,17 @@ class CustomerLogTracker(
       selectedPlan?.trim()?.takeIf { it.isNotBlank() } ?: snapshot.selectedPlan
     val resolvedLocation =
       locationOverride?.trim()?.takeIf { it.isNotBlank() } ?: snapshot.location
+    val cleanTrackId = trackIdOverride?.trim().orEmpty()
+    val typedTestTrack =
+      TEST_TRACK_EXTRACT_REGEX.find(typedText)?.value
+        ?: TEST_TRACK_EXTRACT_REGEX.find(intent)?.value
+
+    val isTestLog =
+      isTestPaymentOverride == true ||
+        TestPaymentCleanup.isTestTransaction(
+          trackId = cleanTrackId.ifBlank { typedTestTrack },
+          userId = resolvedUserId,
+        )
 
     val payload =
       hashMapOf<String, Any>(
@@ -256,6 +273,15 @@ class CustomerLogTracker(
         "location" to resolvedLocation,
         "timestamp" to FieldValue.serverTimestamp(),
       )
+    if (cleanTrackId.isNotBlank()) {
+      payload["trackId"] = cleanTrackId
+    }
+    if (isTestLog) {
+      val nowMillis = System.currentTimeMillis()
+      payload["isTestPayment"] = true
+      payload["expiresAt"] = TestPaymentCleanup.computeExpiresAtMillis(nowMillis)
+      payload["createdAtMillis"] = nowMillis
+    }
 
     try {
       db.collection(COLLECTION_CUSTOMER_LOGS).add(payload).await()
@@ -275,6 +301,7 @@ class CustomerLogTracker(
     private const val TYPING_DEBOUNCE_MS = 1_000L
     private const val SCREEN_DEDUP_MS = 1_200L
     private const val MAX_TYPED_TEXT_LENGTH = 300
+    private val TEST_TRACK_EXTRACT_REGEX = Regex("TEST/[A-Za-z0-9_-]+", RegexOption.IGNORE_CASE)
 
     @Volatile
     private var singleton: CustomerLogTracker? = null

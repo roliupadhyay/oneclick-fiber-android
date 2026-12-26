@@ -6,6 +6,52 @@ import com.google.firebase.firestore.DocumentId
 import com.google.firebase.firestore.IgnoreExtraProperties
 import java.util.Locale
 
+object TestPaymentCleanup {
+  const val TEST_PAYMENT_TTL_MS: Long = 12L * 60L * 60L * 1000L
+  const val TEST_TRACK_PREFIX: String = "TEST/"
+  const val DEMO_TEST_USER_ID: String = "roshandemo"
+  const val AUTO_DELETE_BADGE_LABEL: String = "⏱ Auto-deletes in 12h"
+
+  fun isTestTransaction(
+    trackId: String? = null,
+    userId: String? = null,
+    isTestPaymentFlag: Boolean = false,
+  ): Boolean {
+    if (isTestPaymentFlag) return true
+    val cleanTrack = trackId?.trim().orEmpty()
+    if (cleanTrack.startsWith(TEST_TRACK_PREFIX, ignoreCase = true)) return true
+    val cleanUser = userId?.trim().orEmpty()
+    return cleanUser.equals(DEMO_TEST_USER_ID, ignoreCase = true)
+  }
+
+  fun computeExpiresAtMillis(nowMillis: Long = System.currentTimeMillis()): Long =
+    nowMillis + TEST_PAYMENT_TTL_MS
+
+  fun parseExpiresAtMillis(raw: Any?): Long? =
+    when (raw) {
+      is Number -> raw.toLong().takeIf { it > 0L }
+      is Timestamp -> raw.toDate().time.takeIf { it > 0L }
+      is String -> raw.trim().toLongOrNull()?.takeIf { it > 0L }
+      else -> null
+    }
+
+  fun isExpiredTestRecord(
+    isTest: Boolean,
+    createdAtMillis: Long?,
+    expiresAtMillis: Long?,
+    nowMillis: Long = System.currentTimeMillis(),
+  ): Boolean {
+    if (!isTest) return false
+    if (createdAtMillis != null && createdAtMillis > 0L && (nowMillis - createdAtMillis) >= TEST_PAYMENT_TTL_MS) {
+      return true
+    }
+    if (expiresAtMillis != null && expiresAtMillis > 0L && nowMillis >= expiresAtMillis) {
+      return true
+    }
+    return false
+  }
+}
+
 @Keep
 @IgnoreExtraProperties
 data class PaymentRecord(
@@ -42,7 +88,25 @@ data class PaymentRecord(
   val serviceStartDate: Timestamp? = null,
   val serviceEndDate: Timestamp? = null,
   val serviceType: String = "",
+  val isTestPayment: Boolean = false,
+  val expiresAt: Long? = null,
 ) {
+  val isStrictTestTransaction: Boolean
+    get() =
+      TestPaymentCleanup.isTestTransaction(
+        trackId = trackId,
+        userId = userId,
+        isTestPaymentFlag = isTestPayment,
+      )
+
+  fun isExpiredTestPayment(nowMillis: Long = System.currentTimeMillis()): Boolean =
+    TestPaymentCleanup.isExpiredTestRecord(
+      isTest = isStrictTestTransaction,
+      createdAtMillis = paidAt?.toDate()?.time,
+      expiresAtMillis = expiresAt,
+      nowMillis = nowMillis,
+    )
+
   val isGatewayTest: Boolean
     get() {
       val hay = "$billType $planName $itemDescription $planPackage $trackId".lowercase(Locale.US)

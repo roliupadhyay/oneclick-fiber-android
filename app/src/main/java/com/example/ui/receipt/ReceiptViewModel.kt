@@ -37,9 +37,11 @@ data class ReceiptUiState(
 ) {
   val filteredBills: List<PaymentRecord>
     get() {
+      val nowMillis = System.currentTimeMillis()
+      val activeBills = bills.filterNot { it.isExpiredTestPayment(nowMillis) }
       val q = invoiceSearchQuery.trim()
-      if (q.isBlank()) return bills
-      return bills.filter {
+      if (q.isBlank()) return activeBills
+      return activeBills.filter {
         it.displayInvoiceNo.contains(q, ignoreCase = true) ||
           it.receiptNo.contains(q, ignoreCase = true) ||
           it.displayUtr.contains(q, ignoreCase = true) ||

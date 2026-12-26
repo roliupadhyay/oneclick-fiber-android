@@ -44,6 +44,7 @@ import com.example.payment.PaymentGatewaysConfig
 import com.example.ui.theme.GoldAmber
 import com.example.ui.theme.RoyalBluePrimary
 import com.example.ui.theme.VerificationErrorRed
+import com.example.ui.theme.VerificationSuccessEmerald
 
 /**
  * Pure native Material 3 selector showing ONLY gateways currently enabled (`true`)
@@ -95,14 +96,17 @@ fun PaymentGatewaySelector(
             overflow = TextOverflow.Ellipsis,
           )
         }
+        val badgeColor =
+          if (enabledGateways.isNotEmpty()) VerificationSuccessEmerald else VerificationErrorRed
         Surface(
           shape = RoundedCornerShape(50),
-          color = RoyalBluePrimary.copy(alpha = 0.1f),
+          color = badgeColor.copy(alpha = 0.12f),
+          modifier = Modifier.testTag("gateway_live_count_badge"),
         ) {
           Text(
             text = "${enabledGateways.size} Live",
             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-            color = RoyalBluePrimary,
+            color = badgeColor,
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
             maxLines = 1,
           )

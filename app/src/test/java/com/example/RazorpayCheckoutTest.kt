@@ -137,13 +137,22 @@ class RazorpayCheckoutTest {
       )
     assertTrue(directTrue.enabled)
 
-    val directFalse =
+    // Any truthy key variant keeps gateway LIVE even if a sibling stale key is false
+    val staleSiblingWithEnabledFlag =
       PaymentGatewayRepository.parseGatewayModeConfig(
         data = mapOf("razorpay" to false, "razorpayEnabled" to true),
         nestedKey = "razorpay",
         legacyEnabledKey = "razorpayEnabled",
       )
-    assertFalse(directFalse.enabled)
+    assertTrue(staleSiblingWithEnabledFlag.enabled)
+
+    val allDisabled =
+      PaymentGatewayRepository.parseGatewayModeConfig(
+        data = mapOf("razorpay" to false, "razorpayEnabled" to false, "isRazorpayEnabled" to false),
+        nestedKey = "razorpay",
+        legacyEnabledKey = "razorpayEnabled",
+      )
+    assertFalse(allDisabled.enabled)
 
     val nestedMap =
       PaymentGatewayRepository.parseGatewayModeConfig(
@@ -162,5 +171,79 @@ class RazorpayCheckoutTest {
         legacyEnabledKey = "razorpayEnabled",
       )
     assertTrue(legacyFlat.enabled)
+  }
+
+  @Test
+  fun resolveConfig_recognizesAllLegacyAndCanonicalVariantsAcrossAllGateways() {
+    val config =
+      PaymentGatewayRepository.resolveConfig(
+        primaryData =
+          mapOf(
+            "payu" to false,
+            "isPayUEnabled" to "true",
+            "razorpay_enabled" to 1,
+            "easebuzzActive" to "on",
+            "isPaytmEnabled" to false,
+            "paytm_enabled" to true,
+            "zaakpay" to mapOf("active" to true, "upi" to true),
+          ),
+        fallbackData = null,
+      )
+
+    assertTrue(config.payuEnabled)
+    assertTrue(config.razorpayEnabled)
+    assertTrue(config.easebuzzEnabled)
+    assertTrue(config.paytmEnabled)
+    assertTrue(config.zaakpayEnabled)
+    assertEquals(5, config.enabledGateways().size)
+  }
+
+  @Test
+  fun resolveConfig_respectsGatewayVisibilityAndHiddenGateways() {
+    val config =
+      PaymentGatewayRepository.resolveConfig(
+        primaryData =
+          mapOf(
+            "payu" to true,
+            "razorpayEnabled" to true,
+            "paytmEnabled" to true,
+            "easebuzzEnabled" to true,
+            "gatewayVisibility" to mapOf("paytm" to false),
+            "hiddenGateways" to listOf("easebuzz"),
+          ),
+        fallbackData = null,
+      )
+
+    assertTrue(config.payuEnabled)
+    assertTrue(config.razorpayEnabled)
+    assertFalse(config.paytmEnabled)
+    assertFalse(config.easebuzzEnabled)
+    assertEquals(listOf(PaymentGateway.RAZORPAY, PaymentGateway.PAYU), config.enabledGateways())
+  }
+
+  @Test
+  fun resolveConfig_usesSettingsFallbackWhenPrimaryMissingOrLacksToggleKeys() {
+    val fromFallbackWhenPrimaryMissing =
+      PaymentGatewayRepository.resolveConfig(
+        primaryData = null,
+        fallbackData = mapOf("payu_enabled" to true, "razorpay" to true),
+      )
+    assertEquals(2, fromFallbackWhenPrimaryMissing.enabledGateways().size)
+
+    val fromFallbackWhenPrimaryHasOnlyMetadata =
+      PaymentGatewayRepository.resolveConfig(
+        primaryData = mapOf("upiId" to "oneclick@icici"),
+        fallbackData = mapOf("isPayUEnabled" to true),
+      )
+    assertTrue(fromFallbackWhenPrimaryHasOnlyMetadata.payuEnabled)
+    assertEquals("oneclick@icici", fromFallbackWhenPrimaryHasOnlyMetadata.upiId)
+
+    // When primary explicitly pauses all gateways, do not resurrect stale fallback flags
+    val explicitPauseInPrimary =
+      PaymentGatewayRepository.resolveConfig(
+        primaryData = mapOf("payu" to false, "razorpay" to false),
+        fallbackData = mapOf("payu" to true, "razorpay" to true),
+      )
+    assertEquals(emptyList<PaymentGateway>(), explicitPauseInPrimary.enabledGateways())
   }
 }

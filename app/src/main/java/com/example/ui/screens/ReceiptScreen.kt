@@ -70,9 +70,11 @@ import com.example.R
 import com.example.auth.OtpChannel
 import com.example.auth.VerifiedCustomerSession
 import com.example.data.PaymentRecord
+import com.example.data.TestPaymentCleanup
 import com.example.payment.ReceiptAlertClient
 import com.example.ui.components.OneClickBackButton
 import com.example.ui.receipt.ReceiptUiState
+import com.example.ui.theme.GoldAmber
 import com.example.ui.theme.VerificationErrorRed
 import com.example.ui.theme.VerificationSuccessEmerald
 import com.example.ui.tracker.InstallationTrackerUiState
@@ -840,6 +842,23 @@ private fun BillCard(
             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
             color = statusColor,
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+          )
+        }
+      }
+
+      if (payment.isStrictTestTransaction) {
+        Surface(
+          shape = RoundedCornerShape(50),
+          color = GoldAmber.copy(alpha = 0.14f),
+          border = BorderStroke(1.dp, GoldAmber.copy(alpha = 0.45f)),
+          modifier = Modifier.testTag("test_payment_auto_delete_badge"),
+        ) {
+          Text(
+            text = TestPaymentCleanup.AUTO_DELETE_BADGE_LABEL,
+            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+            color = androidx.compose.ui.graphics.Color(0xFFB45309),
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
+            maxLines = 1,
           )
         }
       }

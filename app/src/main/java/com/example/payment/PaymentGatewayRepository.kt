@@ -3,7 +3,6 @@ package com.example.payment
 import com.example.data.OneClickLinks
 import com.example.data.OperationType
 import com.example.data.handleFirestoreError
-import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
@@ -12,10 +11,10 @@ import kotlinx.coroutines.flow.callbackFlow
 class PaymentGatewayRepository(private val firestore: FirebaseFirestore?) {
 
   /**
-   * Real-time listener on `app_config/payment_gateways` in `(default)` Firestore DB
-   * of project `oneclick-internet`.
-   * Emits ONLY gateways explicitly set to `true` (`payuEnabled`, `zaakpayEnabled`,
-   * `paytmEnabled`, `easebuzzEnabled`), hiding all `false` gateways immediately.
+   * Real-time listener on `app_config/payment_gateways` (and fallback `settings/payment_gateways`)
+   * in `(default)` Firestore DB of project `oneclick-internet`.
+   * Syncs in 0 seconds with `OneClickAdmin_Sync` and Website Operator Portal across all
+   * legacy and canonical key variants, respecting `gatewayVisibility` / `hiddenGateways`.
    */
   fun observePaymentGateways(): Flow<PaymentGatewaysConfig> = callbackFlow {
     val db = firestore
@@ -25,96 +24,354 @@ class PaymentGatewayRepository(private val firestore: FirebaseFirestore?) {
       return@callbackFlow
     }
 
-    val path = "$CONFIG_COLLECTION/$PAYMENT_GATEWAYS_DOC"
-    val registration =
+    val stateLock = Any()
+    var primaryData: Map<String, Any>? = null
+    var fallbackData: Map<String, Any>? = null
+    var primaryResponded = false
+    var fallbackResponded = false
+    var lastEmitted: PaymentGatewaysConfig? = null
+
+    fun emitResolved() {
+      val resolved =
+        synchronized(stateLock) {
+          val hasAnyDoc = primaryData != null || fallbackData != null
+          if (!hasAnyDoc && !(primaryResponded && fallbackResponded)) {
+            return@synchronized null
+          }
+          resolveConfig(primaryData = primaryData, fallbackData = fallbackData)
+        } ?: return
+
+      if (resolved != lastEmitted) {
+        lastEmitted = resolved
+        trySend(resolved)
+      }
+    }
+
+    val primaryPath = "$CONFIG_COLLECTION/$PAYMENT_GATEWAYS_DOC"
+    val fallbackPath = "$FALLBACK_CONFIG_COLLECTION/$PAYMENT_GATEWAYS_DOC"
+
+    val primaryRegistration =
       db
         .collection(CONFIG_COLLECTION)
         .document(PAYMENT_GATEWAYS_DOC)
         .addSnapshotListener { snapshot, error ->
           if (error != null) {
-            handleFirestoreError(error, OperationType.GET, path)
-            trySend(PaymentGatewaysConfig())
+            handleFirestoreError(error, OperationType.GET, primaryPath)
+            synchronized(stateLock) {
+              primaryResponded = true
+              primaryData = null
+            }
+            emitResolved()
             return@addSnapshotListener
           }
 
-          val config =
-            if (snapshot != null && snapshot.exists()) {
-              snapshot.toPaymentGatewaysConfig()
-            } else {
-              PaymentGatewaysConfig()
-            }
-          trySend(config)
+          synchronized(stateLock) {
+            primaryResponded = true
+            primaryData = if (snapshot != null && snapshot.exists()) snapshot.data else null
+          }
+          emitResolved()
         }
 
-    awaitClose { registration.remove() }
-  }
+    val fallbackRegistration =
+      db
+        .collection(FALLBACK_CONFIG_COLLECTION)
+        .document(PAYMENT_GATEWAYS_DOC)
+        .addSnapshotListener { snapshot, error ->
+          if (error != null) {
+            // Do not wipe valid primary config if secondary fallback doc is absent or restricted.
+            synchronized(stateLock) {
+              fallbackResponded = true
+              fallbackData = null
+            }
+            emitResolved()
+            return@addSnapshotListener
+          }
 
-  private fun DocumentSnapshot.toPaymentGatewaysConfig(): PaymentGatewaysConfig {
-    val data = data ?: return PaymentGatewaysConfig()
-    return PaymentGatewaysConfig(
-      payu = data.readGatewayModeConfig(nestedKey = "payu", legacyEnabledKey = "payuEnabled"),
-      paytm = data.readGatewayModeConfig(nestedKey = "paytm", legacyEnabledKey = "paytmEnabled"),
-      zaakpay = data.readGatewayModeConfig(nestedKey = "zaakpay", legacyEnabledKey = "zaakpayEnabled"),
-      easebuzz = data.readGatewayModeConfig(nestedKey = "easebuzz", legacyEnabledKey = "easebuzzEnabled"),
-      razorpay = data.readGatewayModeConfig(nestedKey = "razorpay", legacyEnabledKey = "razorpayEnabled"),
-      payuEndpoint = data.readHttpsUrl("payuCheckoutUrl", "payuEndpoint"),
-      zaakpayEndpoint = data.readHttpsUrl("zaakpayCheckoutUrl", "zaakpayEndpoint"),
-      paytmEndpoint = data.readHttpsUrl("paytmCheckoutUrl", "paytmEndpoint"),
-      easebuzzEndpoint = data.readHttpsUrl("easebuzzCheckoutUrl", "easebuzzEndpoint"),
-      razorpayEndpoint = data.readHttpsUrl("razorpayOrderUrl", "razorpayCheckoutUrl", "razorpayEndpoint"),
-      razorpayVerifyEndpoint = data.readHttpsUrl("razorpayVerifyUrl", "razorpayVerifyEndpoint"),
-      razorpayKeyId = (data["razorpayKeyId"] as? String)?.trim()?.takeIf { it.startsWith("rzp_") },
-      upiId = (data["upiId"] as? String)?.trim()?.takeIf { it.contains("@") },
-    )
-  }
+          synchronized(stateLock) {
+            fallbackResponded = true
+            fallbackData = if (snapshot != null && snapshot.exists()) snapshot.data else null
+          }
+          emitResolved()
+        }
 
-  private fun Map<String, Any>.readGatewayModeConfig(
-    nestedKey: String,
-    legacyEnabledKey: String,
-  ): GatewayModeConfig = parseGatewayModeConfig(this, nestedKey, legacyEnabledKey)
-
-  private fun Map<String, Any>.readHttpsUrl(vararg keys: String): String? {
-    for (key in keys) {
-      val value = (this[key] as? String)?.trim().orEmpty()
-      if (value.startsWith("https://")) return value
+    awaitClose {
+      primaryRegistration.remove()
+      fallbackRegistration.remove()
     }
-    return null
   }
 
   companion object {
     const val CONFIG_COLLECTION = OneClickLinks.UPDATE_CONFIG_COLLECTION
+    const val FALLBACK_CONFIG_COLLECTION = "settings"
     const val PAYMENT_GATEWAYS_DOC = "payment_gateways"
+
+    private val PAYU_KEYS =
+      listOf("payu", "payuEnabled", "isPayUEnabled", "isPayuEnabled", "payu_enabled", "payuActive", "payu_active", "payuLive", "payu_live")
+    private val RAZORPAY_KEYS =
+      listOf("razorpay", "razorpayEnabled", "isRazorpayEnabled", "razorpay_enabled", "razorpayActive", "razorpay_active", "razorpayLive", "razorpay_live")
+    private val EASEBUZZ_KEYS =
+      listOf("easebuzz", "easebuzzEnabled", "isEasebuzzEnabled", "easebuzz_enabled", "easebuzzActive", "easebuzz_active", "easebuzzLive", "easebuzz_live")
+    private val PAYTM_KEYS =
+      listOf("paytm", "paytmEnabled", "isPaytmEnabled", "paytm_enabled", "paytmActive", "paytm_active", "paytmLive", "paytm_live")
+    private val ZAAKPAY_KEYS =
+      listOf("zaakpay", "zaakpayEnabled", "isZaakpayEnabled", "zaakpay_enabled", "zaakpayActive", "zaakpay_active", "zaakpayLive", "zaakpay_live")
+
+    private val ALL_GATEWAY_KEYS_LOWER: Set<String> =
+      (PAYU_KEYS + RAZORPAY_KEYS + EASEBUZZ_KEYS + PAYTM_KEYS + ZAAKPAY_KEYS)
+        .map { it.lowercase() }
+        .toSet()
+
+    private fun keysForGateway(nestedKey: String, legacyEnabledKey: String): List<String> {
+      val base =
+        when (nestedKey.trim().lowercase()) {
+          "payu" -> PAYU_KEYS
+          "razorpay" -> RAZORPAY_KEYS
+          "easebuzz" -> EASEBUZZ_KEYS
+          "paytm" -> PAYTM_KEYS
+          "zaakpay" -> ZAAKPAY_KEYS
+          else -> listOf(nestedKey, legacyEnabledKey)
+        }
+      return (base + nestedKey + legacyEnabledKey).distinct()
+    }
+
+    internal fun hasAnyGatewayToggleField(data: Map<String, Any>?): Boolean {
+      if (data.isNullOrEmpty()) return false
+      return data.keys.any { key ->
+        val lower = key.trim().lowercase()
+        lower in ALL_GATEWAY_KEYS_LOWER ||
+          lower == "gatewayvisibility" ||
+          lower == "gateway_visibility" ||
+          lower == "hiddengateways" ||
+          lower == "hidden_gateways"
+      }
+    }
+
+    internal fun resolveConfig(
+      primaryData: Map<String, Any>?,
+      fallbackData: Map<String, Any>?,
+    ): PaymentGatewaysConfig {
+      val primaryHasFlags = hasAnyGatewayToggleField(primaryData)
+      val fallbackHasFlags = hasAnyGatewayToggleField(fallbackData)
+
+      val flagSource: Map<String, Any>? =
+        when {
+          primaryHasFlags -> primaryData
+          fallbackHasFlags -> fallbackData
+          primaryData != null && primaryData.isNotEmpty() -> primaryData
+          fallbackData != null && fallbackData.isNotEmpty() -> fallbackData
+          else -> null
+        }
+
+      if (flagSource == null) {
+        return PaymentGatewaysConfig()
+      }
+
+      val secondarySource: Map<String, Any>? =
+        if (flagSource === primaryData) fallbackData else primaryData
+
+      fun readHttpsUrl(vararg keys: String): String? {
+        for (source in listOf(primaryData, fallbackData)) {
+          if (source == null) continue
+          for (key in keys) {
+            val value = (findEntryIgnoreCase(source, key) as? String)?.trim().orEmpty()
+            if (value.startsWith("https://")) return value
+          }
+        }
+        return null
+      }
+
+      fun readRazorpayKeyId(): String? {
+        for (source in listOf(primaryData, fallbackData)) {
+          if (source == null) continue
+          for (key in listOf("razorpayKeyId", "razorpay_key_id", "rzpKeyId")) {
+            val value = (findEntryIgnoreCase(source, key) as? String)?.trim()
+            if (!value.isNullOrEmpty() && value.startsWith("rzp_")) return value
+          }
+        }
+        return null
+      }
+
+      fun readUpiId(): String? {
+        for (source in listOf(primaryData, fallbackData)) {
+          if (source == null) continue
+          for (key in listOf("upiId", "upi_id", "merchantUpiId")) {
+            val value = (findEntryIgnoreCase(source, key) as? String)?.trim()
+            if (!value.isNullOrEmpty() && value.contains("@")) return value
+          }
+        }
+        return null
+      }
+
+      // If flagSource came from fallback, still let primaryData visibility flags override if present.
+      val mergedFlagSource =
+        if (secondarySource != null && flagSource === fallbackData && primaryData != null) {
+          flagSource + primaryData
+        } else {
+          flagSource
+        }
+
+      return PaymentGatewaysConfig(
+        payu = parseGatewayModeConfig(mergedFlagSource, nestedKey = "payu", legacyEnabledKey = "payuEnabled"),
+        paytm = parseGatewayModeConfig(mergedFlagSource, nestedKey = "paytm", legacyEnabledKey = "paytmEnabled"),
+        zaakpay = parseGatewayModeConfig(mergedFlagSource, nestedKey = "zaakpay", legacyEnabledKey = "zaakpayEnabled"),
+        easebuzz = parseGatewayModeConfig(mergedFlagSource, nestedKey = "easebuzz", legacyEnabledKey = "easebuzzEnabled"),
+        razorpay = parseGatewayModeConfig(mergedFlagSource, nestedKey = "razorpay", legacyEnabledKey = "razorpayEnabled"),
+        payuEndpoint = readHttpsUrl("payuCheckoutUrl", "payuEndpoint"),
+        zaakpayEndpoint = readHttpsUrl("zaakpayCheckoutUrl", "zaakpayEndpoint"),
+        paytmEndpoint = readHttpsUrl("paytmCheckoutUrl", "paytmEndpoint"),
+        easebuzzEndpoint = readHttpsUrl("easebuzzCheckoutUrl", "easebuzzEndpoint"),
+        razorpayEndpoint = readHttpsUrl("razorpayOrderUrl", "razorpayCheckoutUrl", "razorpayEndpoint"),
+        razorpayVerifyEndpoint = readHttpsUrl("razorpayVerifyUrl", "razorpayVerifyEndpoint"),
+        razorpayKeyId = readRazorpayKeyId(),
+        upiId = readUpiId(),
+      )
+    }
+
+    internal fun parseFlexibleBoolean(value: Any?): Boolean? =
+      when (value) {
+        is Boolean -> value
+        is Number ->
+          when (value.toDouble()) {
+            1.0 -> true
+            0.0 -> false
+            else -> value.toLong() != 0L
+          }
+        is String ->
+          when (value.trim().lowercase()) {
+            "true", "1", "yes", "on", "live", "enabled", "active", "show", "visible" -> true
+            "false", "0", "no", "off", "paused", "disabled", "inactive", "hide", "hidden" -> false
+            else -> null
+          }
+        else -> null
+      }
+
+    private fun findEntryIgnoreCase(map: Map<*, *>, key: String): Any? {
+      if (map.containsKey(key)) return map[key]
+      val target = key.lowercase()
+      for ((k, v) in map) {
+        if (k is String && k.trim().lowercase() == target) {
+          return v
+        }
+      }
+      return null
+    }
+
+    internal fun isGatewayExplicitlyHidden(
+      data: Map<String, Any>,
+      gatewayId: String,
+      candidateKeys: List<String>,
+      nestedMap: Map<*, *>? = null,
+    ): Boolean {
+      val targets = (setOf(gatewayId) + candidateKeys).map { it.trim().lowercase() }.toSet()
+
+      if (nestedMap != null) {
+        val nestedHidden = parseFlexibleBoolean(findEntryIgnoreCase(nestedMap, "hidden"))
+        if (nestedHidden == true) return true
+        val nestedVisible = parseFlexibleBoolean(findEntryIgnoreCase(nestedMap, "visible"))
+        if (nestedVisible == false) return true
+      }
+
+      val visibilityRaw =
+        findEntryIgnoreCase(data, "gatewayVisibility")
+          ?: findEntryIgnoreCase(data, "gateway_visibility")
+      if (visibilityRaw is Map<*, *>) {
+        for ((k, v) in visibilityRaw) {
+          val keyLower = (k as? String)?.trim()?.lowercase() ?: continue
+          if (keyLower in targets) {
+            if (v is Map<*, *>) {
+              if (parseFlexibleBoolean(findEntryIgnoreCase(v, "hidden")) == true) return true
+              val vis =
+                parseFlexibleBoolean(
+                  findEntryIgnoreCase(v, "visible")
+                    ?: findEntryIgnoreCase(v, "show")
+                    ?: findEntryIgnoreCase(v, "enabled")
+                )
+              if (vis == false) return true
+            } else if (parseFlexibleBoolean(v) == false) {
+              return true
+            }
+          }
+        }
+      }
+
+      val hiddenRaw =
+        findEntryIgnoreCase(data, "hiddenGateways")
+          ?: findEntryIgnoreCase(data, "hidden_gateways")
+      when (hiddenRaw) {
+        is Iterable<*> -> {
+          if (hiddenRaw.any { it?.toString()?.trim()?.lowercase() in targets }) return true
+        }
+        is Array<*> -> {
+          if (hiddenRaw.any { it?.toString()?.trim()?.lowercase() in targets }) return true
+        }
+        is Map<*, *> -> {
+          for ((k, v) in hiddenRaw) {
+            val keyLower = (k as? String)?.trim()?.lowercase() ?: continue
+            if (keyLower in targets && parseFlexibleBoolean(v) == true) return true
+          }
+        }
+        is String -> {
+          val tokens = hiddenRaw.split(',', ';', '|').map { it.trim().lowercase() }
+          if (tokens.any { it in targets }) return true
+        }
+      }
+
+      return false
+    }
 
     internal fun parseGatewayModeConfig(
       data: Map<String, Any>,
       nestedKey: String,
       legacyEnabledKey: String,
     ): GatewayModeConfig {
-      val nested = data[nestedKey] as? Map<*, *>
-      if (nested != null) {
-        val modeKeys = listOf("upi", "debitCard", "creditCard", "netBanking", "payLater")
-        val hasAnyModeKey = modeKeys.any { nested.containsKey(it) }
-        return if (hasAnyModeKey) {
-          GatewayModeConfig(
-            enabled = nested["enabled"] as? Boolean ?: false,
-            upi = nested["upi"] as? Boolean ?: false,
-            debitCard = nested["debitCard"] as? Boolean ?: false,
-            creditCard = nested["creditCard"] as? Boolean ?: false,
-            netBanking = nested["netBanking"] as? Boolean ?: false,
-            payLater = nested["payLater"] as? Boolean ?: false,
-          )
-        } else {
-          GatewayModeConfig(enabled = nested["enabled"] as? Boolean ?: false)
+      val candidateKeys = keysForGateway(nestedKey = nestedKey, legacyEnabledKey = legacyEnabledKey)
+      val nested = findEntryIgnoreCase(data, nestedKey) as? Map<*, *>
+
+      var anyKeyTruthy = false
+      for (key in candidateKeys) {
+        val rawValue = findEntryIgnoreCase(data, key) ?: continue
+        if (rawValue is Map<*, *>) {
+          val nestedTruthy =
+            listOf("enabled", "isEnabled", "active", "isActive", "live", "isLive", "visible", "status")
+              .any { nestedFlagKey ->
+                parseFlexibleBoolean(findEntryIgnoreCase(rawValue, nestedFlagKey)) == true
+              }
+          if (nestedTruthy) {
+            anyKeyTruthy = true
+            break
+          }
+        } else if (parseFlexibleBoolean(rawValue) == true) {
+          anyKeyTruthy = true
+          break
         }
       }
-      val directBool = data[nestedKey] as? Boolean
-      if (directBool != null) {
-        return GatewayModeConfig(enabled = directBool)
+
+      val explicitlyHidden =
+        isGatewayExplicitlyHidden(
+          data = data,
+          gatewayId = nestedKey,
+          candidateKeys = candidateKeys,
+          nestedMap = nested,
+        )
+      val enabled = anyKeyTruthy && !explicitlyHidden
+
+      if (nested != null) {
+        val modeKeys = listOf("upi", "debitCard", "creditCard", "netBanking", "payLater")
+        val hasAnyModeKey = modeKeys.any { findEntryIgnoreCase(nested, it) != null }
+        if (hasAnyModeKey) {
+          return GatewayModeConfig(
+            enabled = enabled,
+            upi = parseFlexibleBoolean(findEntryIgnoreCase(nested, "upi")) ?: false,
+            debitCard = parseFlexibleBoolean(findEntryIgnoreCase(nested, "debitCard")) ?: false,
+            creditCard = parseFlexibleBoolean(findEntryIgnoreCase(nested, "creditCard")) ?: false,
+            netBanking = parseFlexibleBoolean(findEntryIgnoreCase(nested, "netBanking")) ?: false,
+            payLater = parseFlexibleBoolean(findEntryIgnoreCase(nested, "payLater")) ?: false,
+          )
+        }
       }
-      // Fallback for legacy flat schema (`payuEnabled`, `paytmEnabled`, `zaakpayEnabled`, `easebuzzEnabled`, `razorpayEnabled`)
-      return GatewayModeConfig(
-        enabled = data[legacyEnabledKey] as? Boolean ?: false,
-      )
+
+      return GatewayModeConfig(enabled = enabled)
     }
   }
 }
+

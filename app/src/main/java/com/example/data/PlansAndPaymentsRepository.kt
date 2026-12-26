@@ -12,6 +12,9 @@ import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.SetOptions
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
@@ -394,6 +397,12 @@ class PlansAndPaymentsRepository(private val firestore: FirebaseFirestore?) {
       )
       if (bankRefNum.isNotBlank()) payload["bank_ref_num"] = bankRefNum.trim()
       if (mihpayid.isNotBlank()) payload["mihpayid"] = mihpayid.trim()
+      if (TestPaymentCleanup.isTestTransaction(trackId = finalTrackId, userId = cleanUserId)) {
+        val nowMillis = System.currentTimeMillis()
+        payload["isTestPayment"] = true
+        payload["expiresAt"] = TestPaymentCleanup.computeExpiresAtMillis(nowMillis)
+        payload["createdAtMillis"] = nowMillis
+      }
       if (reserved.existingDoc != null) {
         reserved.existingDoc.reference.set(payload, SetOptions.merge()).await()
       } else {
@@ -436,6 +445,14 @@ class PlansAndPaymentsRepository(private val firestore: FirebaseFirestore?) {
     val resolvedBillType =
       if (payload.isNewConnection) "New Connection Booking" else "Plan Renewal"
 
+    val isTestTx =
+      TestPaymentCleanup.isTestTransaction(
+        trackId = payload.trackId,
+        userId = resolvedUserId,
+      )
+    val localNowMillis = System.currentTimeMillis()
+    val localExpiresAt = if (isTestTx) TestPaymentCleanup.computeExpiresAtMillis(localNowMillis) else null
+
     val localFallback =
       PaymentRecord(
         id = payload.txnId.ifBlank { payload.invoiceNo },
@@ -459,6 +476,8 @@ class PlansAndPaymentsRepository(private val firestore: FirebaseFirestore?) {
         status = payload.status,
         billType = resolvedBillType,
         paidAt = Timestamp.now(),
+        isTestPayment = isTestTx,
+        expiresAt = localExpiresAt,
       )
 
     val db = firestore ?: return localFallback
@@ -473,6 +492,14 @@ class PlansAndPaymentsRepository(private val firestore: FirebaseFirestore?) {
         )
       val finalTrackId = reserved.trackId
       val finalInvoiceNo = reserved.invoiceNo
+      val finalIsTestTx =
+        TestPaymentCleanup.isTestTransaction(
+          trackId = finalTrackId,
+          userId = resolvedUserId,
+        )
+      val finalNowMillis = System.currentTimeMillis()
+      val finalExpiresAt =
+        if (finalIsTestTx) TestPaymentCleanup.computeExpiresAtMillis(finalNowMillis) else null
 
       val updateMap = hashMapOf<String, Any>(
         "txnId" to payload.txnId,
@@ -494,6 +521,11 @@ class PlansAndPaymentsRepository(private val firestore: FirebaseFirestore?) {
         "paidAt" to FieldValue.serverTimestamp(),
         "timestamp" to FieldValue.serverTimestamp(),
       )
+      if (finalIsTestTx && finalExpiresAt != null) {
+        updateMap["isTestPayment"] = true
+        updateMap["expiresAt"] = finalExpiresAt
+        updateMap["createdAtMillis"] = finalNowMillis
+      }
       if (payload.bankRefNum.isNotBlank()) updateMap["bank_ref_num"] = payload.bankRefNum
       if (payload.mihpayid.isNotBlank()) updateMap["mihpayid"] = payload.mihpayid
       if (payload.razorpayPaymentId.isNotBlank()) {
@@ -529,6 +561,8 @@ class PlansAndPaymentsRepository(private val firestore: FirebaseFirestore?) {
           trackId = finalTrackId,
           invoiceNo = finalInvoiceNo,
           receiptNo = finalInvoiceNo,
+          isTestPayment = finalIsTestTx,
+          expiresAt = finalExpiresAt,
         )
       } else {
         val createdRef = db.collection(PAYMENTS_COLLECTION).add(updateMap).await()
@@ -537,6 +571,8 @@ class PlansAndPaymentsRepository(private val firestore: FirebaseFirestore?) {
           trackId = finalTrackId,
           invoiceNo = finalInvoiceNo,
           receiptNo = finalInvoiceNo,
+          isTestPayment = finalIsTestTx,
+          expiresAt = finalExpiresAt,
         )
       }
     } catch (_: Exception) {
@@ -598,10 +634,13 @@ class PlansAndPaymentsRepository(private val firestore: FirebaseFirestore?) {
     var emittedAnySuccess = false
 
     fun emitMerged() {
+      val nowMillis = System.currentTimeMillis()
       val merged = linkedMapOf<String, PaymentRecord>()
       buckets.values.forEach { map -> merged.putAll(map) }
       val sorted =
-        merged.values.sortedByDescending { it.paidAt?.toDate()?.time ?: 0L }
+        merged.values
+          .filterNot { it.isExpiredTestPayment(nowMillis) }
+          .sortedByDescending { it.paidAt?.toDate()?.time ?: 0L }
       trySend(sorted)
     }
 
@@ -646,8 +685,19 @@ class PlansAndPaymentsRepository(private val firestore: FirebaseFirestore?) {
       attachQuery(index, field, value, ordered = true)
     }
 
+    val expiryTickerJob =
+      launch {
+        while (isActive && !closed) {
+          delay(60_000L)
+          if (!closed && emittedAnySuccess) {
+            emitMerged()
+          }
+        }
+      }
+
     awaitClose {
       closed = true
+      expiryTickerJob.cancel()
       registrations.forEach { it?.remove() }
     }
   }
@@ -701,9 +751,13 @@ class PlansAndPaymentsRepository(private val firestore: FirebaseFirestore?) {
     var fallbackAttempted = false
 
     fun emitMerged() {
+      val nowMillis = System.currentTimeMillis()
       val merged = linkedMapOf<String, PaymentRecord>()
       buckets.values.forEach { map -> merged.putAll(map) }
-      val sorted = merged.values.sortedByDescending { it.paidAt?.toDate()?.time ?: 0L }
+      val sorted =
+        merged.values
+          .filterNot { it.isExpiredTestPayment(nowMillis) }
+          .sortedByDescending { it.paidAt?.toDate()?.time ?: 0L }
       if (sorted.isNotEmpty() || completedListeners < queries.size) {
         trySend(sorted)
       } else if (!fallbackAttempted) {
@@ -775,8 +829,19 @@ class PlansAndPaymentsRepository(private val firestore: FirebaseFirestore?) {
       attachLookupQuery(index, field, value, ordered = true)
     }
 
+    val expiryTickerJob =
+      launch {
+        while (isActive && !closed) {
+          delay(60_000L)
+          if (!closed && emittedAnySuccess) {
+            emitMerged()
+          }
+        }
+      }
+
     awaitClose {
       closed = true
+      expiryTickerJob.cancel()
       registrations.forEach { it?.remove() }
     }
   }
@@ -933,8 +998,19 @@ class PlansAndPaymentsRepository(private val firestore: FirebaseFirestore?) {
         ?: (data["endDate"] as? Timestamp)
         ?: (data["nextRenewalDate"] as? Timestamp)
     val serviceType = firstNonBlank("serviceType", "natureOfService", "serviceCategory")
+    val isTestFlag =
+      TestPaymentCleanup.isTestTransaction(
+        trackId = trackId,
+        userId = userId,
+        isTestPaymentFlag = (data["isTestPayment"] as? Boolean == true),
+      )
+    val expiresAtMillis = TestPaymentCleanup.parseExpiresAtMillis(data["expiresAt"])
+    val createdAtMillis = paidAt?.toDate()?.time ?: (data["createdAtMillis"] as? Number)?.toLong()
 
     if (receiptNo.isBlank() && txnId.isBlank() && amount <= 0.0) return null
+    if (TestPaymentCleanup.isExpiredTestRecord(isTest = isTestFlag, createdAtMillis = createdAtMillis, expiresAtMillis = expiresAtMillis)) {
+      return null
+    }
 
     return PaymentRecord(
       id = id,
@@ -970,6 +1046,8 @@ class PlansAndPaymentsRepository(private val firestore: FirebaseFirestore?) {
       serviceStartDate = serviceStartDate,
       serviceEndDate = serviceEndDate,
       serviceType = serviceType,
+      isTestPayment = isTestFlag,
+      expiresAt = expiresAtMillis,
     )
   }
 

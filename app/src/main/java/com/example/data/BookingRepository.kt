@@ -608,6 +608,17 @@ class BookingRepository(
       val ts = (doc.get("timestamp", DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) as? Timestamp)
         ?: (doc.get("paidAt", DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) as? Timestamp)
         ?: (doc.get("createdAt", DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) as? Timestamp)
+      val isTest =
+        TestPaymentCleanup.isTestTransaction(
+          trackId = trackId,
+          userId = (d["userId"] as? String) ?: (d["username"] as? String),
+          isTestPaymentFlag = (d["isTestPayment"] as? Boolean == true),
+        )
+      val expiresAt = TestPaymentCleanup.parseExpiresAtMillis(d["expiresAt"])
+      val createdMillis = ts?.toDate()?.time ?: (d["createdAtMillis"] as? Number)?.toLong()
+      if (TestPaymentCleanup.isExpiredTestRecord(isTest = isTest, createdAtMillis = createdMillis, expiresAtMillis = expiresAt)) {
+        return@paymentMapper null
+      }
       TrackedRequestItem(
         uniqueKey = "RENEW_${doc.id}",
         type = TrackedRequestType.RENEWAL,

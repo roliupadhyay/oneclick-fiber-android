@@ -70,6 +70,11 @@ service cloud.firestore {
       allow list, create, update, delete: if false;
     }
 
+    match /settings/{configId} {
+      allow get: if configId == 'payment_gateways';
+      allow list, create, update, delete: if false;
+    }
+
     // Read-only live broadband tariff plans (synced from AdminSync / website)
     match /plans/{planId} {
       allow get, list: if true;
