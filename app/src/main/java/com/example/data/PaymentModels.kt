@@ -302,6 +302,9 @@ data class PaymentRecord(
     get() {
       val normalized = status.lowercase(Locale.US)
       return normalized.contains("pending") ||
+        normalized.contains("process") ||
+        normalized.contains("not processed") ||
+        normalized.contains("cancel") ||
         normalized.contains("unpaid") ||
         normalized.contains("due") ||
         normalized.contains("await") ||

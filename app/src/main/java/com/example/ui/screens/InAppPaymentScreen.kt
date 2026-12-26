@@ -42,6 +42,16 @@ fun InAppPaymentScreen(
   var showCancelDialog by remember { mutableStateOf(false) }
   var loadProgress by remember { mutableIntStateOf(0) }
   var handledResult by remember { mutableStateOf(false) }
+  val latestOnCancel by rememberUpdatedState(onCancel)
+
+  DisposableEffect(Unit) {
+    onDispose {
+      if (!handledResult) {
+        handledResult = true
+        latestOnCancel()
+      }
+    }
+  }
 
   BackHandler {
     if (showCancelDialog) {
@@ -179,7 +189,8 @@ fun InAppPaymentScreen(
                 if (isPaymentFailureUrl(url, path)) {
                   if (!handledResult) {
                     handledResult = true
-                    if (url.lowercase(Locale.US).contains("status=cancel")) {
+                    val lower = url.lowercase(Locale.US)
+                    if (lower.contains("cancel") || lower.contains("not_process") || lower.contains("abort")) {
                       onCancel()
                     } else {
                       onFailure(url)
@@ -251,7 +262,10 @@ fun InAppPaymentScreen(
         Button(
           onClick = {
             showCancelDialog = false
-            onCancel()
+            if (!handledResult) {
+              handledResult = true
+              onCancel()
+            }
           },
           colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
           modifier = Modifier.testTag("confirm_cancel_payment_button"),

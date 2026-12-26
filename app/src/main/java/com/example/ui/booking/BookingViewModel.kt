@@ -15,6 +15,7 @@ import com.example.data.KalyanEastData
 import com.example.data.KycDocumentTypes
 import com.example.data.PartialLeadDraft
 import com.example.data.PaymentRecord
+import com.example.data.PlansAndPaymentsRepository
 import com.example.location.LocationHelper
 import com.example.payment.InAppCheckoutSession
 import com.example.payment.MultiGatewayCheckoutClient
@@ -93,6 +94,7 @@ class BookingViewModel(
   private val repository: BookingRepository,
   private val activityRepository: ActivityAndServiceRepository? = null,
   private val logTracker: CustomerLogTracker? = null,
+  private val plansAndPaymentsRepository: PlansAndPaymentsRepository? = null,
 ) : ViewModel() {
 
   private val _uiState = MutableStateFlow(BookingUiState())
@@ -743,19 +745,33 @@ class BookingViewModel(
                 )
               checkoutResult.fold(
                 onSuccess = { session ->
+                  val inProcessBooking =
+                    savedBooking.copy(
+                      status = PlansAndPaymentsRepository.STATUS_IN_PROCESS,
+                      paymentMethod = activeGateway.displayName,
+                      utr = "",
+                      checkoutError = null,
+                    )
+                  launch {
+                    recordBookingPaymentInProcess(inProcessBooking, activeGateway)
+                  }
                   inAppSessionToLaunch = InAppCheckoutSession(
                     title = "🔒 Secure ${activeGateway.displayName} Checkout",
-                    amount = savedBooking.amount.toDouble(),
+                    amount = inProcessBooking.amount.toDouble(),
                     htmlContent = session.htmlContent,
                     checkoutUrl = if (session.htmlContent.isNullOrBlank()) session.checkoutUrl else null,
                     isBooking = true,
-                    paymentRecord = savedBooking.toPaymentRecord(paymentModeOverride = activeGateway.displayName),
+                    paymentRecord = inProcessBooking.toPaymentRecord(
+                      statusOverride = PlansAndPaymentsRepository.STATUS_IN_PROCESS,
+                      utrOverride = "",
+                      paymentModeOverride = activeGateway.displayName,
+                    ),
                     gateway = activeGateway,
                     baseUrl = session.baseUrl,
                     razorpayOrderId = session.razorpayOrderId,
                     razorpayVerifyEndpoint = session.razorpayVerifyEndpoint,
                   )
-                  savedBooking.copy(checkoutError = null)
+                  inProcessBooking
                 },
                 onFailure = { error ->
                   savedBooking.copy(
@@ -807,19 +823,33 @@ class BookingViewModel(
       val updated =
         checkoutResult.fold(
           onSuccess = { session ->
+            val inProcessBooking =
+              existing.copy(
+                status = PlansAndPaymentsRepository.STATUS_IN_PROCESS,
+                paymentMethod = activeGateway.displayName,
+                utr = "",
+                checkoutError = null,
+              )
+            launch {
+              recordBookingPaymentInProcess(inProcessBooking, activeGateway)
+            }
             inAppSessionToLaunch = InAppCheckoutSession(
               title = "🔒 Secure ${activeGateway.displayName} Checkout",
-              amount = existing.amount.toDouble(),
+              amount = inProcessBooking.amount.toDouble(),
               htmlContent = session.htmlContent,
               checkoutUrl = if (session.htmlContent.isNullOrBlank()) session.checkoutUrl else null,
               isBooking = true,
-              paymentRecord = existing.toPaymentRecord(paymentModeOverride = activeGateway.displayName),
+              paymentRecord = inProcessBooking.toPaymentRecord(
+                statusOverride = PlansAndPaymentsRepository.STATUS_IN_PROCESS,
+                utrOverride = "",
+                paymentModeOverride = activeGateway.displayName,
+              ),
               gateway = activeGateway,
               baseUrl = session.baseUrl,
               razorpayOrderId = session.razorpayOrderId,
               razorpayVerifyEndpoint = session.razorpayVerifyEndpoint,
             )
-            existing.copy(checkoutError = null)
+            inProcessBooking
           },
           onFailure = { error ->
             existing.copy(
@@ -839,31 +869,142 @@ class BookingViewModel(
     }
   }
 
+  private suspend fun recordBookingPaymentInProcess(
+    booking: BookingConfirmation,
+    gateway: PaymentGateway,
+  ) {
+    runCatching {
+      repository.markBookingPaymentInProcess(
+        bookingId = booking.bookingId,
+        paymentMode = gateway.displayName,
+        trackId = booking.trackId,
+        invoiceNo = booking.invoiceNo,
+      )
+    }
+    plansAndPaymentsRepository?.let { paymentsRepo ->
+      runCatching {
+        paymentsRepo.recordRenewalPayment(
+          txnId = booking.txnId,
+          trackId = booking.trackId,
+          invoiceNo = booking.invoiceNo,
+          customerName = booking.fullName,
+          userId = booking.mobile,
+          mobile = booking.mobile,
+          email = booking.email.orEmpty(),
+          planName = "New Fiber Connection Booking (₹${booking.amount}/-)",
+          planPackage = "Fiber Connection • ₹${booking.amount}",
+          speedMbps = 0,
+          validityDays = 0,
+          amount = booking.amount.toDouble(),
+          paymentMethod = gateway.displayName,
+          utr = "",
+          billType = "New Connection Booking",
+          status = PlansAndPaymentsRepository.STATUS_IN_PROCESS,
+          statusNote = "Checkout opened — awaiting gateway completion",
+        )
+      }
+    }
+  }
+
   fun clearInAppCheckoutSession() {
     _uiState.update { it.copy(inAppCheckoutSession = null) }
+  }
+
+  fun handleCheckoutCancelled(
+    session: InAppCheckoutSession,
+    reason: String = "User exited / cancelled before payment",
+  ) {
+    val existing = _uiState.value.confirmation
+    val updatedConfirmation =
+      existing?.copy(
+        status = PlansAndPaymentsRepository.STATUS_NOT_PROCESSED,
+        utr = "",
+        checkoutError = "Payment Not Processed — cancelled before completion. Tap below to retry anytime.",
+      )
+    _uiState.update {
+      it.copy(
+        inAppCheckoutSession = null,
+        isRetryingPayment = false,
+        confirmation = updatedConfirmation ?: it.confirmation,
+      )
+    }
+    viewModelScope.launch {
+      if (existing != null) {
+        repository.markBookingPaymentNotProcessed(
+          bookingId = existing.bookingId,
+          reason = reason,
+        )
+      }
+      val rec = session.paymentRecord
+      plansAndPaymentsRepository?.markPaymentNotProcessed(
+        txnId = rec?.txnId ?: existing?.txnId.orEmpty(),
+        trackId = rec?.trackId ?: existing?.trackId.orEmpty(),
+        invoiceNo = rec?.invoiceNo ?: existing?.invoiceNo.orEmpty(),
+        reason = reason,
+      )
+    }
+  }
+
+  fun handleCheckoutFailed(
+    session: InAppCheckoutSession,
+    reason: String = "Gateway payment failed",
+  ) {
+    val existing = _uiState.value.confirmation
+    val updatedConfirmation =
+      existing?.copy(
+        status = PlansAndPaymentsRepository.STATUS_FAILED,
+        utr = "",
+        checkoutError = "Payment Failed — $reason. Tap below to retry.",
+      )
+    _uiState.update {
+      it.copy(
+        inAppCheckoutSession = null,
+        isRetryingPayment = false,
+        confirmation = updatedConfirmation ?: it.confirmation,
+      )
+    }
+    viewModelScope.launch {
+      if (existing != null) {
+        repository.markBookingPaymentFailed(
+          bookingId = existing.bookingId,
+          reason = reason,
+        )
+      }
+      val rec = session.paymentRecord
+      plansAndPaymentsRepository?.markPaymentFailed(
+        txnId = rec?.txnId ?: existing?.txnId.orEmpty(),
+        trackId = rec?.trackId ?: existing?.trackId.orEmpty(),
+        invoiceNo = rec?.invoiceNo ?: existing?.invoiceNo.orEmpty(),
+        reason = reason,
+      )
+    }
   }
 
   fun markConfirmationPaid(
     payload: PayUReturnPayload?,
     fallbackRecord: PaymentRecord?,
   ): PaymentRecord? {
+    if (payload == null || !PlansAndPaymentsRepository.hasVerifiedGatewayProof(payload)) {
+      return null
+    }
     val existing = _uiState.value.confirmation ?: return fallbackRecord?.copy(status = "PAID")
     val resolvedUtr =
-      payload?.utr?.takeIf { it.isNotBlank() }
-        ?: payload?.bankRefNum?.takeIf { it.isNotBlank() }
-        ?: payload?.mihpayid?.takeIf { it.isNotBlank() }
+      payload.utr.takeIf { it.isNotBlank() }
+        ?: payload.bankRefNum.takeIf { it.isNotBlank() }
+        ?: payload.razorpayPaymentId.takeIf { it.isNotBlank() }
+        ?: payload.mihpayid.takeIf { it.isNotBlank() }
         ?: fallbackRecord?.utr?.takeIf { it.isNotBlank() }
-        ?: existing.utr.ifBlank { existing.txnId }
+        ?: return null
     val resolvedMode =
-      payload?.paymentMode?.takeIf { it.isNotBlank() }
+      payload.paymentMode.takeIf { it.isNotBlank() }
         ?: fallbackRecord?.paymentMode?.takeIf { it.isNotBlank() }
         ?: existing.paymentMethod
     val resolvedInvoiceNo =
-      payload?.invoiceNo?.takeIf { it.isNotBlank() }
+      payload.invoiceNo.takeIf { it.isNotBlank() }
         ?: fallbackRecord?.invoiceNo?.takeIf { it.isNotBlank() }
         ?: existing.invoiceNo
     val resolvedTrackId =
-      payload?.trackId?.takeIf { it.isNotBlank() }
+      payload.trackId.takeIf { it.isNotBlank() }
         ?: fallbackRecord?.trackId?.takeIf { it.isNotBlank() }
         ?: existing.trackId
 
@@ -881,7 +1022,7 @@ class BookingViewModel(
     viewModelScope.launch {
       repository.markBookingPaymentPaid(
         bookingId = updatedConfirmation.bookingId,
-        txnId = payload?.txnId?.takeIf { it.isNotBlank() } ?: updatedConfirmation.txnId,
+        txnId = payload.txnId.takeIf { it.isNotBlank() } ?: updatedConfirmation.txnId,
         utr = resolvedUtr,
         paymentMode = resolvedMode,
         invoiceNo = resolvedInvoiceNo,

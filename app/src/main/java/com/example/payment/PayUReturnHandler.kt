@@ -70,7 +70,6 @@ object PayUReturnHandler {
           bankRefNum,
           razorpayPaymentId,
           mihpayid,
-          txnId,
         )
         .firstOrNull { it.isNotBlank() }
         .orEmpty()
@@ -120,9 +119,22 @@ object PayUReturnHandler {
         }
     val normalizedStatus =
       when {
-        statusRaw.contains("FAIL") || statusRaw.contains("CANCEL") -> "FAILED"
+        statusRaw.contains("CANCEL") ||
+          statusRaw.contains("NOT PROCESS") ||
+          statusRaw.contains("NOT_PROCESS") ||
+          statusRaw.contains("ABORT") ||
+          statusRaw.contains("EXIT") ||
+          statusRaw.contains("DISMISS") -> "NOT PROCESSED"
+        statusRaw.contains("FAIL") || statusRaw.contains("ERROR") || statusRaw.contains("DECLIN") -> "FAILED"
+        statusRaw.contains("IN PROCESS") || statusRaw.contains("IN_PROCESS") -> "IN PROCESS"
         statusRaw.contains("PEND") -> "PENDING"
-        else -> "SUCCESS"
+        statusRaw.contains("SUCC") ||
+          statusRaw.contains("PAID") ||
+          statusRaw.contains("CAPTUR") ||
+          statusRaw.contains("COMPLET") ||
+          statusRaw.contains("VERIF") -> "SUCCESS"
+        resolvedUtr.isNotBlank() -> "SUCCESS"
+        else -> "IN PROCESS"
       }
 
     return PayUReturnPayload(

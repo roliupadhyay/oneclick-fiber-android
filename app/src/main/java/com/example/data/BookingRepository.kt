@@ -221,7 +221,7 @@ class BookingRepository(
           "invoiceNo" to invoiceNo,
           "planPackage" to "Fiber Connection • ₹300",
           "paymentMethod" to "PayU UPI",
-          "utr" to txnId,
+          "utr" to "",
           "googleMapsUrl" to cleanMapsUrl,
           "latitude" to draft.latitude,
           "longitude" to draft.longitude,
@@ -307,7 +307,7 @@ class BookingRepository(
           technicianStatus = ConnectionBooking.STATUS_AWAITING_TECHNICIAN,
           trackId = trackId,
           invoiceNo = invoiceNo,
-          utr = txnId,
+          utr = "",
           paymentMethod = "PayU UPI",
           referralCode = cleanReferralCode,
         )
@@ -344,6 +344,84 @@ class BookingRepository(
       updates["receiptNo"] = invoiceNo
     }
     if (trackId.isNotBlank()) updates["trackId"] = trackId
+
+    runCatching {
+      val batch = firestore.batch()
+      batch.set(firestore.collection(COLLECTION_BOOKINGS).document(cleanBookingId), updates, SetOptions.merge())
+      batch.set(firestore.collection(COLLECTION_CUSTOMERS).document(cleanBookingId), updates, SetOptions.merge())
+      batch.commit().await()
+    }
+  }
+
+  suspend fun markBookingPaymentInProcess(
+    bookingId: String,
+    paymentMode: String,
+    trackId: String = "",
+    invoiceNo: String = "",
+  ) {
+    val firestore = db ?: return
+    val cleanBookingId = bookingId.trim()
+    if (cleanBookingId.isBlank()) return
+    val updates = hashMapOf<String, Any>(
+      "paymentStatus" to "In Process",
+      "status" to "In Process",
+      "statusNote" to "Checkout opened — awaiting gateway completion",
+      "paymentMethod" to paymentMode.ifBlank { "Online / UPI" },
+      "utr" to "",
+      "updatedAt" to FieldValue.serverTimestamp(),
+    )
+    if (trackId.isNotBlank()) updates["trackId"] = trackId
+    if (invoiceNo.isNotBlank()) {
+      updates["invoiceNo"] = invoiceNo
+      updates["receiptNo"] = invoiceNo
+    }
+
+    runCatching {
+      val batch = firestore.batch()
+      batch.set(firestore.collection(COLLECTION_BOOKINGS).document(cleanBookingId), updates, SetOptions.merge())
+      batch.set(firestore.collection(COLLECTION_CUSTOMERS).document(cleanBookingId), updates, SetOptions.merge())
+      batch.commit().await()
+    }
+  }
+
+  suspend fun markBookingPaymentNotProcessed(
+    bookingId: String,
+    reason: String = "User exited / cancelled before payment",
+  ) {
+    val firestore = db ?: return
+    val cleanBookingId = bookingId.trim()
+    if (cleanBookingId.isBlank()) return
+    val updates = hashMapOf<String, Any>(
+      "paymentStatus" to "Not Processed",
+      "status" to "Not Processed",
+      "statusNote" to reason,
+      "utr" to "",
+      "cancelledAt" to FieldValue.serverTimestamp(),
+      "updatedAt" to FieldValue.serverTimestamp(),
+    )
+
+    runCatching {
+      val batch = firestore.batch()
+      batch.set(firestore.collection(COLLECTION_BOOKINGS).document(cleanBookingId), updates, SetOptions.merge())
+      batch.set(firestore.collection(COLLECTION_CUSTOMERS).document(cleanBookingId), updates, SetOptions.merge())
+      batch.commit().await()
+    }
+  }
+
+  suspend fun markBookingPaymentFailed(
+    bookingId: String,
+    reason: String = "Gateway payment failed",
+  ) {
+    val firestore = db ?: return
+    val cleanBookingId = bookingId.trim()
+    if (cleanBookingId.isBlank()) return
+    val updates = hashMapOf<String, Any>(
+      "paymentStatus" to "Failed",
+      "status" to "Failed",
+      "statusNote" to reason,
+      "utr" to "",
+      "updatedAt" to FieldValue.serverTimestamp(),
+    )
 
     runCatching {
       val batch = firestore.batch()

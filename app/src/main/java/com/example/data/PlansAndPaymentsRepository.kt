@@ -338,16 +338,25 @@ class PlansAndPaymentsRepository(private val firestore: FirebaseFirestore?) {
     validityDays: Int,
     amount: Double,
     paymentMethod: String,
-    utr: String = txnId,
+    utr: String = "",
     bankRefNum: String = "",
     mihpayid: String = "",
+    billType: String = "Plan Renewal",
+    status: String = STATUS_IN_PROCESS,
+    statusNote: String = "Checkout opened — awaiting gateway completion",
   ): Result<Unit> {
     val db = firestore ?: return Result.failure(IllegalStateException("Firestore unavailable"))
     return try {
       val cleanMobile = mobile.filter(Char::isDigit).takeLast(10)
       val cleanName = customerName.trim().ifBlank { "OneClick Subscriber" }
       val cleanUserId = userId.trim()
-      val resolvedUtr = utr.ifBlank { bankRefNum.ifBlank { mihpayid.ifBlank { txnId } } }
+      val isPaidStatus = isTerminalPaidStatus(status)
+      val resolvedUtr =
+        if (isPaidStatus) {
+          utr.ifBlank { bankRefNum.ifBlank { mihpayid } }.trim()
+        } else {
+          ""
+        }
 
       // Strictly prevent duplicate invoiceNo or duplicate UTR/txnId records in Firestore
       val reserved =
@@ -361,7 +370,9 @@ class PlansAndPaymentsRepository(private val firestore: FirebaseFirestore?) {
       val finalInvoiceNo = reserved.invoiceNo
       val finalTrackId = reserved.trackId
 
-      val alertTitle = "💳 Renewal Checkout ($finalTrackId): ₹${amount.toInt()}"
+      val alertTitle =
+        if (isPaidStatus) "✅ Payment Paid ($finalTrackId): ₹${amount.toInt()}"
+        else "⏳ Checkout In Process ($finalTrackId): ₹${amount.toInt()}"
       val alertBody =
         "$cleanName (${cleanUserId.ifBlank { cleanMobile }}${if (cleanMobile.isNotBlank()) " • +91 $cleanMobile" else ""}) • $planPackage via $paymentMethod"
       val payload = hashMapOf<String, Any>(
@@ -383,20 +394,25 @@ class PlansAndPaymentsRepository(private val firestore: FirebaseFirestore?) {
         "paymentMode" to paymentMethod,
         "paymentMethod" to paymentMethod,
         "utr" to resolvedUtr,
-        "status" to "SUCCESS",
-        "billType" to "Plan Renewal",
-        "notifyAdmin" to true,
-        "adminAlertSent" to true,
+        "paymentStatus" to status,
+        "status" to status,
+        "statusNote" to statusNote,
+        "billType" to billType,
+        "notifyAdmin" to isPaidStatus,
+        "adminAlertSent" to isPaidStatus,
         "alertTarget" to "AdminSync",
         "alertType" to "LOCK_SCREEN_ALERT",
         "alertTitle" to alertTitle,
         "alertBody" to alertBody,
         "source" to KycDocumentTypes.APP_SOURCE,
         "timestamp" to FieldValue.serverTimestamp(),
-        "paidAt" to FieldValue.serverTimestamp(),
+        "updatedAt" to FieldValue.serverTimestamp(),
       )
-      if (bankRefNum.isNotBlank()) payload["bank_ref_num"] = bankRefNum.trim()
-      if (mihpayid.isNotBlank()) payload["mihpayid"] = mihpayid.trim()
+      if (isPaidStatus) {
+        payload["paidAt"] = FieldValue.serverTimestamp()
+      }
+      if (isPaidStatus && bankRefNum.isNotBlank()) payload["bank_ref_num"] = bankRefNum.trim()
+      if (isPaidStatus && mihpayid.isNotBlank()) payload["mihpayid"] = mihpayid.trim()
       if (TestPaymentCleanup.isTestTransaction(trackId = finalTrackId, userId = cleanUserId)) {
         val nowMillis = System.currentTimeMillis()
         payload["isTestPayment"] = true
@@ -407,6 +423,104 @@ class PlansAndPaymentsRepository(private val firestore: FirebaseFirestore?) {
         reserved.existingDoc.reference.set(payload, SetOptions.merge()).await()
       } else {
         db.collection(PAYMENTS_COLLECTION).add(payload).await()
+      }
+      Result.success(Unit)
+    } catch (e: Exception) {
+      Result.failure(e)
+    }
+  }
+
+  suspend fun markPaymentNotProcessed(
+    txnId: String,
+    trackId: String = "",
+    invoiceNo: String = "",
+    reason: String = "User exited / cancelled before payment",
+  ): Result<Unit> =
+    updateUncompletedPaymentStatus(
+      txnId = txnId,
+      trackId = trackId,
+      invoiceNo = invoiceNo,
+      targetStatus = STATUS_NOT_PROCESSED,
+      reason = reason,
+      isCancelled = true,
+    )
+
+  suspend fun markPaymentFailed(
+    txnId: String,
+    trackId: String = "",
+    invoiceNo: String = "",
+    reason: String = "Gateway payment failed",
+  ): Result<Unit> =
+    updateUncompletedPaymentStatus(
+      txnId = txnId,
+      trackId = trackId,
+      invoiceNo = invoiceNo,
+      targetStatus = STATUS_FAILED,
+      reason = reason,
+      isCancelled = false,
+    )
+
+  private suspend fun updateUncompletedPaymentStatus(
+    txnId: String,
+    trackId: String,
+    invoiceNo: String,
+    targetStatus: String,
+    reason: String,
+    isCancelled: Boolean,
+  ): Result<Unit> {
+    val db = firestore ?: return Result.failure(IllegalStateException("Firestore unavailable"))
+    return try {
+      val cleanTxn = txnId.trim()
+      val cleanTrack = trackId.trim()
+      val cleanInvoice = invoiceNo.trim()
+      var existing: DocumentSnapshot? = null
+
+      val lookupFields = buildList {
+        if (cleanTxn.isNotBlank()) {
+          add("txnId" to cleanTxn)
+          add("txnid" to cleanTxn)
+        }
+        if (cleanTrack.isNotBlank()) add("trackId" to cleanTrack)
+        if (cleanInvoice.isNotBlank()) {
+          add("invoiceNo" to cleanInvoice)
+          add("receiptNo" to cleanInvoice)
+        }
+      }
+      for ((field, value) in lookupFields) {
+        val snap = runCatching {
+          db.collection(PAYMENTS_COLLECTION).whereEqualTo(field, value).limit(1).get().await()
+        }.getOrNull()
+        val found = snap?.documents?.firstOrNull()
+        if (found != null) {
+          existing = found
+          break
+        }
+      }
+
+      if (existing != null) {
+        val existingPaymentStatus =
+          (existing.getString("paymentStatus") ?: existing.getString("status")).orEmpty()
+        val existingRealUtr =
+          listOf("utr", "bank_ref_num", "bankRefNum", "razorpay_payment_id", "razorpayPaymentId", "mihpayid")
+            .firstNotNullOfOrNull { key -> existing.getString(key)?.trim()?.takeIf(String::isNotBlank) }
+            .orEmpty()
+        if (isTerminalPaidStatus(existingPaymentStatus) && existingRealUtr.isNotBlank()) {
+          return Result.success(Unit)
+        }
+
+        val updates = hashMapOf<String, Any>(
+          "paymentStatus" to targetStatus,
+          "status" to targetStatus,
+          "statusNote" to reason,
+          "utr" to "",
+          "notifyAdmin" to false,
+          "adminAlertSent" to false,
+          "updatedAt" to FieldValue.serverTimestamp(),
+        )
+        if (isCancelled) {
+          updates["cancelledAt"] = FieldValue.serverTimestamp()
+        }
+        existing.reference.set(updates, SetOptions.merge()).await()
       }
       Result.success(Unit)
     } catch (e: Exception) {
@@ -436,11 +550,22 @@ class PlansAndPaymentsRepository(private val firestore: FirebaseFirestore?) {
         if (fallbackSession?.channel == OtpChannel.EMAIL) fallbackSession.identifier.trim() else ""
       }
     val resolvedUserId = payload.userId.ifBlank { fallbackSession?.customerId.orEmpty() }
+    val isVerifiedPaid = hasVerifiedGatewayProof(payload)
+    val resolvedStatus =
+      when {
+        isVerifiedPaid -> "Paid"
+        payload.status.uppercase(Locale.US).contains("FAIL") -> STATUS_FAILED
+        else -> STATUS_NOT_PROCESSED
+      }
     val resolvedUtr =
-      payload.utr.ifBlank {
-        payload.bankRefNum.ifBlank {
-          payload.razorpayPaymentId.ifBlank { payload.mihpayid.ifBlank { payload.txnId } }
+      if (isVerifiedPaid) {
+        payload.utr.ifBlank {
+          payload.bankRefNum.ifBlank {
+            payload.razorpayPaymentId.ifBlank { payload.mihpayid }
+          }
         }
+      } else {
+        ""
       }
     val resolvedBillType =
       if (payload.isNewConnection) "New Connection Booking" else "Plan Renewal"
@@ -473,9 +598,9 @@ class PlansAndPaymentsRepository(private val firestore: FirebaseFirestore?) {
         paymentMode = payload.paymentMode,
         paymentMethod = payload.paymentMode,
         utr = resolvedUtr,
-        status = payload.status,
+        status = resolvedStatus,
         billType = resolvedBillType,
-        paidAt = Timestamp.now(),
+        paidAt = if (isVerifiedPaid) Timestamp.now() else null,
         isTestPayment = isTestTx,
         expiresAt = localExpiresAt,
       )
@@ -505,30 +630,39 @@ class PlansAndPaymentsRepository(private val firestore: FirebaseFirestore?) {
         "txnId" to payload.txnId,
         "txnid" to payload.txnId,
         "utr" to resolvedUtr,
-        "status" to payload.status,
+        "paymentStatus" to resolvedStatus,
+        "status" to resolvedStatus,
         "paymentMode" to payload.paymentMode,
         "paymentMethod" to payload.paymentMode,
         "billType" to resolvedBillType,
         "trackId" to finalTrackId,
         "invoiceNo" to finalInvoiceNo,
         "receiptNo" to finalInvoiceNo,
-        "notifyAdmin" to true,
-        "adminAlertSent" to true,
+        "notifyAdmin" to isVerifiedPaid,
+        "adminAlertSent" to isVerifiedPaid,
         "alertTarget" to "AdminSync",
         "alertType" to "LOCK_SCREEN_ALERT",
-        "alertTitle" to "✅ Payment ${payload.status}: $finalTrackId",
-        "alertBody" to "${payload.customerName.ifBlank { resolvedUserId.ifBlank { resolvedMobile } }} • ₹${payload.amount.toInt()} • UTR: $resolvedUtr",
-        "paidAt" to FieldValue.serverTimestamp(),
+        "alertTitle" to if (isVerifiedPaid) "✅ Payment Paid: $finalTrackId" else "⚠️ Payment $resolvedStatus: $finalTrackId",
+        "alertBody" to "${payload.customerName.ifBlank { resolvedUserId.ifBlank { resolvedMobile } }} • ₹${payload.amount.toInt()} • ${if (isVerifiedPaid) "UTR: $resolvedUtr" else resolvedStatus}",
         "timestamp" to FieldValue.serverTimestamp(),
+        "updatedAt" to FieldValue.serverTimestamp(),
       )
+      if (isVerifiedPaid) {
+        updateMap["paidAt"] = FieldValue.serverTimestamp()
+        updateMap["statusNote"] = "Verified gateway payment completed"
+      } else {
+        updateMap["statusNote"] =
+          if (resolvedStatus == STATUS_FAILED) "Gateway payment failed"
+          else "User exited / cancelled before payment"
+      }
       if (finalIsTestTx && finalExpiresAt != null) {
         updateMap["isTestPayment"] = true
         updateMap["expiresAt"] = finalExpiresAt
         updateMap["createdAtMillis"] = finalNowMillis
       }
-      if (payload.bankRefNum.isNotBlank()) updateMap["bank_ref_num"] = payload.bankRefNum
-      if (payload.mihpayid.isNotBlank()) updateMap["mihpayid"] = payload.mihpayid
-      if (payload.razorpayPaymentId.isNotBlank()) {
+      if (isVerifiedPaid && payload.bankRefNum.isNotBlank()) updateMap["bank_ref_num"] = payload.bankRefNum
+      if (isVerifiedPaid && payload.mihpayid.isNotBlank()) updateMap["mihpayid"] = payload.mihpayid
+      if (isVerifiedPaid && payload.razorpayPaymentId.isNotBlank()) {
         updateMap["razorpay_payment_id"] = payload.razorpayPaymentId
         updateMap["razorpayPaymentId"] = payload.razorpayPaymentId
       }
@@ -536,7 +670,7 @@ class PlansAndPaymentsRepository(private val firestore: FirebaseFirestore?) {
         updateMap["razorpay_order_id"] = payload.razorpayOrderId
         updateMap["razorpayOrderId"] = payload.razorpayOrderId
       }
-      if (payload.razorpaySignature.isNotBlank()) {
+      if (isVerifiedPaid && payload.razorpaySignature.isNotBlank()) {
         updateMap["razorpay_signature_verified"] = true
       }
       if (payload.amount > 0.0) updateMap["amount"] = payload.amount
@@ -928,7 +1062,10 @@ class PlansAndPaymentsRepository(private val firestore: FirebaseFirestore?) {
         ?.trim()
         .orEmpty()
     val status =
-      ((data["status"] as? String) ?: (data["paymentStatus"] as? String))?.trim().orEmpty()
+      ((data["paymentStatus"] as? String)?.takeIf(String::isNotBlank)
+        ?: (data["status"] as? String))
+        ?.trim()
+        .orEmpty()
     val billType =
       ((data["billType"] as? String) ?: (data["type"] as? String) ?: (data["category"] as? String))
         ?.trim()
@@ -963,17 +1100,29 @@ class PlansAndPaymentsRepository(private val firestore: FirebaseFirestore?) {
     val invoiceNo = ((data["invoiceNo"] as? String) ?: (data["receiptNo"] as? String))?.trim().orEmpty()
     val planPackage = ((data["planPackage"] as? String) ?: (data["itemDescription"] as? String) ?: (data["planName"] as? String))?.trim().orEmpty()
     val paymentMethod = ((data["paymentMethod"] as? String) ?: (data["paymentMode"] as? String))?.trim().orEmpty()
+    val isPaidRecord = status.isBlank() || isTerminalPaidStatus(status)
     val utr =
-      firstNonBlank(
-        "utr",
-        "bank_ref_num",
-        "bankRefNum",
-        "razorpay_payment_id",
-        "razorpayPaymentId",
-        "mihpayid",
-        "txnid",
-        "txnId",
-      )
+      if (isPaidRecord) {
+        firstNonBlank(
+          "utr",
+          "bank_ref_num",
+          "bankRefNum",
+          "razorpay_payment_id",
+          "razorpayPaymentId",
+          "mihpayid",
+          "txnid",
+          "txnId",
+        )
+      } else {
+        firstNonBlank(
+          "utr",
+          "bank_ref_num",
+          "bankRefNum",
+          "razorpay_payment_id",
+          "razorpayPaymentId",
+          "mihpayid",
+        )
+      }
     val pinCode = firstNonBlank("pinCode", "pincode", "pin_code", "postalCode")
     val placeOfSupply = firstNonBlank("placeOfSupply", "place_of_supply", "state").ifBlank { "Maharashtra" }
     val discountAmount =
@@ -1054,5 +1203,36 @@ class PlansAndPaymentsRepository(private val firestore: FirebaseFirestore?) {
   companion object {
     const val PLANS_COLLECTION = "plans"
     const val PAYMENTS_COLLECTION = "payments"
+    const val STATUS_IN_PROCESS = "In Process"
+    const val STATUS_NOT_PROCESSED = "Not Processed"
+    const val STATUS_FAILED = "Failed"
+    const val STATUS_PAID = "Paid"
+
+    fun isTerminalPaidStatus(rawStatus: String?): Boolean {
+      val s = rawStatus?.trim()?.uppercase(Locale.US).orEmpty()
+      return s == "PAID" || s == "SUCCESS" || s == "CAPTURED" || s == "COMPLETED" || s == "VERIFIED"
+    }
+
+    fun hasVerifiedGatewayProof(payload: PayUReturnPayload?): Boolean {
+      if (payload == null) return false
+      val upperStatus = payload.status.trim().uppercase(Locale.US)
+      if (upperStatus.contains("FAIL") ||
+        upperStatus.contains("CANCEL") ||
+        upperStatus.contains("NOT PROCESS") ||
+        upperStatus.contains("NOT_PROCESS") ||
+        upperStatus.contains("IN PROCESS") ||
+        upperStatus.contains("IN_PROCESS") ||
+        upperStatus.contains("PEND") ||
+        upperStatus.contains("ABORT")
+      ) {
+        return false
+      }
+      val hasGatewayRef =
+        payload.razorpayPaymentId.isNotBlank() ||
+          payload.bankRefNum.isNotBlank() ||
+          payload.mihpayid.isNotBlank() ||
+          (payload.utr.isNotBlank() && !payload.utr.equals(payload.txnId, ignoreCase = true))
+      return hasGatewayRef
+    }
   }
 }

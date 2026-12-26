@@ -217,6 +217,17 @@ fun BookingConfirmation.toPaymentRecord(
       .joinToString(", ")
       .let { if (pin.isNotBlank() && it.isNotBlank()) "$it - $pin" else it }
   val resolvedInvoiceNo = invoiceNoOverride?.takeIf { it.isNotBlank() } ?: invoiceNo
+  val resolvedStatus = statusOverride?.takeIf { it.isNotBlank() } ?: status
+  val upperStatus = resolvedStatus.trim().uppercase(java.util.Locale.US)
+  val isPaidStatus =
+    upperStatus == "PAID" ||
+      upperStatus == "SUCCESS" ||
+      upperStatus == "CAPTURED" ||
+      upperStatus == "COMPLETED" ||
+      upperStatus == "VERIFIED"
+  val resolvedUtr =
+    utrOverride?.takeIf { it.isNotBlank() }
+      ?: utr.ifBlank { if (isPaidStatus) txnId else "" }
   return PaymentRecord(
     id = bookingId,
     receiptNo = resolvedInvoiceNo,
@@ -235,10 +246,10 @@ fun BookingConfirmation.toPaymentRecord(
     amount = amount.toDouble(),
     paymentMode = paymentModeOverride?.takeIf { it.isNotBlank() } ?: paymentMethod,
     paymentMethod = paymentModeOverride?.takeIf { it.isNotBlank() } ?: paymentMethod,
-    utr = utrOverride?.takeIf { it.isNotBlank() } ?: utr.ifBlank { txnId },
-    status = statusOverride?.takeIf { it.isNotBlank() } ?: status,
+    utr = resolvedUtr,
+    status = resolvedStatus,
     billType = "New Connection Booking",
     serviceType = "New Connection",
-    paidAt = Timestamp.now(),
+    paidAt = if (isPaidStatus) Timestamp.now() else null,
   )
 }

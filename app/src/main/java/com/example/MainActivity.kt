@@ -347,6 +347,7 @@ class MainActivity : ComponentActivity() {
                     repository = bookingRepository,
                     activityRepository = activityRepository,
                     logTracker = customerLogTracker,
+                    plansAndPaymentsRepository = plansAndPaymentsRepository,
                   )
                 }
               }
@@ -647,6 +648,25 @@ class MainActivity : ComponentActivity() {
               payload = verifiedPayload,
               fallbackSession = activeSession,
             )
+          if (!PlansAndPaymentsRepository.hasVerifiedGatewayProof(verifiedPayload) || savedPayment.isPendingStatus) {
+            customerLogTracker.logAction(
+              intent = "Payment ${savedPayment.displayStatusLabel} (${savedPayment.displayTrackId})",
+              screenName = "Checkout Return",
+              typedText = savedPayment.displayInvoiceNo,
+              selectedPlan = savedPayment.planName.ifBlank { null },
+              userIdOverride = savedPayment.userId.ifBlank { null },
+              customerNameOverride = savedPayment.customerName.ifBlank { null },
+              mobileOverride = savedPayment.mobile.ifBlank { null },
+              trackIdOverride = savedPayment.displayTrackId,
+              isTestPaymentOverride = savedPayment.isStrictTestTransaction,
+            )
+            noticeDownloadSnackbarHostState.currentSnackbarData?.dismiss()
+            noticeDownloadSnackbarHostState.showSnackbar(
+              if (savedPayment.displayStatusLabel == "FAILED") "Payment Failed — not marked Paid."
+              else "Payment Not Processed — cancelled before completion."
+            )
+            return@LaunchedEffect
+          }
           if (activeSession != null) {
             setPreviousScreen(currentScreen)
             setCurrentScreen(AppScreen.VIEW_BILL)
@@ -664,9 +684,7 @@ class MainActivity : ComponentActivity() {
             trackIdOverride = savedPayment.displayTrackId,
             isTestPaymentOverride = savedPayment.isStrictTestTransaction,
           )
-          if (!savedPayment.isPendingStatus) {
-            appScope.launch { ReceiptAlertClient.sendReceiptAlert(savedPayment) }
-          }
+          appScope.launch { ReceiptAlertClient.sendReceiptAlert(savedPayment) }
         }
 
         val shouldOpenRenew by openRenewOnLaunch
@@ -917,13 +935,42 @@ class MainActivity : ComponentActivity() {
                       rawParsedPayload?.razorpaySignature?.isNotBlank() == true ||
                       rawParsedPayload?.razorpayPaymentId?.isNotBlank() == true
 
+                  fun handleUnverifiedAsNotProcessed(reason: String, isFailure: Boolean = false) {
+                    if (isFailure) {
+                      if (activeInAppSession.isBooking) {
+                        bookingViewModel.handleCheckoutFailed(activeInAppSession, reason)
+                      } else {
+                        plansViewModel.handleCheckoutFailed(activeInAppSession, reason)
+                      }
+                    } else {
+                      if (activeInAppSession.isBooking) {
+                        bookingViewModel.handleCheckoutCancelled(activeInAppSession, reason)
+                      } else {
+                        plansViewModel.handleCheckoutCancelled(activeInAppSession, reason)
+                      }
+                    }
+                    val rec = activeInAppSession.paymentRecord
+                    customerLogTracker.logAction(
+                      intent = "Payment ${if (isFailure) "Failed" else "Not Processed"} (${rec?.displayTrackId.orEmpty()})",
+                      screenName = "InApp Checkout",
+                      typedText = reason,
+                      selectedPlan = rec?.planName?.ifBlank { null },
+                      userIdOverride = rec?.userId?.ifBlank { null },
+                      customerNameOverride = rec?.customerName?.ifBlank { null },
+                      mobileOverride = rec?.mobile?.ifBlank { null },
+                      trackIdOverride = rec?.displayTrackId,
+                      isTestPaymentOverride = rec?.isStrictTestTransaction,
+                    )
+                  }
+
                   appScope.launch {
                     val parsedPayload: PayUReturnPayload? =
                       if (isRazorpaySession) {
                         val rzpPayload = rawParsedPayload
                         if (rzpPayload == null) {
+                          handleUnverifiedAsNotProcessed("Missing Razorpay payment details")
                           noticeDownloadSnackbarHostState.currentSnackbarData?.dismiss()
-                          noticeDownloadSnackbarHostState.showSnackbar("Razorpay verification failed: missing payment details.")
+                          noticeDownloadSnackbarHostState.showSnackbar("Payment Not Processed: missing Razorpay payment details.")
                           return@launch
                         }
                         noticeDownloadSnackbarHostState.currentSnackbarData?.dismiss()
@@ -941,6 +988,7 @@ class MainActivity : ComponentActivity() {
                           val errMsg =
                             verifyResult.exceptionOrNull()?.localizedMessage
                               ?: "Signature verification failed."
+                          handleUnverifiedAsNotProcessed("Razorpay verification failed: $errMsg", isFailure = true)
                           noticeDownloadSnackbarHostState.currentSnackbarData?.dismiss()
                           noticeDownloadSnackbarHostState.showSnackbar("Payment not verified: $errMsg")
                           return@launch
@@ -958,22 +1006,33 @@ class MainActivity : ComponentActivity() {
                         rawParsedPayload
                       }
 
+                    if (!PlansAndPaymentsRepository.hasVerifiedGatewayProof(parsedPayload)) {
+                      val isExplicitFail = parsedPayload?.status?.uppercase(Locale.US)?.contains("FAIL") == true
+                      handleUnverifiedAsNotProcessed(
+                        reason = if (isExplicitFail) "Gateway payment failed" else "Payment cancelled / no verified gateway UTR",
+                        isFailure = isExplicitFail,
+                      )
+                      noticeDownloadSnackbarHostState.currentSnackbarData?.dismiss()
+                      noticeDownloadSnackbarHostState.showSnackbar(
+                        if (isExplicitFail) "Payment Failed — please try again."
+                        else "Payment Not Processed — cancelled before completion."
+                      )
+                      return@launch
+                    }
+
+                    val confirmedPayload = parsedPayload!!
                     if (activeInAppSession.isBooking) {
                       val savedRecord =
-                        if (parsedPayload != null) {
-                          plansAndPaymentsRepository.upsertVerifiedPayUReturnPayment(
-                            payload = parsedPayload,
-                            fallbackSession = activeSession,
-                          )
-                        } else {
-                          null
-                        }
+                        plansAndPaymentsRepository.upsertVerifiedPayUReturnPayment(
+                          payload = confirmedPayload,
+                          fallbackSession = activeSession,
+                        )
                       val verifiedRecord =
                         bookingViewModel.markConfirmationPaid(
-                          payload = parsedPayload,
-                          fallbackRecord = savedRecord ?: activeInAppSession.paymentRecord,
+                          payload = confirmedPayload,
+                          fallbackRecord = savedRecord,
                         )
-                      if (verifiedRecord != null) {
+                      if (verifiedRecord != null && !verifiedRecord.isPendingStatus) {
                         receiptViewModel.recordVerifiedPayment(verifiedRecord)
                         compactReceiptPayment = verifiedRecord
                         customerLogTracker.logAction(
@@ -987,9 +1046,7 @@ class MainActivity : ComponentActivity() {
                           trackIdOverride = verifiedRecord.displayTrackId,
                           isTestPaymentOverride = verifiedRecord.isStrictTestTransaction,
                         )
-                        if (!verifiedRecord.isPendingStatus) {
-                          launch { ReceiptAlertClient.sendReceiptAlert(verifiedRecord) }
-                        }
+                        launch { ReceiptAlertClient.sendReceiptAlert(verifiedRecord) }
                         NotificationHelper.showHighPriorityAlert(
                           context = appInstance,
                           title = "Payment Received: ${verifiedRecord.displayTrackId}",
@@ -1000,14 +1057,14 @@ class MainActivity : ComponentActivity() {
                       }
                       setCurrentScreen(AppScreen.CONFIRM)
                     } else {
-                      openViewBill(AppScreen.RENEW)
-                      val baseRecord = activeInAppSession.paymentRecord
-                      if (parsedPayload != null) {
-                        val verifiedRecord =
-                          plansAndPaymentsRepository.upsertVerifiedPayUReturnPayment(
-                            payload = parsedPayload,
-                            fallbackSession = activeSession,
-                          )
+                      val verifiedRecord =
+                        plansAndPaymentsRepository.upsertVerifiedPayUReturnPayment(
+                          payload = confirmedPayload,
+                          fallbackSession = activeSession,
+                        )
+                      if (!verifiedRecord.isPendingStatus) {
+                        plansViewModel.markRenewalPaid(verifiedRecord)
+                        openViewBill(AppScreen.RENEW)
                         receiptViewModel.recordVerifiedPayment(verifiedRecord)
                         compactReceiptPayment = verifiedRecord
                         customerLogTracker.logAction(
@@ -1021,20 +1078,6 @@ class MainActivity : ComponentActivity() {
                           trackIdOverride = verifiedRecord.displayTrackId,
                           isTestPaymentOverride = verifiedRecord.isStrictTestTransaction,
                         )
-                        if (!verifiedRecord.isPendingStatus) {
-                          launch { ReceiptAlertClient.sendReceiptAlert(verifiedRecord) }
-                        }
-                        NotificationHelper.showHighPriorityAlert(
-                          context = appInstance,
-                          title = "Payment Received: ${verifiedRecord.displayTrackId}",
-                          body = "${verifiedRecord.displayAmountFormatted} verified • Invoice ${verifiedRecord.displayInvoiceNo} generated • UTR: ${verifiedRecord.displayUtr}",
-                          notificationKey = "payment_${verifiedRecord.id}",
-                          wakeScreen = true,
-                        )
-                      } else if (baseRecord != null) {
-                        val verifiedRecord = baseRecord.copy(status = "SUCCESS")
-                        receiptViewModel.recordVerifiedPayment(verifiedRecord)
-                        compactReceiptPayment = verifiedRecord
                         launch { ReceiptAlertClient.sendReceiptAlert(verifiedRecord) }
                         NotificationHelper.showHighPriorityAlert(
                           context = appInstance,
@@ -1047,17 +1090,67 @@ class MainActivity : ComponentActivity() {
                     }
                   }
                 },
-                onFailure = { _ ->
-                  plansViewModel.clearInAppCheckoutSession()
-                  bookingViewModel.clearInAppCheckoutSession()
+                onFailure = { failureUrl ->
+                  val lowerUrl = failureUrl.lowercase(Locale.US)
+                  val isCancelUrl =
+                    lowerUrl.contains("cancel") ||
+                      lowerUrl.contains("not_process") ||
+                      lowerUrl.contains("abort")
+                  if (isCancelUrl) {
+                    if (activeInAppSession.isBooking) {
+                      bookingViewModel.handleCheckoutCancelled(activeInAppSession)
+                    } else {
+                      plansViewModel.handleCheckoutCancelled(activeInAppSession)
+                    }
+                  } else {
+                    if (activeInAppSession.isBooking) {
+                      bookingViewModel.handleCheckoutFailed(activeInAppSession, "Gateway payment failed")
+                    } else {
+                      plansViewModel.handleCheckoutFailed(activeInAppSession, "Gateway payment failed")
+                    }
+                  }
+                  val rec = activeInAppSession.paymentRecord
+                  customerLogTracker.logAction(
+                    intent = if (isCancelUrl) "Payment Not Processed (${rec?.displayTrackId.orEmpty()})" else "Payment Failed (${rec?.displayTrackId.orEmpty()})",
+                    screenName = "InApp Checkout",
+                    typedText = failureUrl.take(180),
+                    selectedPlan = rec?.planName?.ifBlank { null },
+                    userIdOverride = rec?.userId?.ifBlank { null },
+                    customerNameOverride = rec?.customerName?.ifBlank { null },
+                    mobileOverride = rec?.mobile?.ifBlank { null },
+                    trackIdOverride = rec?.displayTrackId,
+                    isTestPaymentOverride = rec?.isStrictTestTransaction,
+                  )
                   appScope.launch {
                     noticeDownloadSnackbarHostState.currentSnackbarData?.dismiss()
-                    noticeDownloadSnackbarHostState.showSnackbar("Payment was not completed. Please try again.")
+                    noticeDownloadSnackbarHostState.showSnackbar(
+                      if (isCancelUrl) "Payment Not Processed — cancelled before completion."
+                      else "Payment was not completed. Please try again."
+                    )
                   }
                 },
                 onCancel = {
-                  plansViewModel.clearInAppCheckoutSession()
-                  bookingViewModel.clearInAppCheckoutSession()
+                  if (activeInAppSession.isBooking) {
+                    bookingViewModel.handleCheckoutCancelled(activeInAppSession)
+                  } else {
+                    plansViewModel.handleCheckoutCancelled(activeInAppSession)
+                  }
+                  val rec = activeInAppSession.paymentRecord
+                  customerLogTracker.logAction(
+                    intent = "Payment Not Processed (${rec?.displayTrackId.orEmpty()})",
+                    screenName = "InApp Checkout",
+                    typedText = "User pressed Back / exited before payment",
+                    selectedPlan = rec?.planName?.ifBlank { null },
+                    userIdOverride = rec?.userId?.ifBlank { null },
+                    customerNameOverride = rec?.customerName?.ifBlank { null },
+                    mobileOverride = rec?.mobile?.ifBlank { null },
+                    trackIdOverride = rec?.displayTrackId,
+                    isTestPaymentOverride = rec?.isStrictTestTransaction,
+                  )
+                  appScope.launch {
+                    noticeDownloadSnackbarHostState.currentSnackbarData?.dismiss()
+                    noticeDownloadSnackbarHostState.showSnackbar("Payment Not Processed — cancelled before completion.")
+                  }
                 },
               )
             } else {

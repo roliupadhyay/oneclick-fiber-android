@@ -102,8 +102,8 @@ class IptvPlansViewModel(
         amount = price.toDouble(),
         paymentMode = activeGateway.displayName,
         paymentMethod = activeGateway.displayName,
-        utr = txnId,
-        status = "SUCCESS",
+        utr = "",
+        status = PlansAndPaymentsRepository.STATUS_IN_PROCESS,
         serviceType = "IPTV Services",
       )
 
@@ -123,6 +123,8 @@ class IptvPlansViewModel(
           validityDays = validityDays,
           amount = price.toDouble(),
           paymentMethod = activeGateway.displayName,
+          utr = "",
+          status = PlansAndPaymentsRepository.STATUS_IN_PROCESS,
         )
       }
 

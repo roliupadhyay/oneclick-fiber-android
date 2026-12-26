@@ -325,11 +325,17 @@ class PaymentGatewayRepository(private val firestore: FirebaseFirestore?) {
       legacyEnabledKey: String,
     ): GatewayModeConfig {
       val candidateKeys = keysForGateway(nestedKey = nestedKey, legacyEnabledKey = legacyEnabledKey)
-      val nested = findEntryIgnoreCase(data, nestedKey) as? Map<*, *>
+      val nestedGatewaysMap = findEntryIgnoreCase(data, "gateways") as? Map<*, *>
+      val nested =
+        (findEntryIgnoreCase(data, nestedKey) as? Map<*, *>)
+          ?: (nestedGatewaysMap?.let { findEntryIgnoreCase(it, nestedKey) } as? Map<*, *>)
 
       var anyKeyTruthy = false
       for (key in candidateKeys) {
-        val rawValue = findEntryIgnoreCase(data, key) ?: continue
+        val rawValue =
+          findEntryIgnoreCase(data, key)
+            ?: nestedGatewaysMap?.let { findEntryIgnoreCase(it, key) }
+            ?: continue
         if (rawValue is Map<*, *>) {
           val nestedTruthy =
             listOf("enabled", "isEnabled", "active", "isActive", "live", "isLive", "visible", "status")
@@ -343,6 +349,25 @@ class PaymentGatewayRepository(private val firestore: FirebaseFirestore?) {
         } else if (parseFlexibleBoolean(rawValue) == true) {
           anyKeyTruthy = true
           break
+        }
+      }
+
+      if (!anyKeyTruthy) {
+        val activeListRaw =
+          findEntryIgnoreCase(data, "activeGateways")
+            ?: findEntryIgnoreCase(data, "enabledGateways")
+        val targetId = nestedKey.trim().lowercase()
+        when (activeListRaw) {
+          is Iterable<*> -> {
+            if (activeListRaw.any { it?.toString()?.trim()?.lowercase() == targetId }) {
+              anyKeyTruthy = true
+            }
+          }
+          is Array<*> -> {
+            if (activeListRaw.any { it?.toString()?.trim()?.lowercase() == targetId }) {
+              anyKeyTruthy = true
+            }
+          }
         }
       }
 

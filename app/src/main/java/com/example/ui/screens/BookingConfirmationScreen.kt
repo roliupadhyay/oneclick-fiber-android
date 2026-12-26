@@ -362,29 +362,29 @@ fun BookingConfirmationScreen(
           )
         }
 
-        OutlinedButton(
-          onClick = onViewReceiptClick,
-          modifier = Modifier.fillMaxWidth().height(50.dp).testTag("confirm_view_receipt_button"),
-          shape = MaterialTheme.shapes.medium,
-          border = BorderStroke(1.dp, colorScheme.outline),
-          colors = ButtonDefaults.outlinedButtonColors(contentColor = colorScheme.onSurface),
-        ) {
-          Icon(
-            imageVector = Icons.Rounded.ReceiptLong,
-            contentDescription = null,
-            modifier = Modifier.size(18.dp),
-          )
-          Spacer(modifier = Modifier.size(8.dp))
-          Text(
-            text = stringResource(id = R.string.receipt_cta_button),
-            style = MaterialTheme.typography.labelLarge,
-          )
-        }
-
         val isBookingPaid =
           confirmation.status.equals("PAID", ignoreCase = true) ||
             confirmation.status.equals("SUCCESS", ignoreCase = true)
         if (isBookingPaid) {
+          OutlinedButton(
+            onClick = onViewReceiptClick,
+            modifier = Modifier.fillMaxWidth().height(50.dp).testTag("confirm_view_receipt_button"),
+            shape = MaterialTheme.shapes.medium,
+            border = BorderStroke(1.dp, colorScheme.outline),
+            colors = ButtonDefaults.outlinedButtonColors(contentColor = colorScheme.onSurface),
+          ) {
+            Icon(
+              imageVector = Icons.Rounded.ReceiptLong,
+              contentDescription = null,
+              modifier = Modifier.size(18.dp),
+            )
+            Spacer(modifier = Modifier.size(8.dp))
+            Text(
+              text = stringResource(id = R.string.receipt_cta_button),
+              style = MaterialTheme.typography.labelLarge,
+            )
+          }
+
           Button(
             onClick = {
               onWhatsAppReceiptClick?.invoke(confirmation)

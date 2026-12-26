@@ -656,28 +656,29 @@ class FiberPlansViewModel(
       validityDays = locked.validityDays,
       amount = locked.amountInr.toDouble(),
       paymentMethod = activeGateway.displayName,
-      status = "SUCCESS",
+      utr = "",
+      status = PlansAndPaymentsRepository.STATUS_IN_PROCESS,
     )
 
     viewModelScope.launch(safeHandler) {
-      if (activeGateway != PaymentGateway.RAZORPAY) {
-        runCatching {
-          repository.recordRenewalPayment(
-            txnId = txnId,
-            trackId = trackId,
-            invoiceNo = invoiceNo,
-            customerName = customer.customerName,
-            userId = customer.userId,
-            mobile = customer.mobile,
-            email = customer.email,
-            planName = locked.planName,
-            planPackage = planPackage,
-            speedMbps = locked.speedMbps,
-            validityDays = locked.validityDays,
-            amount = locked.amountInr.toDouble(),
-            paymentMethod = activeGateway.displayName,
-          )
-        }
+      runCatching {
+        repository.recordRenewalPayment(
+          txnId = txnId,
+          trackId = trackId,
+          invoiceNo = invoiceNo,
+          customerName = customer.customerName,
+          userId = customer.userId,
+          mobile = customer.mobile,
+          email = customer.email,
+          planName = locked.planName,
+          planPackage = planPackage,
+          speedMbps = locked.speedMbps,
+          validityDays = locked.validityDays,
+          amount = locked.amountInr.toDouble(),
+          paymentMethod = activeGateway.displayName,
+          utr = "",
+          status = PlansAndPaymentsRepository.STATUS_IN_PROCESS,
+        )
       }
 
       if (activeGateway == PaymentGateway.PAYU) {
@@ -698,7 +699,7 @@ class FiberPlansViewModel(
             _uiState.update {
               it.copy(
                 payingPlanId = null,
-                lastPaymentRecord = localRecord,
+                lastPaymentRecord = null,
                 inAppCheckoutSession = InAppCheckoutSession(
                   title = "🔒 Secure PayU Checkout",
                   amount = locked.amountInr.toDouble(),
@@ -711,6 +712,14 @@ class FiberPlansViewModel(
             }
           }
           .onFailure { error ->
+            runCatching {
+              repository.markPaymentNotProcessed(
+                txnId = txnId,
+                trackId = trackId,
+                invoiceNo = invoiceNo,
+                reason = error.message ?: "Unable to initialize PayU checkout",
+              )
+            }
             _uiState.update {
               it.copy(
                 payingPlanId = null,
@@ -742,7 +751,7 @@ class FiberPlansViewModel(
             _uiState.update {
               it.copy(
                 payingPlanId = null,
-                lastPaymentRecord = localRecord,
+                lastPaymentRecord = null,
                 inAppCheckoutSession = InAppCheckoutSession(
                   title = "🔒 Secure ${activeGateway.displayName} Checkout",
                   amount = locked.amountInr.toDouble(),
@@ -758,6 +767,14 @@ class FiberPlansViewModel(
             }
           }
           .onFailure { error ->
+            runCatching {
+              repository.markPaymentNotProcessed(
+                txnId = txnId,
+                trackId = trackId,
+                invoiceNo = invoiceNo,
+                reason = error.message ?: "Unable to initialize ${activeGateway.displayName} checkout",
+              )
+            }
             _uiState.update {
               it.copy(
                 payingPlanId = null,
@@ -773,6 +790,70 @@ class FiberPlansViewModel(
 
   fun clearInAppCheckoutSession() {
     _uiState.update { it.copy(inAppCheckoutSession = null) }
+  }
+
+  fun markRenewalPaid(record: PaymentRecord) {
+    _uiState.update {
+      it.copy(
+        inAppCheckoutSession = null,
+        payingPlanId = null,
+        lastPaymentRecord = record,
+        checkoutError = null,
+        checkoutMessage = "Payment Paid (${record.displayInvoiceNo}). UTR: ${record.displayUtr}",
+      )
+    }
+  }
+
+  fun handleCheckoutCancelled(
+    session: InAppCheckoutSession,
+    reason: String = "User exited / cancelled before payment",
+  ) {
+    val rec = session.paymentRecord
+    _uiState.update {
+      it.copy(
+        inAppCheckoutSession = null,
+        payingPlanId = null,
+        lastPaymentRecord = null,
+        checkoutMessage = null,
+        checkoutError = "Payment Not Processed: $reason.",
+      )
+    }
+    if (rec != null) {
+      viewModelScope.launch(safeHandler) {
+        repository.markPaymentNotProcessed(
+          txnId = rec.txnId,
+          trackId = rec.trackId,
+          invoiceNo = rec.invoiceNo,
+          reason = reason,
+        )
+      }
+    }
+  }
+
+  fun handleCheckoutFailed(
+    session: InAppCheckoutSession,
+    reason: String = "Gateway payment failed",
+  ) {
+    val rec = session.paymentRecord
+    _uiState.update {
+      it.copy(
+        inAppCheckoutSession = null,
+        payingPlanId = null,
+        lastPaymentRecord = null,
+        checkoutMessage = null,
+        checkoutError = "Payment Failed: $reason",
+      )
+    }
+    if (rec != null) {
+      viewModelScope.launch(safeHandler) {
+        repository.markPaymentFailed(
+          txnId = rec.txnId,
+          trackId = rec.trackId,
+          invoiceNo = rec.invoiceNo,
+          reason = reason,
+        )
+      }
+    }
   }
 
   fun openLastInvoicePdf(context: Context, onReady: ((PaymentRecord, File) -> Unit)? = null) {
