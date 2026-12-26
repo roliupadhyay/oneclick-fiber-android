@@ -32,6 +32,22 @@
             <action android:name="android.intent.action.SENDTO" />
             <data android:scheme="mailto" />
         </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="upi" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="tez" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="phonepe" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="paytmmp" />
+        </intent>
     </queries>
 
     <application
@@ -73,6 +89,8 @@
                 <data android:scheme="oneclick" android:host="payu" />
                 <data android:scheme="oneclick" android:host="payu-return" />
                 <data android:scheme="oneclick" android:host="payment-return" />
+                <data android:scheme="oneclick" android:host="payment-result" />
+                <data android:scheme="oneclick" android:host="razorpay" />
             </intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
@@ -82,6 +100,14 @@
                     android:scheme="https"
                     android:host="oneclickinternetbroadbandservices.com"
                     android:pathPrefix="/api/payu/success" />
+                <data
+                    android:scheme="https"
+                    android:host="oneclickinternetbroadbandservices.com"
+                    android:pathPrefix="/api/razorpay/success" />
+                <data
+                    android:scheme="https"
+                    android:host="oneclickinternetbroadbandservices.com"
+                    android:pathPrefix="/api/razorpay/callback" />
                 <data
                     android:scheme="https"
                     android:host="oneclickinternetbroadbandservices.com"

@@ -19,6 +19,11 @@ data class PayUInitResult(
   val checkoutUrl: String,
   val hash: String?,
   val merchantKey: String?,
+  val htmlContent: String? = null,
+  val baseUrl: String? = null,
+  val razorpayOrderId: String? = null,
+  val razorpayKeyId: String? = null,
+  val razorpayVerifyEndpoint: String? = null,
 )
 
 object PayUCheckoutClient {

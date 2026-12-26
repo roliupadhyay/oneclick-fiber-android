@@ -9,4 +9,8 @@ data class InAppCheckoutSession(
   val checkoutUrl: String? = null,
   val paymentRecord: PaymentRecord? = null,
   val isBooking: Boolean = false,
+  val gateway: PaymentGateway? = null,
+  val baseUrl: String? = null,
+  val razorpayOrderId: String? = null,
+  val razorpayVerifyEndpoint: String? = null,
 )

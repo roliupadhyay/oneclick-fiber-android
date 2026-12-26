@@ -429,7 +429,9 @@ class PlansAndPaymentsRepository(private val firestore: FirebaseFirestore?) {
     val resolvedUserId = payload.userId.ifBlank { fallbackSession?.customerId.orEmpty() }
     val resolvedUtr =
       payload.utr.ifBlank {
-        payload.bankRefNum.ifBlank { payload.mihpayid.ifBlank { payload.txnId } }
+        payload.bankRefNum.ifBlank {
+          payload.razorpayPaymentId.ifBlank { payload.mihpayid.ifBlank { payload.txnId } }
+        }
       }
     val resolvedBillType =
       if (payload.isNewConnection) "New Connection Booking" else "Plan Renewal"
@@ -494,6 +496,17 @@ class PlansAndPaymentsRepository(private val firestore: FirebaseFirestore?) {
       )
       if (payload.bankRefNum.isNotBlank()) updateMap["bank_ref_num"] = payload.bankRefNum
       if (payload.mihpayid.isNotBlank()) updateMap["mihpayid"] = payload.mihpayid
+      if (payload.razorpayPaymentId.isNotBlank()) {
+        updateMap["razorpay_payment_id"] = payload.razorpayPaymentId
+        updateMap["razorpayPaymentId"] = payload.razorpayPaymentId
+      }
+      if (payload.razorpayOrderId.isNotBlank()) {
+        updateMap["razorpay_order_id"] = payload.razorpayOrderId
+        updateMap["razorpayOrderId"] = payload.razorpayOrderId
+      }
+      if (payload.razorpaySignature.isNotBlank()) {
+        updateMap["razorpay_signature_verified"] = true
+      }
       if (payload.amount > 0.0) updateMap["amount"] = payload.amount
       if (payload.customerName.isNotBlank()) updateMap["customerName"] = payload.customerName
       if (resolvedUserId.isNotBlank()) updateMap["userId"] = resolvedUserId
@@ -890,6 +903,8 @@ class PlansAndPaymentsRepository(private val firestore: FirebaseFirestore?) {
         "utr",
         "bank_ref_num",
         "bankRefNum",
+        "razorpay_payment_id",
+        "razorpayPaymentId",
         "mihpayid",
         "txnid",
         "txnId",

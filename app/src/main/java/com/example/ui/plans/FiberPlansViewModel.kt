@@ -660,22 +660,24 @@ class FiberPlansViewModel(
     )
 
     viewModelScope.launch(safeHandler) {
-      runCatching {
-        repository.recordRenewalPayment(
-          txnId = txnId,
-          trackId = trackId,
-          invoiceNo = invoiceNo,
-          customerName = customer.customerName,
-          userId = customer.userId,
-          mobile = customer.mobile,
-          email = customer.email,
-          planName = locked.planName,
-          planPackage = planPackage,
-          speedMbps = locked.speedMbps,
-          validityDays = locked.validityDays,
-          amount = locked.amountInr.toDouble(),
-          paymentMethod = activeGateway.displayName,
-        )
+      if (activeGateway != PaymentGateway.RAZORPAY) {
+        runCatching {
+          repository.recordRenewalPayment(
+            txnId = txnId,
+            trackId = trackId,
+            invoiceNo = invoiceNo,
+            customerName = customer.customerName,
+            userId = customer.userId,
+            mobile = customer.mobile,
+            email = customer.email,
+            planName = locked.planName,
+            planPackage = planPackage,
+            speedMbps = locked.speedMbps,
+            validityDays = locked.validityDays,
+            amount = locked.amountInr.toDouble(),
+            paymentMethod = activeGateway.displayName,
+          )
+        }
       }
 
       if (activeGateway == PaymentGateway.PAYU) {
@@ -702,6 +704,8 @@ class FiberPlansViewModel(
                   amount = locked.amountInr.toDouble(),
                   htmlContent = html,
                   paymentRecord = localRecord,
+                  gateway = PaymentGateway.PAYU,
+                  baseUrl = "https://secure.payu.in",
                 ),
               )
             }
@@ -729,6 +733,8 @@ class FiberPlansViewModel(
             speedMbps = locked.speedMbps,
             validityDays = locked.validityDays,
             isRenewal = true,
+            trackId = trackId,
+            invoiceNo = invoiceNo,
           )
 
         result
@@ -740,8 +746,13 @@ class FiberPlansViewModel(
                 inAppCheckoutSession = InAppCheckoutSession(
                   title = "🔒 Secure ${activeGateway.displayName} Checkout",
                   amount = locked.amountInr.toDouble(),
-                  checkoutUrl = session.checkoutUrl,
+                  htmlContent = session.htmlContent,
+                  checkoutUrl = if (session.htmlContent.isNullOrBlank()) session.checkoutUrl else null,
                   paymentRecord = localRecord,
+                  gateway = activeGateway,
+                  baseUrl = session.baseUrl,
+                  razorpayOrderId = session.razorpayOrderId,
+                  razorpayVerifyEndpoint = session.razorpayVerifyEndpoint,
                 ),
               )
             }

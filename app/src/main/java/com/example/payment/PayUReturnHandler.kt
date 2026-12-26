@@ -23,12 +23,15 @@ data class PayUReturnPayload(
   val speedMbps: Int,
   val validityDays: Int,
   val isNewConnection: Boolean,
+  val razorpayPaymentId: String = "",
+  val razorpayOrderId: String = "",
+  val razorpaySignature: String = "",
 )
 
 /**
- * Parses PayU checkout return deep links (`oneclick://payment...`, `oneclick://payu...`,
- * or `https://oneclickinternetbroadbandservices.com/api/payu/success?...`) and extracts the
- * verified UTR (`bank_ref_num` / `mihpayid`), `trackId`, and `invoiceNo`.
+ * Parses PayU / Razorpay / multi-gateway checkout return deep links (`oneclick://payment...`,
+ * `oneclick://payment-result...`, or `https://oneclickinternetbroadbandservices.com/api/.../success?...`)
+ * and extracts the verified UTR (`bank_ref_num` / `razorpay_payment_id` / `mihpayid`), `trackId`, and `invoiceNo`.
  */
 object PayUReturnHandler {
 
@@ -55,13 +58,17 @@ object PayUReturnHandler {
     }
 
     val statusRaw = firstParam("status", "paymentStatus", "result").uppercase(Locale.US)
-    val txnId = firstParam("txnid", "txnId", "orderId", "order_id")
+    val txnId = firstParam("txnid", "txnId", "orderId", "order_id", "razorpay_order_id")
     val bankRefNum = firstParam("bank_ref_num", "bankRefNum", "bank_ref_no")
+    val razorpayPaymentId = firstParam("razorpay_payment_id", "razorpayPaymentId")
+    val razorpayOrderId = firstParam("razorpay_order_id", "razorpayOrderId")
+    val razorpaySignature = firstParam("razorpay_signature", "razorpaySignature")
     val mihpayid = firstParam("mihpayid", "mihPayId", "payuId")
     val resolvedUtr =
       listOf(
           firstParam("utr", "utrNo", "rrn"),
           bankRefNum,
+          razorpayPaymentId,
           mihpayid,
           txnId,
         )
@@ -96,9 +103,21 @@ object PayUReturnHandler {
       }
 
     val amount = firstParam("amount", "net_amount_debit").toDoubleOrNull() ?: 0.0
+    val gatewayParam = firstParam("gateway")
+    val methodParam = firstParam("method")
+    val isRazorpay =
+      gatewayParam.equals("razorpay", ignoreCase = true) ||
+        razorpayPaymentId.isNotBlank() ||
+        razorpaySignature.isNotBlank()
     val paymentMode =
       firstParam("mode", "paymentMode", "payment_source", "PG_TYPE")
-        .ifBlank { "PayU / Online" }
+        .ifBlank {
+          when {
+            isRazorpay && methodParam.isNotBlank() -> "Razorpay (${methodParam.uppercase(Locale.US)})"
+            isRazorpay -> "Razorpay"
+            else -> "PayU / Online"
+          }
+        }
     val normalizedStatus =
       when {
         statusRaw.contains("FAIL") || statusRaw.contains("CANCEL") -> "FAILED"
@@ -127,6 +146,9 @@ object PayUReturnHandler {
       speedMbps = udf4.toIntOrNull() ?: 0,
       validityDays = udf5.toIntOrNull() ?: if (isNewConnection) 0 else 30,
       isNewConnection = isNewConnection,
+      razorpayPaymentId = razorpayPaymentId,
+      razorpayOrderId = razorpayOrderId,
+      razorpaySignature = razorpaySignature,
     )
   }
 
@@ -136,8 +158,9 @@ object PayUReturnHandler {
     val path = uri.path?.lowercase(Locale.US).orEmpty()
 
     if (scheme in setOf("oneclick", "oneclickfiber")) {
-      return host in setOf("payment", "payu", "payu-return", "payment-return", "payment-result") ||
+      return host in setOf("payment", "payu", "payu-return", "payment-return", "payment-result", "razorpay") ||
         path.contains("payu") ||
+        path.contains("razorpay") ||
         path.contains("payment") ||
         path.contains("result")
     }
@@ -148,6 +171,9 @@ object PayUReturnHandler {
         path.startsWith("/api/easebuzz/callback") ||
         path.startsWith("/api/paytm/success") ||
         path.startsWith("/api/zaakpay/success") ||
+        path.startsWith("/api/razorpay/success") ||
+        path.startsWith("/api/razorpay/callback") ||
+        path.startsWith("/api/razorpay-verify") ||
         path.startsWith("/payu-return") ||
         path.startsWith("/payment-return") ||
         path.contains("callback") ||

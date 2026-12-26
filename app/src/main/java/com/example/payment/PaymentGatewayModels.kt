@@ -35,6 +35,13 @@ enum class PaymentGateway(
     subtitle = "Direct UPI Apps & Instant Checkout",
     badge = "Direct UPI",
   ),
+  RAZORPAY(
+    id = "razorpay",
+    displayName = "Razorpay",
+    shortName = "Razorpay",
+    subtitle = "UPI, Cards, NetBanking & Wallets",
+    badge = "Live",
+  ),
 }
 
 data class GatewayModeConfig(
@@ -79,16 +86,21 @@ data class PaymentGatewaysConfig(
   val paytm: GatewayModeConfig = GatewayModeConfig(enabled = false),
   val zaakpay: GatewayModeConfig = GatewayModeConfig(enabled = false),
   val easebuzz: GatewayModeConfig = GatewayModeConfig(enabled = false),
+  val razorpay: GatewayModeConfig = GatewayModeConfig(enabled = false),
   val payuEndpoint: String? = null,
   val zaakpayEndpoint: String? = null,
   val paytmEndpoint: String? = null,
   val easebuzzEndpoint: String? = null,
+  val razorpayEndpoint: String? = null,
+  val razorpayVerifyEndpoint: String? = null,
+  val razorpayKeyId: String? = null,
   val upiId: String? = null,
 ) {
   val payuEnabled: Boolean get() = payu.enabled
   val paytmEnabled: Boolean get() = paytm.enabled
   val easebuzzEnabled: Boolean get() = easebuzz.enabled
   val zaakpayEnabled: Boolean get() = zaakpay.enabled
+  val razorpayEnabled: Boolean get() = razorpay.enabled
 
   fun configFor(gateway: PaymentGateway): GatewayModeConfig =
     when (gateway) {
@@ -96,6 +108,7 @@ data class PaymentGatewaysConfig(
       PaymentGateway.PAYTM -> paytm
       PaymentGateway.ZAAKPAY -> zaakpay
       PaymentGateway.EASEBUZZ -> easebuzz
+      PaymentGateway.RAZORPAY -> razorpay
     }
 
   fun isEnabled(gateway: PaymentGateway): Boolean = configFor(gateway).enabled
@@ -106,6 +119,7 @@ data class PaymentGatewaysConfig(
    */
   fun enabledGateways(): List<PaymentGateway> =
     listOf(
+      PaymentGateway.RAZORPAY,
       PaymentGateway.PAYU,
       PaymentGateway.ZAAKPAY,
       PaymentGateway.PAYTM,
@@ -124,5 +138,6 @@ data class PaymentGatewaysConfig(
       PaymentGateway.ZAAKPAY -> zaakpayEndpoint
       PaymentGateway.PAYTM -> paytmEndpoint
       PaymentGateway.EASEBUZZ -> easebuzzEndpoint
+      PaymentGateway.RAZORPAY -> razorpayEndpoint
     }
 }

@@ -23,6 +23,7 @@ import androidx.compose.material.icons.rounded.FlashOn
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.PauseCircleOutline
 import androidx.compose.material.icons.rounded.QrCode2
+import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -278,6 +279,7 @@ private fun gatewayIcon(gateway: PaymentGateway): ImageVector =
     PaymentGateway.ZAAKPAY -> Icons.Rounded.FlashOn
     PaymentGateway.PAYTM -> Icons.Rounded.AccountBalanceWallet
     PaymentGateway.EASEBUZZ -> Icons.Rounded.QrCode2
+    PaymentGateway.RAZORPAY -> Icons.Rounded.VerifiedUser
   }
 
 private fun gatewayAccentColor(gateway: PaymentGateway): Color =
@@ -286,4 +288,5 @@ private fun gatewayAccentColor(gateway: PaymentGateway): Color =
     PaymentGateway.ZAAKPAY -> Color(0xFF1D4ED8)  // Vibrant Blue
     PaymentGateway.PAYTM -> Color(0xFF0284C7)    // Sky Blue
     PaymentGateway.EASEBUZZ -> Color(0xFF7C3AED) // Purple
+    PaymentGateway.RAZORPAY -> Color(0xFF1A56DB) // Razorpay Royal Blue
   }

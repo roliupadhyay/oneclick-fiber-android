@@ -140,6 +140,8 @@ class IptvPlansViewModel(
           speedMbps = 0,
           validityDays = validityDays,
           isRenewal = true,
+          trackId = trackId,
+          invoiceNo = invoiceNo,
         )
 
       result
@@ -163,8 +165,13 @@ class IptvPlansViewModel(
               inAppCheckoutSession = InAppCheckoutSession(
                 title = "🔒 Secure ${activeGateway.displayName} Checkout",
                 amount = price.toDouble(),
-                checkoutUrl = session.checkoutUrl,
+                htmlContent = session.htmlContent,
+                checkoutUrl = if (session.htmlContent.isNullOrBlank()) session.checkoutUrl else null,
                 paymentRecord = localRecord,
+                gateway = activeGateway,
+                baseUrl = session.baseUrl,
+                razorpayOrderId = session.razorpayOrderId,
+                razorpayVerifyEndpoint = session.razorpayVerifyEndpoint,
               ),
             )
           }

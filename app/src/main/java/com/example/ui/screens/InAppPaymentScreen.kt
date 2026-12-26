@@ -4,6 +4,7 @@ import android.content.Intent
 import android.net.Uri
 import android.webkit.CookieManager
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -31,6 +32,7 @@ fun InAppPaymentScreen(
   amount: Double,
   htmlFormContent: String? = null,
   checkoutUrl: String? = null,
+  baseUrl: String? = null,
   onSuccess: (url: String) -> Unit,
   onFailure: (url: String) -> Unit,
   onCancel: () -> Unit,
@@ -39,6 +41,7 @@ fun InAppPaymentScreen(
   var webViewRef by remember { mutableStateOf<WebView?>(null) }
   var showCancelDialog by remember { mutableStateOf(false) }
   var loadProgress by remember { mutableIntStateOf(0) }
+  var handledResult by remember { mutableStateOf(false) }
 
   BackHandler {
     if (showCancelDialog) {
@@ -123,8 +126,8 @@ fun InAppPaymentScreen(
             }
 
             webViewClient = object : WebViewClient() {
-              override fun shouldOverrideUrlLoading(view: WebView?, url: String?): Boolean {
-                if (url == null) return false
+              private fun handleUrl(view: WebView?, url: String?): Boolean {
+                if (url.isNullOrBlank()) return false
                 val uri = Uri.parse(url)
                 val scheme = uri.scheme?.lowercase(Locale.US) ?: ""
                 val path = uri.path?.lowercase(Locale.US) ?: ""
@@ -151,7 +154,7 @@ fun InAppPaymentScreen(
                 }
 
                 // 2. Intercept native UPI app schemes
-                if (scheme in listOf("upi", "tez", "gpay", "phonepe", "paytmmp", "bhim") ||
+                if (scheme in listOf("upi", "tez", "gpay", "phonepe", "paytmmp", "bhim", "credpay") ||
                     url.startsWith("upi://") || url.startsWith("tez://") || url.startsWith("phonepe://") || url.startsWith("paytmmp://")) {
                   try {
                     val intent = Intent(Intent.ACTION_VIEW, uri).apply {
@@ -165,13 +168,23 @@ fun InAppPaymentScreen(
                   return true
                 }
 
-                // 3. Intercept callback / return handlers (PayU, Easebuzz, Paytm, Zaakpay)
+                // 3. Intercept callback / return handlers (Razorpay, PayU, Easebuzz, Paytm, Zaakpay)
                 if (isPaymentSuccessUrl(url, path)) {
-                  onSuccess(url)
+                  if (!handledResult) {
+                    handledResult = true
+                    onSuccess(url)
+                  }
                   return true
                 }
                 if (isPaymentFailureUrl(url, path)) {
-                  onFailure(url)
+                  if (!handledResult) {
+                    handledResult = true
+                    if (url.lowercase(Locale.US).contains("status=cancel")) {
+                      onCancel()
+                    } else {
+                      onFailure(url)
+                    }
+                  }
                   return true
                 }
 
@@ -182,10 +195,22 @@ fun InAppPaymentScreen(
 
                 return false
               }
+
+              override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
+                return handleUrl(view, request?.url?.toString())
+              }
+
+              @Suppress("OVERRIDE_DEPRECATION")
+              override fun shouldOverrideUrlLoading(view: WebView?, url: String?): Boolean {
+                return handleUrl(view, url)
+              }
             }
 
             if (!htmlFormContent.isNullOrBlank()) {
-              loadDataWithBaseURL("https://secure.payu.in", htmlFormContent, "text/html", "UTF-8", null)
+              val resolvedBaseUrl =
+                baseUrl?.takeIf { it.startsWith("https://", ignoreCase = true) }
+                  ?: "https://secure.payu.in"
+              loadDataWithBaseURL(resolvedBaseUrl, htmlFormContent, "text/html", "UTF-8", null)
             } else if (!checkoutUrl.isNullOrBlank()) {
               loadUrl(checkoutUrl)
             }
@@ -250,6 +275,7 @@ private fun isPaymentSuccessUrl(url: String, path: String): Boolean {
   val lowerUrl = url.lowercase(Locale.US)
   val lowerPath = path.lowercase(Locale.US)
   if (lowerUrl.contains("status=failure") || lowerUrl.contains("status=failed") ||
+      lowerUrl.contains("status=cancel") ||
       lowerUrl.contains("payment=failure") || lowerUrl.contains("payment=failed") ||
       lowerPath.contains("failure") || lowerPath.contains("cancel")) {
     return false
@@ -260,6 +286,9 @@ private fun isPaymentSuccessUrl(url: String, path: String): Boolean {
     lowerUrl.contains("/api/easebuzz/callback") ||
     lowerUrl.contains("/api/paytm/success") ||
     lowerUrl.contains("/api/zaakpay/success") ||
+    lowerUrl.contains("/api/razorpay/success") ||
+    lowerUrl.contains("/api/razorpay/callback") ||
+    lowerUrl.contains("/api/razorpay-verify") ||
     lowerUrl.contains("oneclickfiber://payment-result") ||
     lowerUrl.contains("oneclick://payment-result") ||
     lowerUrl.contains("oneclick://payment") ||
@@ -275,8 +304,11 @@ private fun isPaymentFailureUrl(url: String, path: String): Boolean {
     lowerUrl.contains("/api/easebuzz/failure") ||
     lowerUrl.contains("/api/paytm/failure") ||
     lowerUrl.contains("/api/zaakpay/failure") ||
+    lowerUrl.contains("/api/razorpay/failure") ||
+    lowerUrl.contains("/api/razorpay/cancel") ||
     lowerUrl.contains("status=failure") ||
     lowerUrl.contains("status=failed") ||
+    lowerUrl.contains("status=cancel") ||
     lowerUrl.contains("payment=failure") ||
     lowerUrl.contains("payment=failed") ||
     lowerPath.contains("failure") ||

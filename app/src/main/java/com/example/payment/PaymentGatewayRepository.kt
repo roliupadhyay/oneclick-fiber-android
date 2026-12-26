@@ -56,10 +56,14 @@ class PaymentGatewayRepository(private val firestore: FirebaseFirestore?) {
       paytm = data.readGatewayModeConfig(nestedKey = "paytm", legacyEnabledKey = "paytmEnabled"),
       zaakpay = data.readGatewayModeConfig(nestedKey = "zaakpay", legacyEnabledKey = "zaakpayEnabled"),
       easebuzz = data.readGatewayModeConfig(nestedKey = "easebuzz", legacyEnabledKey = "easebuzzEnabled"),
+      razorpay = data.readGatewayModeConfig(nestedKey = "razorpay", legacyEnabledKey = "razorpayEnabled"),
       payuEndpoint = data.readHttpsUrl("payuCheckoutUrl", "payuEndpoint"),
       zaakpayEndpoint = data.readHttpsUrl("zaakpayCheckoutUrl", "zaakpayEndpoint"),
       paytmEndpoint = data.readHttpsUrl("paytmCheckoutUrl", "paytmEndpoint"),
       easebuzzEndpoint = data.readHttpsUrl("easebuzzCheckoutUrl", "easebuzzEndpoint"),
+      razorpayEndpoint = data.readHttpsUrl("razorpayOrderUrl", "razorpayCheckoutUrl", "razorpayEndpoint"),
+      razorpayVerifyEndpoint = data.readHttpsUrl("razorpayVerifyUrl", "razorpayVerifyEndpoint"),
+      razorpayKeyId = (data["razorpayKeyId"] as? String)?.trim()?.takeIf { it.startsWith("rzp_") },
       upiId = (data["upiId"] as? String)?.trim()?.takeIf { it.contains("@") },
     )
   }
@@ -67,29 +71,7 @@ class PaymentGatewayRepository(private val firestore: FirebaseFirestore?) {
   private fun Map<String, Any>.readGatewayModeConfig(
     nestedKey: String,
     legacyEnabledKey: String,
-  ): GatewayModeConfig {
-    val nested = this[nestedKey] as? Map<*, *>
-    if (nested != null) {
-      val modeKeys = listOf("upi", "debitCard", "creditCard", "netBanking", "payLater")
-      val hasAnyModeKey = modeKeys.any { nested.containsKey(it) }
-      return if (hasAnyModeKey) {
-        GatewayModeConfig(
-          enabled = nested["enabled"] as? Boolean ?: false,
-          upi = nested["upi"] as? Boolean ?: false,
-          debitCard = nested["debitCard"] as? Boolean ?: false,
-          creditCard = nested["creditCard"] as? Boolean ?: false,
-          netBanking = nested["netBanking"] as? Boolean ?: false,
-          payLater = nested["payLater"] as? Boolean ?: false,
-        )
-      } else {
-        GatewayModeConfig(enabled = nested["enabled"] as? Boolean ?: false)
-      }
-    }
-    // Fallback for legacy flat schema (`payuEnabled`, `paytmEnabled`, `zaakpayEnabled`, `easebuzzEnabled`)
-    return GatewayModeConfig(
-      enabled = this[legacyEnabledKey] as? Boolean ?: false,
-    )
-  }
+  ): GatewayModeConfig = parseGatewayModeConfig(this, nestedKey, legacyEnabledKey)
 
   private fun Map<String, Any>.readHttpsUrl(vararg keys: String): String? {
     for (key in keys) {
@@ -102,5 +84,37 @@ class PaymentGatewayRepository(private val firestore: FirebaseFirestore?) {
   companion object {
     const val CONFIG_COLLECTION = OneClickLinks.UPDATE_CONFIG_COLLECTION
     const val PAYMENT_GATEWAYS_DOC = "payment_gateways"
+
+    internal fun parseGatewayModeConfig(
+      data: Map<String, Any>,
+      nestedKey: String,
+      legacyEnabledKey: String,
+    ): GatewayModeConfig {
+      val nested = data[nestedKey] as? Map<*, *>
+      if (nested != null) {
+        val modeKeys = listOf("upi", "debitCard", "creditCard", "netBanking", "payLater")
+        val hasAnyModeKey = modeKeys.any { nested.containsKey(it) }
+        return if (hasAnyModeKey) {
+          GatewayModeConfig(
+            enabled = nested["enabled"] as? Boolean ?: false,
+            upi = nested["upi"] as? Boolean ?: false,
+            debitCard = nested["debitCard"] as? Boolean ?: false,
+            creditCard = nested["creditCard"] as? Boolean ?: false,
+            netBanking = nested["netBanking"] as? Boolean ?: false,
+            payLater = nested["payLater"] as? Boolean ?: false,
+          )
+        } else {
+          GatewayModeConfig(enabled = nested["enabled"] as? Boolean ?: false)
+        }
+      }
+      val directBool = data[nestedKey] as? Boolean
+      if (directBool != null) {
+        return GatewayModeConfig(enabled = directBool)
+      }
+      // Fallback for legacy flat schema (`payuEnabled`, `paytmEnabled`, `zaakpayEnabled`, `easebuzzEnabled`, `razorpayEnabled`)
+      return GatewayModeConfig(
+        enabled = data[legacyEnabledKey] as? Boolean ?: false,
+      )
+    }
   }
 }

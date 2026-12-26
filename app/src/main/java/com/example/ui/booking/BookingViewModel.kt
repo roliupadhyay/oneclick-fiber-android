@@ -731,9 +731,14 @@ class BookingViewModel(
                   inAppSessionToLaunch = InAppCheckoutSession(
                     title = "🔒 Secure ${activeGateway.displayName} Checkout",
                     amount = savedBooking.amount.toDouble(),
-                    checkoutUrl = session.checkoutUrl,
+                    htmlContent = session.htmlContent,
+                    checkoutUrl = if (session.htmlContent.isNullOrBlank()) session.checkoutUrl else null,
                     isBooking = true,
                     paymentRecord = savedBooking.toPaymentRecord(paymentModeOverride = activeGateway.displayName),
+                    gateway = activeGateway,
+                    baseUrl = session.baseUrl,
+                    razorpayOrderId = session.razorpayOrderId,
+                    razorpayVerifyEndpoint = session.razorpayVerifyEndpoint,
                   )
                   savedBooking.copy(checkoutError = null)
                 },
@@ -790,9 +795,14 @@ class BookingViewModel(
             inAppSessionToLaunch = InAppCheckoutSession(
               title = "🔒 Secure ${activeGateway.displayName} Checkout",
               amount = existing.amount.toDouble(),
-              checkoutUrl = session.checkoutUrl,
+              htmlContent = session.htmlContent,
+              checkoutUrl = if (session.htmlContent.isNullOrBlank()) session.checkoutUrl else null,
               isBooking = true,
               paymentRecord = existing.toPaymentRecord(paymentModeOverride = activeGateway.displayName),
+              gateway = activeGateway,
+              baseUrl = session.baseUrl,
+              razorpayOrderId = session.razorpayOrderId,
+              razorpayVerifyEndpoint = session.razorpayVerifyEndpoint,
             )
             existing.copy(checkoutError = null)
           },

@@ -34,6 +34,11 @@ object MultiGatewayCheckoutClient {
     val modeConfig = config.configFor(gateway)
     return when (gateway) {
       PaymentGateway.PAYU -> PayUCheckoutClient.createCheckoutSession(booking, modeConfig = modeConfig)
+      PaymentGateway.RAZORPAY ->
+        RazorpayCheckoutClient.createBookingOrderSession(
+          config = config,
+          booking = booking,
+        )
       PaymentGateway.ZAAKPAY ->
         createRedirectSession(
           endpoint = config.zaakpayEndpoint ?: DEFAULT_ZAAKPAY_ENDPOINT,
@@ -111,6 +116,8 @@ object MultiGatewayCheckoutClient {
     speedMbps: Int,
     validityDays: Int,
     isRenewal: Boolean,
+    trackId: String = "",
+    invoiceNo: String = "",
   ): Result<PayUInitResult> {
     if (!config.isEnabled(gateway)) {
       return Result.failure(
@@ -136,6 +143,23 @@ object MultiGatewayCheckoutClient {
           validityDays = validityDays,
           isRenewal = isRenewal,
           modeConfig = modeConfig,
+        )
+      PaymentGateway.RAZORPAY ->
+        RazorpayCheckoutClient.createPlanOrderSession(
+          config = config,
+          txnId = txnId,
+          amountInr = amount,
+          productInfo = productInfo,
+          customerName = safeName,
+          userId = customerIdentifier,
+          mobile = safeMobile,
+          email = email,
+          planId = planId,
+          speedMbps = speedMbps,
+          validityDays = validityDays,
+          isRenewal = isRenewal,
+          trackId = trackId,
+          invoiceNo = invoiceNo,
         )
       PaymentGateway.ZAAKPAY ->
         createRedirectSession(

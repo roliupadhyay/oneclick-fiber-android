@@ -68,10 +68,12 @@ import com.example.firebase.FirebaseProvider
 import com.example.notifications.NoticeAttachmentDownloader
 import com.example.notifications.NotificationHealthWorker
 import com.example.notifications.NotificationHelper
+import com.example.payment.PaymentGateway
 import com.example.payment.PaymentGatewayRepository
 import com.example.payment.PaymentGatewaysConfig
 import com.example.payment.PayUReturnHandler
 import com.example.payment.PayUReturnPayload
+import com.example.payment.RazorpayCheckoutClient
 import com.example.payment.ReceiptAlertClient
 import com.example.payment.toPaymentRecord
 import com.example.receipt.PdfReceiptGenerator
@@ -582,11 +584,46 @@ class MainActivity : ComponentActivity() {
 
         val payUReturnPayload by pendingPayUReturn
         LaunchedEffect(payUReturnPayload) {
-          val payload = payUReturnPayload ?: return@LaunchedEffect
+          val rawPayload = payUReturnPayload ?: return@LaunchedEffect
           pendingPayUReturn.value = null
+          val isRazorpayReturn =
+            rawPayload.razorpaySignature.isNotBlank() ||
+              rawPayload.razorpayPaymentId.isNotBlank()
+          val verifiedPayload =
+            if (isRazorpayReturn) {
+              noticeDownloadSnackbarHostState.currentSnackbarData?.dismiss()
+              noticeDownloadSnackbarHostState.showSnackbar("Verifying Razorpay payment securely…")
+              val verifyResult =
+                RazorpayCheckoutClient.verifyPaymentSignature(
+                  verifyEndpoint =
+                    bookingUiState.gatewayConfig.razorpayVerifyEndpoint
+                      ?: RazorpayCheckoutClient.DEFAULT_VERIFY_ENDPOINT,
+                  payload = rawPayload,
+                )
+              val verified = verifyResult.getOrNull()
+              if (verified == null) {
+                val err =
+                  verifyResult.exceptionOrNull()?.localizedMessage
+                    ?: "Razorpay payment signature could not be verified."
+                noticeDownloadSnackbarHostState.currentSnackbarData?.dismiss()
+                noticeDownloadSnackbarHostState.showSnackbar("Payment not verified: $err")
+                return@LaunchedEffect
+              }
+              rawPayload.copy(
+                utr = verified.utr,
+                razorpayPaymentId = verified.paymentId,
+                razorpayOrderId = verified.orderId,
+                paymentMode = verified.paymentMethod,
+                status = verified.status,
+                invoiceNo = verified.invoiceNo ?: rawPayload.invoiceNo,
+                trackId = verified.trackId ?: rawPayload.trackId,
+              )
+            } else {
+              rawPayload
+            }
           val savedPayment =
             plansAndPaymentsRepository.upsertVerifiedPayUReturnPayment(
-              payload = payload,
+              payload = verifiedPayload,
               fallbackSession = activeSession,
             )
           if (activeSession != null) {
@@ -832,12 +869,58 @@ class MainActivity : ComponentActivity() {
                 amount = activeInAppSession.amount,
                 htmlFormContent = activeInAppSession.htmlContent,
                 checkoutUrl = activeInAppSession.checkoutUrl,
+                baseUrl = activeInAppSession.baseUrl,
                 onSuccess = { callbackUrl ->
                   plansViewModel.clearInAppCheckoutSession()
                   bookingViewModel.clearInAppCheckoutSession()
-                  val parsedPayload = PayUReturnHandler.parseReturnUrl(callbackUrl)
-                  if (activeInAppSession.isBooking) {
-                    appScope.launch {
+                  val rawParsedPayload = PayUReturnHandler.parseReturnUrl(callbackUrl)
+                  val isRazorpaySession =
+                    activeInAppSession.gateway == PaymentGateway.RAZORPAY ||
+                      rawParsedPayload?.razorpaySignature?.isNotBlank() == true ||
+                      rawParsedPayload?.razorpayPaymentId?.isNotBlank() == true
+
+                  appScope.launch {
+                    val parsedPayload: PayUReturnPayload? =
+                      if (isRazorpaySession) {
+                        val rzpPayload = rawParsedPayload
+                        if (rzpPayload == null) {
+                          noticeDownloadSnackbarHostState.currentSnackbarData?.dismiss()
+                          noticeDownloadSnackbarHostState.showSnackbar("Razorpay verification failed: missing payment details.")
+                          return@launch
+                        }
+                        noticeDownloadSnackbarHostState.currentSnackbarData?.dismiss()
+                        noticeDownloadSnackbarHostState.showSnackbar("Verifying Razorpay payment securely…")
+                        val verifyResult =
+                          RazorpayCheckoutClient.verifyPaymentSignature(
+                            verifyEndpoint =
+                              activeInAppSession.razorpayVerifyEndpoint
+                                ?: RazorpayCheckoutClient.DEFAULT_VERIFY_ENDPOINT,
+                            payload = rzpPayload,
+                            fallbackOrderId = activeInAppSession.razorpayOrderId,
+                          )
+                        val verified = verifyResult.getOrNull()
+                        if (verified == null) {
+                          val errMsg =
+                            verifyResult.exceptionOrNull()?.localizedMessage
+                              ?: "Signature verification failed."
+                          noticeDownloadSnackbarHostState.currentSnackbarData?.dismiss()
+                          noticeDownloadSnackbarHostState.showSnackbar("Payment not verified: $errMsg")
+                          return@launch
+                        }
+                        rzpPayload.copy(
+                          utr = verified.utr,
+                          razorpayPaymentId = verified.paymentId,
+                          razorpayOrderId = verified.orderId,
+                          paymentMode = verified.paymentMethod,
+                          status = verified.status,
+                          invoiceNo = verified.invoiceNo ?: rzpPayload.invoiceNo,
+                          trackId = verified.trackId ?: rzpPayload.trackId,
+                        )
+                      } else {
+                        rawParsedPayload
+                      }
+
+                    if (activeInAppSession.isBooking) {
                       val savedRecord =
                         if (parsedPayload != null) {
                           plansAndPaymentsRepository.upsertVerifiedPayUReturnPayment(
@@ -853,6 +936,7 @@ class MainActivity : ComponentActivity() {
                           fallbackRecord = savedRecord ?: activeInAppSession.paymentRecord,
                         )
                       if (verifiedRecord != null) {
+                        receiptViewModel.recordVerifiedPaymentAndOpenPdf(context, verifiedRecord)
                         if (!verifiedRecord.isPendingStatus) {
                           launch { ReceiptAlertClient.sendReceiptAlert(verifiedRecord) }
                         }
@@ -864,13 +948,11 @@ class MainActivity : ComponentActivity() {
                           wakeScreen = true,
                         )
                       }
-                    }
-                    setCurrentScreen(AppScreen.CONFIRM)
-                  } else {
-                    openViewBill(AppScreen.RENEW)
-                    val baseRecord = activeInAppSession.paymentRecord
-                    if (parsedPayload != null) {
-                      appScope.launch {
+                      setCurrentScreen(AppScreen.CONFIRM)
+                    } else {
+                      openViewBill(AppScreen.RENEW)
+                      val baseRecord = activeInAppSession.paymentRecord
+                      if (parsedPayload != null) {
                         val verifiedRecord =
                           plansAndPaymentsRepository.upsertVerifiedPayUReturnPayment(
                             payload = parsedPayload,
@@ -887,24 +969,28 @@ class MainActivity : ComponentActivity() {
                           notificationKey = "payment_${verifiedRecord.id}",
                           wakeScreen = true,
                         )
+                      } else if (baseRecord != null) {
+                        val verifiedRecord = baseRecord.copy(status = "SUCCESS")
+                        receiptViewModel.recordVerifiedPaymentAndOpenPdf(context, verifiedRecord)
+                        launch { ReceiptAlertClient.sendReceiptAlert(verifiedRecord) }
+                        NotificationHelper.showHighPriorityAlert(
+                          context = appInstance,
+                          title = "Payment Received: ${verifiedRecord.displayTrackId}",
+                          body = "${verifiedRecord.displayAmountFormatted} verified • Invoice ${verifiedRecord.displayInvoiceNo} generated • UTR: ${verifiedRecord.displayUtr}",
+                          notificationKey = "payment_${verifiedRecord.id}",
+                          wakeScreen = true,
+                        )
                       }
-                    } else if (baseRecord != null) {
-                      val verifiedRecord = baseRecord.copy(status = "SUCCESS")
-                      receiptViewModel.recordVerifiedPaymentAndOpenPdf(context, verifiedRecord)
-                      appScope.launch { ReceiptAlertClient.sendReceiptAlert(verifiedRecord) }
-                      NotificationHelper.showHighPriorityAlert(
-                        context = appInstance,
-                        title = "Payment Received: ${verifiedRecord.displayTrackId}",
-                        body = "${verifiedRecord.displayAmountFormatted} verified • Invoice ${verifiedRecord.displayInvoiceNo} generated • UTR: ${verifiedRecord.displayUtr}",
-                        notificationKey = "payment_${verifiedRecord.id}",
-                        wakeScreen = true,
-                      )
                     }
                   }
                 },
                 onFailure = { _ ->
                   plansViewModel.clearInAppCheckoutSession()
                   bookingViewModel.clearInAppCheckoutSession()
+                  appScope.launch {
+                    noticeDownloadSnackbarHostState.currentSnackbarData?.dismiss()
+                    noticeDownloadSnackbarHostState.showSnackbar("Payment was not completed. Please try again.")
+                  }
                 },
                 onCancel = {
                   plansViewModel.clearInAppCheckoutSession()
