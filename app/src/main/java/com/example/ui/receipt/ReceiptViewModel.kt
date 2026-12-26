@@ -106,11 +106,14 @@ class ReceiptViewModel(
             }
           }
           .collect { records ->
-            _uiState.update {
-              it.copy(
+            _uiState.update { state ->
+              val wasResetToEmpty = records.isEmpty() && state.bills.isNotEmpty()
+              state.copy(
                 isLoading = false,
                 bills = records,
                 errorMessage = null,
+                actionFeedback = if (wasResetToEmpty) null else state.actionFeedback,
+                activeInvoicePreview = if (wasResetToEmpty) null else state.activeInvoicePreview,
               )
             }
           }
@@ -164,11 +167,14 @@ class ReceiptViewModel(
             }
           }
           .collect { records ->
-            _uiState.update {
-              it.copy(
+            _uiState.update { state ->
+              val wasResetToEmpty = records.isEmpty() && state.bills.isNotEmpty()
+              state.copy(
                 isLoading = false,
                 bills = records,
                 errorMessage = null,
+                actionFeedback = if (wasResetToEmpty) null else state.actionFeedback,
+                activeInvoicePreview = if (wasResetToEmpty) null else state.activeInvoicePreview,
               )
             }
           }

@@ -101,6 +101,9 @@ class CustomerDashboardViewModel(application: Application) : AndroidViewModel(ap
                 forceRetry = true,
               )
             }
+            if (summary.status == PlanHealthStatus.NONE) {
+              runCatching { prefs?.edit()?.remove(KEY_LAST_EXPIRY_ALERT)?.apply() }
+            }
             _uiState.update { it.copy(isLoadingSummary = false, summary = summary) }
             ExpiryWidgetStorage.syncFromSessionAndSummary(
               context = getApplication(),
