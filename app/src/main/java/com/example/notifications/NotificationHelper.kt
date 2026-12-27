@@ -24,7 +24,7 @@ import com.example.R
 
 object NotificationHelper {
   private const val TAG = "NotificationHelper"
-  const val CHANNEL_ID_HIGH_ALERTS = "oneclick_alerts_urgent_v2"
+  const val CHANNEL_ID_HIGH_ALERTS = "oneclick_urgent_alerts"
   const val CHANNEL_ID_LEGACY_NOTICES = "oneclick_notices_high"
   private const val EXTRA_OPEN_NOTICES = "extra_open_notices"
   private const val EXTRA_OPEN_UPDATE = "extra_open_update"
