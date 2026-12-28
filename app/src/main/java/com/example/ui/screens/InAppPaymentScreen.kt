@@ -105,9 +105,16 @@ fun InAppPaymentScreen(
       modifier = Modifier
         .fillMaxSize()
         .padding(innerPadding),
+      contentAlignment = Alignment.TopCenter,
     ) {
-      AndroidView(
-        factory = { ctx ->
+      Box(
+        modifier = Modifier
+          .fillMaxHeight()
+          .fillMaxWidth()
+          .widthIn(max = 520.dp),
+      ) {
+        AndroidView(
+          factory = { ctx ->
           WebView(ctx).apply {
             webViewRef = this
             settings.apply {
@@ -242,6 +249,7 @@ fun InAppPaymentScreen(
       }
     }
   }
+}
 
   if (showCancelDialog) {
     AlertDialog(

@@ -453,6 +453,44 @@ class BookingRepository(
     }
 
     when {
+      session != null -> {
+        val field =
+          if (session.channel == OtpChannel.EMAIL) "email" to session.identifier.trim().lowercase(Locale.US)
+          else "mobile" to session.identifier.filter(Char::isDigit).takeLast(10)
+        if (field.second.isNotBlank()) {
+          val reg =
+            firestore
+              .collection(COLLECTION_BOOKINGS)
+              .whereEqualTo(field.first, field.second)
+              .limit(20)
+              .addSnapshotListener { snapshot, error ->
+                if (error != null) {
+                  handleFirestoreError(error, OperationType.LIST, COLLECTION_BOOKINGS)
+                  emitSorted()
+                  return@addSnapshotListener
+                }
+                byId.clear()
+                snapshot?.documents
+                  ?.filter { doc -> documentBelongsToSession(doc.data, session) }
+                  ?.filter { doc ->
+                    if (trimmedQuery.isBlank()) true
+                    else if (isMobileQuery) {
+                      (doc.data?.get("mobile")?.toString()?.filter(Char::isDigit)?.takeLast(10) == digitsQuery)
+                    } else {
+                      doc.id.equals(trimmedQuery, ignoreCase = true) ||
+                        doc.data?.get("trackId")?.toString()?.equals(trimmedQuery, ignoreCase = true) == true
+                    }
+                  }
+                  ?.mapNotNull { it.toTrackedBookingOrNull() }
+                  ?.forEach { byId[it.bookingId] = it }
+                emitSorted()
+              }
+          registrations.add(reg)
+        } else {
+          trySend(emptyList())
+        }
+      }
+
       isMobileQuery -> {
         val reg =
           firestore
@@ -493,35 +531,6 @@ class BookingRepository(
             }
         registrations.add(reg)
       }
-
-      session != null -> {
-        val field =
-          if (session.channel == OtpChannel.EMAIL) "email" to session.identifier.trim().lowercase()
-          else "mobile" to session.identifier.filter(Char::isDigit).takeLast(10)
-        if (field.second.isNotBlank()) {
-          val reg =
-            firestore
-              .collection(COLLECTION_BOOKINGS)
-              .whereEqualTo(field.first, field.second)
-              .limit(20)
-              .addSnapshotListener { snapshot, error ->
-                if (error != null) {
-                  handleFirestoreError(error, OperationType.LIST, COLLECTION_BOOKINGS)
-                  emitSorted()
-                  return@addSnapshotListener
-                }
-                byId.clear()
-                snapshot?.documents?.mapNotNull { it.toTrackedBookingOrNull() }?.forEach {
-                  byId[it.bookingId] = it
-                }
-                emitSorted()
-              }
-          registrations.add(reg)
-        } else {
-          trySend(emptyList())
-        }
-      }
-
       else -> trySend(emptyList())
     }
 
@@ -594,7 +603,11 @@ class BookingRepository(
             return@addSnapshotListener
           }
           bucketMap[bucketKey] =
-            snapshot?.documents?.mapNotNull(mapper)?.associateBy { it.uniqueKey }.orEmpty()
+            snapshot?.documents
+              ?.filter { doc -> session == null || documentBelongsToSession(doc.data, session) }
+              ?.mapNotNull(mapper)
+              ?.associateBy { it.uniqueKey }
+              .orEmpty()
           emitMerged()
         }
       regMap[bucketKey] = reg
@@ -629,7 +642,9 @@ class BookingRepository(
               emitMerged()
               return@addSnapshotListener
             }
-            val mapped = snapshot?.takeIf { it.exists() }?.let(mapper)
+            val ownedDoc =
+              snapshot?.takeIf { it.exists() && (session == null || documentBelongsToSession(it.data, session)) }
+            val mapped = ownedDoc?.let(mapper)
             bucketMap[bucketKey] = if (mapped != null) mapOf(mapped.uniqueKey to mapped) else emptyMap()
             emitMerged()
           }
@@ -931,5 +946,38 @@ class BookingRepository(
     const val COLLECTION_REFERRALS = "referrals"
     val INDIAN_MOBILE_REGEX = Regex("^[6-9][0-9]{9}$")
     val EMAIL_REGEX = Regex("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$")
+
+    /**
+     * Strict per-user isolation guard verifying a Firestore document strictly belongs to
+     * the authenticated customer's `userId`, verified 10-digit `mobile`, or verified `email`.
+     */
+    fun documentBelongsToSession(
+      data: Map<String, Any?>?,
+      session: VerifiedCustomerSession,
+    ): Boolean {
+      if (data == null) return false
+      val sessionUserId = session.customerId?.trim().orEmpty()
+      val docUserIds =
+        listOf("userId", "user_id", "username", "subscriberId", "customerId", "customer_id")
+          .mapNotNull { key -> data[key]?.toString()?.trim()?.takeIf(String::isNotBlank) }
+      if (sessionUserId.isNotBlank() && docUserIds.any { it.equals(sessionUserId, ignoreCase = true) }) {
+        return true
+      }
+
+      if (session.channel == OtpChannel.EMAIL) {
+        val sessionEmail = session.identifier.trim().lowercase(Locale.US)
+        val docEmail = data["email"]?.toString()?.trim()?.lowercase(Locale.US).orEmpty()
+        return sessionEmail.isNotBlank() && docEmail == sessionEmail
+      } else {
+        val sessionMobile = session.identifier.filter(Char::isDigit).takeLast(10)
+        if (sessionMobile.length != 10) return false
+        val docMobiles =
+          listOf("mobile", "mobile_no", "phone", "phone_number", "whatsapp")
+            .mapNotNull { key ->
+              data[key]?.toString()?.filter(Char::isDigit)?.takeLast(10)?.takeIf { it.length == 10 }
+            }
+        return docMobiles.any { it == sessionMobile }
+      }
+    }
   }
 }

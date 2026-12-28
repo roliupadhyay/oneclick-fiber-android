@@ -115,9 +115,11 @@ class PaymentGatewayRepository(private val firestore: FirebaseFirestore?) {
       listOf("paytm", "paytmEnabled", "isPaytmEnabled", "paytm_enabled", "paytmActive", "paytm_active", "paytmLive", "paytm_live")
     private val ZAAKPAY_KEYS =
       listOf("zaakpay", "zaakpayEnabled", "isZaakpayEnabled", "zaakpay_enabled", "zaakpayActive", "zaakpay_active", "zaakpayLive", "zaakpay_live")
+    private val UPI_QR_KEYS =
+      listOf("upiQr", "upiQrEnabled", "upi_qr_enabled", "isUpiQrEnabled", "upi_qr", "upiQrActive", "upi_qr_active", "qrEnabled", "qr_enabled")
 
     private val ALL_GATEWAY_KEYS_LOWER: Set<String> =
-      (PAYU_KEYS + RAZORPAY_KEYS + EASEBUZZ_KEYS + PAYTM_KEYS + ZAAKPAY_KEYS)
+      (PAYU_KEYS + RAZORPAY_KEYS + EASEBUZZ_KEYS + PAYTM_KEYS + ZAAKPAY_KEYS + UPI_QR_KEYS)
         .map { it.lowercase() }
         .toSet()
 
@@ -129,6 +131,7 @@ class PaymentGatewayRepository(private val firestore: FirebaseFirestore?) {
           "easebuzz" -> EASEBUZZ_KEYS
           "paytm" -> PAYTM_KEYS
           "zaakpay" -> ZAAKPAY_KEYS
+          "upiqr", "upi_qr" -> UPI_QR_KEYS
           else -> listOf(nestedKey, legacyEnabledKey)
         }
       return (base + nestedKey + legacyEnabledKey).distinct()
@@ -202,6 +205,17 @@ class PaymentGatewayRepository(private val firestore: FirebaseFirestore?) {
         return null
       }
 
+      fun readPayuMerchantKey(): String? {
+        for (source in listOf(primaryData, fallbackData)) {
+          if (source == null) continue
+          for (key in listOf("payuMerchantKey", "payu_merchant_key", "payuKey", "payu_key", "merchantKey", "merchant_key")) {
+            val value = (findEntryIgnoreCase(source, key) as? String)?.trim()
+            if (!value.isNullOrEmpty() && value.length >= 4) return value
+          }
+        }
+        return null
+      }
+
       // If flagSource came from fallback, still let primaryData visibility flags override if present.
       val mergedFlagSource =
         if (secondarySource != null && flagSource === fallbackData && primaryData != null) {
@@ -216,6 +230,7 @@ class PaymentGatewayRepository(private val firestore: FirebaseFirestore?) {
         zaakpay = parseGatewayModeConfig(mergedFlagSource, nestedKey = "zaakpay", legacyEnabledKey = "zaakpayEnabled"),
         easebuzz = parseGatewayModeConfig(mergedFlagSource, nestedKey = "easebuzz", legacyEnabledKey = "easebuzzEnabled"),
         razorpay = parseGatewayModeConfig(mergedFlagSource, nestedKey = "razorpay", legacyEnabledKey = "razorpayEnabled"),
+        upiQr = parseGatewayModeConfig(mergedFlagSource, nestedKey = "upiQr", legacyEnabledKey = "upiQrEnabled"),
         payuEndpoint = readHttpsUrl("payuCheckoutUrl", "payuEndpoint"),
         zaakpayEndpoint = readHttpsUrl("zaakpayCheckoutUrl", "zaakpayEndpoint"),
         paytmEndpoint = readHttpsUrl("paytmCheckoutUrl", "paytmEndpoint"),
@@ -223,6 +238,7 @@ class PaymentGatewayRepository(private val firestore: FirebaseFirestore?) {
         razorpayEndpoint = readHttpsUrl("razorpayOrderUrl", "razorpayCheckoutUrl", "razorpayEndpoint"),
         razorpayVerifyEndpoint = readHttpsUrl("razorpayVerifyUrl", "razorpayVerifyEndpoint"),
         razorpayKeyId = readRazorpayKeyId(),
+        payuMerchantKey = readPayuMerchantKey(),
         upiId = readUpiId(),
       )
     }

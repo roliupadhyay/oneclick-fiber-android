@@ -42,6 +42,13 @@ enum class PaymentGateway(
     subtitle = "UPI, Cards, NetBanking & Wallets",
     badge = "Live",
   ),
+  UPI_QR(
+    id = "upi_qr",
+    displayName = "UPI QR",
+    shortName = "UPI QR",
+    subtitle = "Scan & Pay via GPay, PhonePe, Paytm",
+    badge = "QR Code",
+  ),
 }
 
 data class GatewayModeConfig(
@@ -87,6 +94,7 @@ data class PaymentGatewaysConfig(
   val zaakpay: GatewayModeConfig = GatewayModeConfig(enabled = false),
   val easebuzz: GatewayModeConfig = GatewayModeConfig(enabled = false),
   val razorpay: GatewayModeConfig = GatewayModeConfig(enabled = false),
+  val upiQr: GatewayModeConfig = GatewayModeConfig(enabled = false),
   val payuEndpoint: String? = null,
   val zaakpayEndpoint: String? = null,
   val paytmEndpoint: String? = null,
@@ -94,6 +102,7 @@ data class PaymentGatewaysConfig(
   val razorpayEndpoint: String? = null,
   val razorpayVerifyEndpoint: String? = null,
   val razorpayKeyId: String? = null,
+  val payuMerchantKey: String? = null,
   val upiId: String? = null,
 ) {
   val payuEnabled: Boolean get() = payu.enabled
@@ -101,6 +110,7 @@ data class PaymentGatewaysConfig(
   val easebuzzEnabled: Boolean get() = easebuzz.enabled
   val zaakpayEnabled: Boolean get() = zaakpay.enabled
   val razorpayEnabled: Boolean get() = razorpay.enabled
+  val upiQrEnabled: Boolean get() = upiQr.enabled
 
   fun configFor(gateway: PaymentGateway): GatewayModeConfig =
     when (gateway) {
@@ -109,6 +119,7 @@ data class PaymentGatewaysConfig(
       PaymentGateway.ZAAKPAY -> zaakpay
       PaymentGateway.EASEBUZZ -> easebuzz
       PaymentGateway.RAZORPAY -> razorpay
+      PaymentGateway.UPI_QR -> upiQr
     }
 
   fun isEnabled(gateway: PaymentGateway): Boolean = configFor(gateway).enabled
@@ -124,6 +135,7 @@ data class PaymentGatewaysConfig(
       PaymentGateway.ZAAKPAY,
       PaymentGateway.PAYTM,
       PaymentGateway.EASEBUZZ,
+      PaymentGateway.UPI_QR,
     ).filter(::isEnabled)
 
   fun resolveSelectedGateway(current: PaymentGateway?): PaymentGateway? {
@@ -139,5 +151,6 @@ data class PaymentGatewaysConfig(
       PaymentGateway.PAYTM -> paytmEndpoint
       PaymentGateway.EASEBUZZ -> easebuzzEndpoint
       PaymentGateway.RAZORPAY -> razorpayEndpoint
+      PaymentGateway.UPI_QR -> null
     }
 }

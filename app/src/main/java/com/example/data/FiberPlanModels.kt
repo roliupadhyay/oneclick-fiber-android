@@ -2,11 +2,16 @@ package com.example.data
 
 import androidx.compose.ui.graphics.Color
 
-enum class PlanDuration(val days: Int, val label: String, val badge: String? = null) {
-  DAYS_30(30, "1 Month (30 Days)", "Net Price"),
-  DAYS_180(180, "6 Months (180 Days)", "Save 27%-38%"),
-  DAYS_365(365, "12 Months (365 Days)", "Best Value"),
-  DAYS_730(730, "24 Months (730 Days)", "Max Savings"),
+enum class PlanDuration(
+  val days: Int,
+  val label: String,
+  val badge: String? = null,
+  val shortLabel: String = "${days}d",
+) {
+  DAYS_30(30, "1 Month (30 Days)", "Net Price", "1M (30d)"),
+  DAYS_180(180, "6 Months (180 Days)", "Save 27%-38%", "6M (180d)"),
+  DAYS_365(365, "12 Months (365 Days)", "Best Value", "12M (365d)"),
+  DAYS_730(730, "24 Months (730 Days)", "Max Savings", "24M (730d)"),
 }
 
 data class PlanRateOption(

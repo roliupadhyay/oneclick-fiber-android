@@ -101,15 +101,22 @@ import com.example.auth.OtpChannel
 import com.example.auth.VerifiedCustomerSession
 import com.example.data.AppNotice
 import com.example.data.AppUpdateConfig
+import com.example.data.CustomerAccountSummary
 import com.example.data.OneClickLinks
+import com.example.data.OpticalPowerReading
 import com.example.data.PromoBannerConfig
 import com.example.data.SupportTicketCreatedResult
+import com.example.data.WifiRouterCommandStatus
+import com.example.payment.PaymentGateway
 import com.example.ui.components.AnimatedFlagshipOfferHeroCard
+import com.example.ui.components.ChangeWifiSettingsDialog
 import com.example.ui.components.GoogleReviewsSectionCard
 import com.example.ui.components.INSTANT_CAT_NO_INTERNET
 import com.example.ui.components.INSTANT_CAT_RED_LOS
 import com.example.ui.components.InstantComplaintTicketDialog
+import com.example.ui.components.LiveOpticalPowerCard
 import com.example.ui.components.NeighborRewardsSectionCard
+import com.example.ui.components.QuickPlanRechargeHomeCard
 import com.example.ui.components.RedLosSelfCheckCard
 import com.example.ui.components.SmartPromoCarousel
 import com.example.ui.theme.GoldAmber
@@ -150,11 +157,29 @@ fun OneClickHomeScreen(
   onInstantComplaintClick: (category: String, priority: String, description: String) -> Unit = { _, _, _ -> },
   onDismissInstantTicketDialog: () -> Unit = {},
   onConsumeInstantTicketError: () -> Unit = {},
+  opticalPower: OpticalPowerReading = OpticalPowerReading(),
+  isLoadingOpticalPower: Boolean = false,
+  onBookFiberTechnicianClick: (OpticalPowerReading) -> Unit = { reading ->
+    onInstantComplaintClick(
+      reading.ticketCategory,
+      reading.ticketPriority,
+      reading.buildTechnicianTicketDescription(),
+    )
+  },
+  latestWifiCommand: WifiRouterCommandStatus? = null,
+  isSubmittingWifiCommand: Boolean = false,
+  wifiCommandError: String? = null,
+  wifiCommandSubmittedId: String? = null,
+  onSubmitWifiChange: (newSsid: String, newPassword: String) -> Unit = { _, _ -> },
+  onClearWifiCommandFeedback: () -> Unit = {},
+  customerSummary: CustomerAccountSummary = CustomerAccountSummary(),
+  enabledGateways: List<PaymentGateway> = emptyList(),
   modifier: Modifier = Modifier,
 ) {
   val context = LocalContext.current
   val snackbarHostState = remember { SnackbarHostState() }
   val scope = rememberCoroutineScope()
+  var isWifiDialogOpen by remember { mutableStateOf(false) }
   val bookingNotice = stringResource(id = R.string.booking_next_step_notice)
   val loginNotice = stringResource(id = R.string.login_next_step_notice)
   val whatsappError = stringResource(id = R.string.whatsapp_open_error)
@@ -279,6 +304,32 @@ fun OneClickHomeScreen(
               },
             )
 
+            // Separate Card A — Quick Plan Recharge (4-Step Flow + Active Gateways Only)
+            if (activeSession != null) {
+              QuickPlanRechargeHomeCard(
+                summary = customerSummary,
+                enabledGateways = enabledGateways,
+                onStartRechargeClick = onRenewPlanClick,
+              )
+            }
+
+            // Separate Card B — Live Fiber Power & Wi-Fi Control (Zero OLT/ACS IP Exposure)
+            if (activeSession != null) {
+              LiveOpticalPowerCard(
+                reading = opticalPower,
+                isSyncing = isLoadingOpticalPower,
+                isBookingTechnician =
+                  submittingComplaintCategory != null &&
+                    submittingComplaintCategory == opticalPower.ticketCategory,
+                onBookTechnicianClick = onBookFiberTechnicianClick,
+                latestWifiCommand = latestWifiCommand,
+                onChangeWifiClick = {
+                  onClearWifiCommandFeedback()
+                  isWifiDialogOpen = true
+                },
+              )
+            }
+
             // 4-Column Compact Quick Grid (White Rounded Tiles with Colored Icons)
             MyJioQuickGridSection(
               onPlansClick = onOpenInternetPlansClick,
@@ -361,6 +412,22 @@ fun OneClickHomeScreen(
             // Section 1: Customer Reviews & Google Ratings Card (4.8 ★ out of 5)
             GoogleReviewsSectionCard()
           }
+        }
+
+        if (isWifiDialogOpen && activeSession != null) {
+          ChangeWifiSettingsDialog(
+            currentSsid = opticalPower.wifiSsid,
+            ontSerial = opticalPower.ontSerial,
+            latestCommand = latestWifiCommand,
+            isSubmitting = isSubmittingWifiCommand,
+            submitError = wifiCommandError,
+            submittedCommandId = wifiCommandSubmittedId,
+            onSubmit = onSubmitWifiChange,
+            onDismiss = {
+              isWifiDialogOpen = false
+              onClearWifiCommandFeedback()
+            },
+          )
         }
 
         instantTicketResult?.let { (category, created) ->

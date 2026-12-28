@@ -4,7 +4,10 @@ import android.content.Context
 import java.io.File
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.auth.OtpAuthClient
 import com.example.data.ActivityAndServiceRepository
+import java.text.NumberFormat
+import java.util.Locale
 import com.example.data.BookingRepository
 import com.example.data.CustomerLogTracker
 import com.example.data.FiberPlan
@@ -62,8 +65,8 @@ data class RenewalPlanOption(
 ) {
   val anchorText: String
     get() =
-      if (isIptv) "$title • $durationLabel — ₹$amountInr"
-      else "$title • $validityDays Days — ₹$amountInr"
+      if (isIptv) "$title • $durationLabel — ₹${formatInr(amountInr)}"
+      else "$speedMbps Mbps • $durationLabel — ₹${formatInr(amountInr)}"
 
   fun toLockedPlanSelection(): LockedPlanSelection =
     LockedPlanSelection(
@@ -77,6 +80,9 @@ data class RenewalPlanOption(
     )
 
   companion object {
+    fun formatInr(amount: Int): String =
+      NumberFormat.getIntegerInstance(Locale("en", "IN")).format(amount)
+
     fun buildAll(
       fiberPlans: List<FiberPlan>,
       iptvPlans: List<IptvPlan>,
@@ -89,9 +95,9 @@ data class RenewalPlanOption(
             RenewalPlanOption(
               key = "fiber_${plan.speedMbps}_${rate.duration.days}",
               planId = plan.id,
-              title = plan.title,
-              durationLabel = rate.duration.label,
-              detailSubtitle = "${rate.duration.label} • ${rate.monthlyRateText} • ${rate.savingsBadge}",
+              title = "${plan.speedMbps} Mbps Unlimited",
+              durationLabel = rate.duration.shortLabel,
+              detailSubtitle = "${rate.duration.shortLabel} • ${rate.monthlyRateText} • ${rate.savingsBadge}",
               speedMbps = plan.speedMbps,
               validityDays = rate.duration.days,
               amountInr = rate.priceInr,
@@ -138,6 +144,15 @@ data class FiberPlansUiState(
   val verifyBadge: VerificationBadgeState = VerificationBadgeState.IDLE,
   val verifyError: String? = null,
   val verifiedCustomer: VerifiedCustomerDetails? = null,
+  // Step 3 — Payment OTP Verification
+  val paymentOtpCode: String = "",
+  val isSendingPaymentOtp: Boolean = false,
+  val isVerifyingPaymentOtp: Boolean = false,
+  val paymentOtpSent: Boolean = false,
+  val paymentOtpVerified: Boolean = false,
+  val paymentOtpError: String? = null,
+  val paymentOtpMessage: String? = null,
+  val paymentOtpResendSecondsLeft: Int = 0,
   val payingPlanId: String? = null,
   val checkoutMessage: String? = null,
   val checkoutError: String? = null,
@@ -165,6 +180,7 @@ class FiberPlansViewModel(
   private val _uiState = MutableStateFlow(FiberPlansUiState())
   val uiState: StateFlow<FiberPlansUiState> = _uiState.asStateFlow()
   private var verifyCountdownJob: Job? = null
+  private var otpResendCountdownJob: Job? = null
 
   fun selectTab(tabIndex: Int) {
     _uiState.update {
@@ -273,11 +289,20 @@ class FiberPlansViewModel(
         verifyBadge = VerificationBadgeState.IDLE,
         verifyError = null,
         verifiedCustomer = null,
+        paymentOtpCode = "",
+        isSendingPaymentOtp = false,
+        isVerifyingPaymentOtp = false,
+        paymentOtpSent = false,
+        paymentOtpVerified = false,
+        paymentOtpError = null,
+        paymentOtpMessage = null,
+        paymentOtpResendSecondsLeft = 0,
         checkoutError = null,
         checkoutMessage = null,
       )
     }
     verifyCountdownJob?.cancel()
+    otpResendCountdownJob?.cancel()
   }
 
   fun lockFiberPlanForRenewal(
@@ -358,6 +383,11 @@ class FiberPlansViewModel(
           else VerificationBadgeState.IDLE,
         verifyError = null,
         verifiedCustomer = if (inputsStillMatchVerified) state.verifiedCustomer else null,
+        paymentOtpCode = if (inputsStillMatchVerified) state.paymentOtpCode else "",
+        paymentOtpSent = if (inputsStillMatchVerified) state.paymentOtpSent else false,
+        paymentOtpVerified = if (inputsStillMatchVerified) state.paymentOtpVerified else false,
+        paymentOtpError = if (inputsStillMatchVerified) state.paymentOtpError else null,
+        paymentOtpMessage = if (inputsStillMatchVerified) state.paymentOtpMessage else null,
         checkoutError = null,
         checkoutMessage = null,
       )
@@ -426,6 +456,7 @@ class FiberPlansViewModel(
 
   fun onIdentifierInputChange(value: String) {
     verifyCountdownJob?.cancel()
+    otpResendCountdownJob?.cancel()
     val limited = value.take(64)
     _uiState.update {
       it.copy(
@@ -438,6 +469,14 @@ class FiberPlansViewModel(
           else VerificationBadgeState.SCANNING,
         verifyError = null,
         verifiedCustomer = null,
+        paymentOtpCode = "",
+        isSendingPaymentOtp = false,
+        isVerifyingPaymentOtp = false,
+        paymentOtpSent = false,
+        paymentOtpVerified = false,
+        paymentOtpError = null,
+        paymentOtpMessage = null,
+        paymentOtpResendSecondsLeft = 0,
         checkoutError = null,
         checkoutMessage = null,
       )
@@ -595,7 +634,13 @@ class FiberPlansViewModel(
     }
     if (customer == null) {
       _uiState.update {
-        it.copy(verifyError = "Please tap Verify Details to confirm your Full Name, Email & Plan before paying.")
+        it.copy(verifyError = "Please complete Step 1 (User ID Verification) first.")
+      }
+      return
+    }
+    if (!current.paymentOtpVerified) {
+      _uiState.update {
+        it.copy(paymentOtpError = "Please complete Step 3 (Payment OTP Verification) before paying.")
       }
       return
     }
@@ -694,6 +739,7 @@ class FiberPlansViewModel(
           validityDays = locked.validityDays,
           isRenewal = true,
           modeConfig = current.gatewayConfig.configFor(activeGateway),
+          fallbackKey = current.gatewayConfig.payuMerchantKey,
         )
           .onSuccess { html ->
             _uiState.update {
@@ -886,8 +932,177 @@ class FiberPlansViewModel(
     }
   }
 
+  fun onPaymentOtpChange(value: String) {
+    val digits = value.filter(Char::isDigit).take(6)
+    _uiState.update {
+      it.copy(
+        paymentOtpCode = digits,
+        paymentOtpError = null,
+      )
+    }
+  }
+
+  fun sendPaymentOtp(context: Context) {
+    val state = _uiState.value
+    if (state.isSendingPaymentOtp) return
+    val customer = state.verifiedCustomer
+    if (customer == null) {
+      _uiState.update {
+        it.copy(verifyError = "Please verify your User ID or Mobile Number in Step 1 first.")
+      }
+      return
+    }
+    if (state.lockedPlan == null) {
+      _uiState.update {
+        it.copy(planSelectionError = "Please select a broadband plan in Step 2 first.")
+      }
+      return
+    }
+    if (customer.mobile.filter(Char::isDigit).takeLast(10).length != 10) {
+      _uiState.update {
+        it.copy(paymentOtpError = "No valid 10-digit registered mobile found on this account.")
+      }
+      return
+    }
+
+    _uiState.update {
+      it.copy(
+        isSendingPaymentOtp = true,
+        paymentOtpError = null,
+        paymentOtpMessage = null,
+      )
+    }
+    viewModelScope.launch(safeHandler) {
+      OtpAuthClient.sendPaymentOtp(
+        context = context,
+        mobile = customer.mobile,
+        userId = customer.userId,
+        customerName = customer.customerName,
+        email = customer.email,
+      )
+        .onSuccess { message ->
+          logTracker?.logAction(
+            intent = "Sent Recharge Payment OTP (/api/customer-otp)",
+            screenName = "Quick Plan Recharge",
+            typedText = customer.mobile,
+            selectedPlan = state.lockedPlan.summaryLabel,
+            userIdOverride = customer.userId,
+            customerNameOverride = customer.customerName,
+            mobileOverride = customer.mobile,
+          )
+          _uiState.update {
+            it.copy(
+              isSendingPaymentOtp = false,
+              paymentOtpSent = true,
+              paymentOtpVerified = false,
+              paymentOtpCode = "",
+              paymentOtpError = null,
+              paymentOtpMessage = message,
+            )
+          }
+          startPaymentOtpResendCountdown()
+        }
+        .onFailure { error ->
+          _uiState.update {
+            it.copy(
+              isSendingPaymentOtp = false,
+              paymentOtpError = error.localizedMessage ?: "Failed to send OTP. Please try again.",
+            )
+          }
+        }
+    }
+  }
+
+  fun verifyPaymentOtp(context: Context) {
+    val state = _uiState.value
+    if (state.isVerifyingPaymentOtp) return
+    val customer = state.verifiedCustomer ?: return
+    val cleanOtp = state.paymentOtpCode.filter(Char::isDigit)
+    if (cleanOtp.length !in 4..6) {
+      _uiState.update {
+        it.copy(paymentOtpError = "Please enter the valid 4–6 digit OTP sent to +91 ${customer.mobile}.")
+      }
+      return
+    }
+
+    _uiState.update {
+      it.copy(
+        isVerifyingPaymentOtp = true,
+        paymentOtpError = null,
+        paymentOtpMessage = null,
+      )
+    }
+    viewModelScope.launch(safeHandler) {
+      OtpAuthClient.verifyPaymentOtp(
+        context = context,
+        mobile = customer.mobile,
+        userId = customer.userId,
+        otp = cleanOtp,
+      )
+        .onSuccess {
+          otpResendCountdownJob?.cancel()
+          logTracker?.logAction(
+            intent = "Verified Recharge Payment OTP",
+            screenName = "Quick Plan Recharge",
+            typedText = "OTP Verified",
+            selectedPlan = state.lockedPlan?.summaryLabel,
+            userIdOverride = customer.userId,
+            customerNameOverride = customer.customerName,
+            mobileOverride = customer.mobile,
+          )
+          _uiState.update {
+            it.copy(
+              isVerifyingPaymentOtp = false,
+              paymentOtpVerified = true,
+              paymentOtpError = null,
+              paymentOtpResendSecondsLeft = 0,
+              paymentOtpMessage = "Mobile OTP verified! Select an active payment gateway below.",
+            )
+          }
+        }
+        .onFailure { error ->
+          _uiState.update {
+            it.copy(
+              isVerifyingPaymentOtp = false,
+              paymentOtpVerified = false,
+              paymentOtpError = error.localizedMessage ?: "Incorrect or expired OTP. Please try again.",
+            )
+          }
+        }
+    }
+  }
+
+  private fun startPaymentOtpResendCountdown() {
+    otpResendCountdownJob?.cancel()
+    otpResendCountdownJob =
+      viewModelScope.launch(safeHandler) {
+        for (sec in 30 downTo 1) {
+          _uiState.update { it.copy(paymentOtpResendSecondsLeft = sec) }
+          delay(1_000L)
+        }
+        _uiState.update { it.copy(paymentOtpResendSecondsLeft = 0) }
+      }
+  }
+
+  fun clearSession() {
+    verifyCountdownJob?.cancel()
+    verifyCountdownJob = null
+    otpResendCountdownJob?.cancel()
+    otpResendCountdownJob = null
+    val current = _uiState.value
+    _uiState.value =
+      FiberPlansUiState(
+        plans = current.plans,
+        iptvPlans = current.iptvPlans,
+        gatewayConfig = current.gatewayConfig,
+        enabledGateways = current.enabledGateways,
+        selectedGateway = current.selectedGateway,
+      )
+  }
+
   override fun onCleared() {
     super.onCleared()
     verifyCountdownJob?.cancel()
+    otpResendCountdownJob?.cancel()
   }
 }

@@ -59,10 +59,14 @@ object SessionStorage {
         storedRawSid?.let { decodeSecret(it) }?.trim().orEmpty()
       val resolvedSessionId = sessionIdFromJson.ifBlank { storedSessionId }
 
+      val storedUserId = json.optString("userId").trim()
+      val resolvedCustomerId =
+        json.optString("customerId").trim().ifBlank { storedUserId }.ifBlank { null }
+
       VerifiedCustomerSession(
         channel = channel,
         identifier = identifier,
-        customerId = json.optString("customerId").trim().ifBlank { null },
+        customerId = resolvedCustomerId,
         token = json.optString("token").trim().ifBlank { null },
         sessionId = resolvedSessionId,
       ).also { resolved ->
@@ -82,11 +86,22 @@ object SessionStorage {
       val appContext = context.applicationContext ?: context
       val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
       val cleanSessionId = session.sessionId.trim()
+      val cleanCustomerId = session.customerId?.trim().orEmpty()
+      val cleanMobile =
+        if (session.channel != OtpChannel.EMAIL) {
+          session.identifier.filter(Char::isDigit).takeLast(10)
+        } else {
+          ""
+        }
       val payload =
         JSONObject().apply {
           put("channel", session.channel.apiKey)
           put("identifier", session.identifier.trim())
-          if (!session.customerId.isNullOrBlank()) put("customerId", session.customerId.trim())
+          if (cleanCustomerId.isNotBlank()) {
+            put("customerId", cleanCustomerId)
+            put("userId", cleanCustomerId)
+          }
+          if (cleanMobile.length == 10) put("mobile", cleanMobile)
           if (!session.token.isNullOrBlank()) put("token", session.token.trim())
           if (cleanSessionId.isNotBlank()) put("sessionId", cleanSessionId)
         }
@@ -97,7 +112,7 @@ object SessionStorage {
       } else {
         editor.remove(KEY_SESSION_ID)
       }
-      editor.apply()
+      editor.commit()
       cachedRawJson = encodedPayload
       cachedRawSessionId = prefs.getString(KEY_SESSION_ID, null)
       cachedSession = session
@@ -114,7 +129,7 @@ object SessionStorage {
       prefs.edit()
         .remove(KEY_SESSION_JSON)
         .remove(KEY_SESSION_ID)
-        .apply()
+        .commit()
     }
   }
 

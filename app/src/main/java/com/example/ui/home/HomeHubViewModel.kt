@@ -88,6 +88,23 @@ class HomeHubViewModel(application: Application) : AndroidViewModel(application)
     customerIdsFlow.value = buildCustomerIdSet(session = session, extraUserId = summaryUserId)
   }
 
+  fun clearSession() {
+    customerIdsFlow.value = emptySet()
+    manuallyOpenedPopup.value = null
+    manuallyDismissedPopupIds.value = emptySet()
+    hasCompletedInitialNoticeSync = false
+    _uiState.update { state ->
+      val broadcastOnly = state.notices.filter { !it.isTargeted }
+      state.copy(
+        notices = broadcastOnly,
+        marqueeNotices = state.marqueeNotices.filter { !it.isTargeted },
+        activePopupNotice = state.activePopupNotice?.takeUnless { it.isTargeted },
+        unreadCount = 0,
+        isNoticeSheetOpen = false,
+      )
+    }
+  }
+
   private fun subscribeToCustomerTopic() {
     if (!firebaseReady) return
     viewModelScope.launch(Dispatchers.IO + safeCoroutineHandler) {

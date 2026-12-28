@@ -115,4 +115,10 @@ class InstallationTrackerViewModel(
           }
       }
   }
+
+  fun clearSession() {
+    trackingJob?.cancel()
+    trackingJob = null
+    _uiState.value = InstallationTrackerUiState()
+  }
 }

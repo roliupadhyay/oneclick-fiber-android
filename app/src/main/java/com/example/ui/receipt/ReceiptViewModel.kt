@@ -67,6 +67,7 @@ class ReceiptViewModel(
 
   private var billsListenerJob: Job? = null
   private var boundSessionKey: String? = null
+  private var boundSession: VerifiedCustomerSession? = null
   private val safeHandler = CoroutineExceptionHandler { _, throwable ->
     Log.w("ReceiptVM", "Recovered bills listener error: ${throwable.message}")
     _uiState.update { it.copy(isLoading = false, errorMessage = throwable.localizedMessage) }
@@ -86,6 +87,7 @@ class ReceiptViewModel(
       return
     }
     boundSessionKey = sessionKey
+    boundSession = session
     billsListenerJob?.cancel()
     _uiState.value = ReceiptUiState(isLoading = true)
 
@@ -155,6 +157,7 @@ class ReceiptViewModel(
         repository
           .observeBillsByLookup(
             query = clean,
+            session = boundSession,
             onError = { err ->
               _uiState.update { it.copy(isLoading = false, errorMessage = err) }
             },
@@ -194,6 +197,7 @@ class ReceiptViewModel(
     billsListenerJob?.cancel()
     billsListenerJob = null
     boundSessionKey = null
+    boundSession = null
     _uiState.value = ReceiptUiState()
   }
 

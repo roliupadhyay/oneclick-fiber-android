@@ -284,6 +284,7 @@ private fun gatewayIcon(gateway: PaymentGateway): ImageVector =
     PaymentGateway.PAYTM -> Icons.Rounded.AccountBalanceWallet
     PaymentGateway.EASEBUZZ -> Icons.Rounded.QrCode2
     PaymentGateway.RAZORPAY -> Icons.Rounded.VerifiedUser
+    PaymentGateway.UPI_QR -> Icons.Rounded.QrCode2
   }
 
 private fun gatewayAccentColor(gateway: PaymentGateway): Color =
@@ -293,4 +294,5 @@ private fun gatewayAccentColor(gateway: PaymentGateway): Color =
     PaymentGateway.PAYTM -> Color(0xFF0284C7)    // Sky Blue
     PaymentGateway.EASEBUZZ -> Color(0xFF7C3AED) // Purple
     PaymentGateway.RAZORPAY -> Color(0xFF1A56DB) // Razorpay Royal Blue
+    PaymentGateway.UPI_QR -> Color(0xFF059669)   // UPI Emerald
   }

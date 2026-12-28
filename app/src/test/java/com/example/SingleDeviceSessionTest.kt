@@ -153,4 +153,90 @@ class SingleDeviceSessionTest {
       SingleDeviceSessionManager.pickAuthoritativeRemoteSessionId(withEvenNewer),
     )
   }
+
+  @Test
+  fun sessionStorage_writesExplicitUserIdMobileAndTokenFields() {
+    val session =
+      VerifiedCustomerSession(
+        channel = OtpChannel.SMS,
+        identifier = "+91 98765 43210",
+        customerId = "OCF_777",
+        token = "ocf_tok_uuid_123",
+        sessionId = SessionStorage.generateNewSessionId(),
+      )
+    SessionStorage.save(context, session)
+
+    val prefs = context.getSharedPreferences(SessionStorage.PREFS_NAME, Context.MODE_PRIVATE)
+    val raw = prefs.getString("verified_session_json", null)
+    assertNotNull(raw)
+    // In JVM Robolectric (no hardware Keystore) payload falls back to plaintext JSON in MODE_PRIVATE prefs.
+    if (raw != null && !raw.startsWith("enc_v1:")) {
+      val json = org.json.JSONObject(raw)
+      assertEquals("OCF_777", json.optString("userId"))
+      assertEquals("9876543210", json.optString("mobile"))
+      assertEquals("ocf_tok_uuid_123", json.optString("token"))
+    }
+    val loaded = SessionStorage.load(context)
+    assertEquals("OCF_777", loaded?.customerId)
+    assertEquals("ocf_tok_uuid_123", loaded?.token)
+  }
+
+  @Test
+  fun documentBelongsToSession_strictlyIsolatesOtherCustomersRecords() {
+    val phoneSession =
+      VerifiedCustomerSession(
+        channel = OtpChannel.WHATSAPP,
+        identifier = "9876543210",
+        customerId = "OCF_1001",
+        token = "tok_1",
+      )
+    val emailSession =
+      VerifiedCustomerSession(
+        channel = OtpChannel.EMAIL,
+        identifier = "owner@example.com",
+        customerId = "OCF_2002",
+        token = "tok_2",
+      )
+
+    assertTrue(
+      com.example.data.BookingRepository.documentBelongsToSession(
+        mapOf("userId" to "OCF_1001", "mobile" to "9000000000"),
+        phoneSession,
+      ),
+    )
+    assertTrue(
+      com.example.data.BookingRepository.documentBelongsToSession(
+        mapOf("user_id" to "ocf_1001"),
+        phoneSession,
+      ),
+    )
+    assertTrue(
+      com.example.data.BookingRepository.documentBelongsToSession(
+        mapOf("mobile" to "+91 9876543210"),
+        phoneSession,
+      ),
+    )
+    assertFalse(
+      com.example.data.BookingRepository.documentBelongsToSession(
+        mapOf("userId" to "OCF_OTHER", "mobile" to "9123456789", "email" to "other@example.com"),
+        phoneSession,
+      ),
+    )
+    assertFalse(
+      com.example.data.BookingRepository.documentBelongsToSession(null, phoneSession),
+    )
+
+    assertTrue(
+      com.example.data.BookingRepository.documentBelongsToSession(
+        mapOf("email" to "Owner@Example.com"),
+        emailSession,
+      ),
+    )
+    assertFalse(
+      com.example.data.BookingRepository.documentBelongsToSession(
+        mapOf("email" to "someoneelse@example.com", "userId" to "OCF_9999"),
+        emailSession,
+      ),
+    )
+  }
 }

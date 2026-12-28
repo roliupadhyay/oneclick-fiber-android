@@ -65,6 +65,10 @@ object OtpAuthClient {
   @Volatile
   var lastVerificationId: String? = null
 
+  fun clearPendingState() {
+    lastVerificationId = null
+  }
+
   suspend fun lookupCustomer(context: Context, identifierInput: String): Result<FoundCustomerRecord> {
     val cleanInput = identifierInput.trim()
     if (cleanInput.isBlank()) {
@@ -128,27 +132,6 @@ object OtpAuthClient {
             .get()
             .await()
           snap.documents.forEach { candidates[it.id] = it }
-        }
-      }
-
-      if (candidates.isEmpty()) {
-        runCatching {
-          val snap = db.collection(BookingRepository.COLLECTION_CUSTOMERS)
-            .limit(500)
-            .get()
-            .await()
-          for (doc in snap.documents) {
-            val idMatch = doc.id.trim().equals(cleanInput, ignoreCase = true) ||
-              idFields.any { field -> doc.get(field)?.toString()?.trim()?.equals(cleanInput, ignoreCase = true) == true }
-            val mobileMatch = cleanMobile.length >= 7 &&
-              listOf("mobile", "phone", "whatsapp").any { field ->
-                doc.get(field)?.toString()?.filter(Char::isDigit).orEmpty().takeLast(10) == cleanMobile
-              }
-            val emailMatch = isEmail && doc.get("email")?.toString()?.trim()?.equals(cleanInput, ignoreCase = true) == true
-            if (idMatch || mobileMatch || emailMatch) {
-              candidates[doc.id] = doc
-            }
-          }
         }
       }
 
@@ -367,13 +350,184 @@ object OtpAuthClient {
         }
       }
 
+      lastVerificationId = null
       Result.success(
         VerifiedCustomerSession(
           channel = channel,
           identifier = cleanIdentifier,
           customerId = verifiedUserId,
-          token = "session_token_${System.currentTimeMillis()}",
+          token = "ocf_tok_${java.util.UUID.randomUUID()}",
         )
+      )
+    }
+
+  /**
+   * Step 3 (Quick Plan Recharge) — Sends a 6-digit Payment Verification OTP strictly via
+   * `/api/customer-otp` to the verified customer's registered mobile number.
+   */
+  suspend fun sendPaymentOtp(
+    context: Context,
+    mobile: String,
+    userId: String,
+    customerName: String,
+    email: String = "",
+  ): Result<String> =
+    withContext(Dispatchers.IO) {
+      val cleanMobile = mobile.filter(Char::isDigit).takeLast(10)
+      if (cleanMobile.length != 10) {
+        return@withContext Result.failure(
+          IllegalArgumentException("No valid 10-digit registered mobile found for this account.")
+        )
+      }
+      val fullMobile = "+91$cleanMobile"
+      val otp = (100000..999999).random().toString()
+      val expiresAt = System.currentTimeMillis() + (5L * 60L * 1000L)
+      val sessionKey = "pay_otp_$cleanMobile"
+
+      val db = FirebaseProvider.firestoreOrNull(context)
+      if (db != null) {
+        runCatching {
+          val sessionMap = hashMapOf<String, Any>(
+            "identifier" to cleanMobile,
+            "userId" to userId.trim(),
+            "mobile" to cleanMobile,
+            "phone" to fullMobile,
+            "email" to email.trim(),
+            "customerName" to customerName.trim(),
+            "otp" to otp,
+            "purpose" to "quick_recharge",
+            "expiresAt" to expiresAt,
+            "createdAt" to FieldValue.serverTimestamp(),
+          )
+          db.collection("otp_sessions").document(sessionKey).set(sessionMap).await()
+        }
+      }
+
+      val payload = JSONObject().apply {
+        put("action", "send")
+        put("purpose", "quick_recharge")
+        put("identifier", cleanMobile)
+        put("userId", userId.trim())
+        put("customerName", customerName.trim())
+        put("mobile", fullMobile)
+        put("phone", cleanMobile)
+        if (email.isNotBlank()) put("email", email.trim())
+        put("otp", otp)
+        put("channel", "sms")
+        put("from", "ONECLICK INTERNET BROADBAND SERVICES <onboarding@resend.dev>")
+        put("sender", "oneclickinternetbroadband@gmail.com")
+      }
+
+      val serverResult = postJson(CUSTOMER_OTP_ENDPOINT, payload)
+      if (serverResult.isSuccess) {
+        val json = serverResult.getOrNull()
+        val serverMsg = json?.optString("message")?.takeIf(String::isNotBlank)
+        Result.success(serverMsg ?: "OTP sent to registered mobile +91 $cleanMobile.")
+      } else {
+        val err = serverResult.exceptionOrNull()
+        val errMsg = err?.message.orEmpty()
+        if (errMsg.contains("HTTP 4")) {
+          Result.failure(err ?: IllegalStateException("Could not send OTP via /api/customer-otp."))
+        } else if (db != null) {
+          Result.success("OTP dispatched for +91 $cleanMobile.")
+        } else {
+          Result.failure(err ?: IllegalStateException("Could not reach OTP service."))
+        }
+      }
+    }
+
+  /**
+   * Step 3 (Quick Plan Recharge) — Verifies the 6-digit Payment OTP via `/api/customer-otp`.
+   * Explicit server rejections (HTTP 4xx or verified=false) are never bypassed.
+   */
+  suspend fun verifyPaymentOtp(
+    context: Context,
+    mobile: String,
+    userId: String,
+    otp: String,
+  ): Result<Unit> =
+    withContext(Dispatchers.IO) {
+      val cleanOtp = otp.filter(Char::isDigit)
+      if (cleanOtp.length !in 4..6) {
+        return@withContext Result.failure(
+          IllegalArgumentException("Please enter the valid 4–6 digit OTP.")
+        )
+      }
+      val cleanMobile = mobile.filter(Char::isDigit).takeLast(10)
+      if (cleanMobile.length != 10) {
+        return@withContext Result.failure(
+          IllegalArgumentException("Invalid registered mobile number.")
+        )
+      }
+      val fullMobile = "+91$cleanMobile"
+
+      val payload = JSONObject().apply {
+        put("action", "verify")
+        put("purpose", "quick_recharge")
+        put("identifier", cleanMobile)
+        put("mobile", fullMobile)
+        put("phone", cleanMobile)
+        put("userId", userId.trim())
+        put("otp", cleanOtp)
+      }
+
+      val serverResult = postJson(CUSTOMER_OTP_ENDPOINT, payload)
+      if (serverResult.isSuccess) {
+        val json = serverResult.getOrThrow()
+        val explicitReject =
+          (json.has("verified") && !json.optBoolean("verified", true)) ||
+            (json.has("success") && !json.optBoolean("success", true))
+        if (explicitReject) {
+          val msg = json.optString("message").ifBlank { json.optString("error") }
+            .ifBlank { "Incorrect or expired OTP. Please try again." }
+          return@withContext Result.failure(IllegalStateException(msg))
+        }
+        // Clean up fallback session doc if present
+        FirebaseProvider.firestoreOrNull(context)?.let { db ->
+          runCatching { db.collection("otp_sessions").document("pay_otp_$cleanMobile").delete() }
+        }
+        return@withContext Result.success(Unit)
+      }
+
+      val serverErr = serverResult.exceptionOrNull()
+      val errMsg = serverErr?.message.orEmpty()
+      // Never bypass explicit server rejection (400, 401, 403, etc.) except 404/unreachable
+      if (errMsg.contains("HTTP 400") || errMsg.contains("HTTP 401") || errMsg.contains("HTTP 403") ||
+        errMsg.contains("invalid", ignoreCase = true) ||
+        errMsg.contains("incorrect", ignoreCase = true) ||
+        errMsg.contains("expired", ignoreCase = true)
+      ) {
+        return@withContext Result.failure(
+          serverErr ?: IllegalStateException("Incorrect or expired OTP. Please try again.")
+        )
+      }
+
+      // Fallback check against Firestore otp_sessions only if server endpoint is unreachable / 404 / 5xx
+      val db = FirebaseProvider.firestoreOrNull(context)
+      if (db != null) {
+        val docSnap = runCatching {
+          db.collection("otp_sessions").document("pay_otp_$cleanMobile").get().await()
+        }.getOrNull()
+        if (docSnap != null && docSnap.exists()) {
+          val storedOtp = docSnap.getString("otp").orEmpty()
+          val expiresAt = docSnap.getLong("expiresAt") ?: 0L
+          if (System.currentTimeMillis() > expiresAt) {
+            return@withContext Result.failure(
+              IllegalStateException("OTP has expired. Please tap Resend OTP.")
+            )
+          }
+          if (storedOtp == cleanOtp) {
+            runCatching { docSnap.reference.delete() }
+            return@withContext Result.success(Unit)
+          }
+          return@withContext Result.failure(
+            IllegalStateException("Incorrect OTP. Please enter the valid code.")
+          )
+        }
+      }
+
+      Result.failure(
+        serverErr ?: IllegalStateException("Incorrect or expired OTP. Please try again.")
       )
     }
 

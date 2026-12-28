@@ -32,11 +32,14 @@ import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Payment
 import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.ReceiptLong
+import androidx.compose.material.icons.rounded.Sms
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Tv
+import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -114,6 +117,9 @@ fun FiberPlansScreen(
   onBookConnectionWithPlan: (Int, PlanDuration) -> Unit,
   onOpenReceiptLookup: (String?) -> Unit,
   onGatewaySelected: (PaymentGateway) -> Unit = {},
+  onPaymentOtpChange: (String) -> Unit = {},
+  onSendPaymentOtpClick: () -> Unit = {},
+  onVerifyPaymentOtpClick: () -> Unit = {},
   modifier: Modifier = Modifier,
 ) {
   BackHandler {
@@ -192,10 +198,10 @@ fun FiberPlansScreen(
             Text(
               text =
                 when {
-                  uiState.lockedPlan != null ->
-                    "Selected Plan • ₹${uiState.lockedPlan.amountInr}"
                   uiState.isRenewalMode ->
-                    "Select Any Fiber Broadband or One IPTV Plan"
+                    "4-Step Verified Recharge • 20 Broadband Plans"
+                  uiState.lockedPlan != null ->
+                    "Selected Plan • ₹${RenewalPlanOption.formatInr(uiState.lockedPlan.amountInr)}"
                   else ->
                     "Only Internet Fiber & Standalone One IPTV Packs"
                 },
@@ -316,13 +322,16 @@ fun FiberPlansScreen(
           contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
           verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
-          // Renew Plan Screen — Select Plan Dropdown + User ID/Mobile Verification + Pay Now
+          // Quick Plan Recharge — Strict 4-Step Flow
           if (uiState.isRenewalMode || uiState.lockedPlan != null) {
             item(key = "renew_plan_checkout_card") {
+              val fiberDropdownItems =
+                remember(dropdownOptions) { dropdownOptions.filter { !it.isIptv } }
               val selectedDropdownOption =
-                remember(uiState.lockedPlan, dropdownOptions) {
+                remember(uiState.lockedPlan, fiberDropdownItems, dropdownOptions) {
                   val locked = uiState.lockedPlan ?: return@remember null
-                  dropdownOptions.firstOrNull { opt ->
+                  val pool = if (uiState.isRenewalMode) fiberDropdownItems else dropdownOptions
+                  pool.firstOrNull { opt ->
                     (opt.planId == locked.planId &&
                       opt.validityDays == locked.validityDays &&
                       opt.isIptv == locked.isIptv) ||
@@ -333,10 +342,11 @@ fun FiberPlansScreen(
                   }
                 }
               var planDropdownExpanded by remember { mutableStateOf(false) }
-              val fiberDropdownItems =
-                remember(dropdownOptions) { dropdownOptions.filter { !it.isIptv } }
-              val iptvDropdownItems =
-                remember(dropdownOptions) { dropdownOptions.filter { it.isIptv } }
+
+              val isStep1Done = uiState.verifiedCustomer != null
+              val isStep2Done = isStep1Done && uiState.lockedPlan != null && (!uiState.isRenewalMode || !uiState.lockedPlan.isIptv)
+              val isStep3Done = isStep2Done && uiState.paymentOtpVerified
+              val verifiedCustomer = uiState.verifiedCustomer
 
               Surface(
                 shape = MaterialTheme.shapes.large,
@@ -349,6 +359,7 @@ fun FiberPlansScreen(
                   modifier = Modifier.fillMaxWidth().padding(16.dp),
                   verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
+                  // Card header
                   Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -366,7 +377,7 @@ fun FiberPlansScreen(
                         modifier = Modifier.size(20.dp),
                       )
                       Text(
-                        text = "Renew Plan & Instant Pay",
+                        text = "Quick Plan Recharge",
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                         color = colorScheme.onSurface,
                         maxLines = 1,
@@ -378,7 +389,7 @@ fun FiberPlansScreen(
                       color = RoyalBluePrimary.copy(alpha = 0.12f),
                     ) {
                       Text(
-                        text = "${dropdownOptions.size} Plans",
+                        text = "${fiberDropdownItems.size} Plans",
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                         color = RoyalBluePrimary,
                         maxLines = 1,
@@ -388,186 +399,75 @@ fun FiberPlansScreen(
                     }
                   }
 
-                  Text(
-                    text = "Step 1: Select Plan (Fiber & One IPTV)",
-                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                    color = colorScheme.onSurface,
+                  // Stepper progress pills
+                  Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                  ) {
+                    val steps = listOf(
+                      Triple("1. Account", isStep1Done, true),
+                      Triple("2. Plan", isStep2Done, isStep1Done),
+                      Triple("3. OTP", isStep3Done, isStep2Done),
+                      Triple("4. Pay", false, isStep3Done),
+                    )
+                    steps.forEach { (label, done, active) ->
+                      val bg = when {
+                        done -> VerificationSuccessEmerald.copy(alpha = 0.16f)
+                        active -> RoyalBluePrimary.copy(alpha = 0.12f)
+                        else -> colorScheme.surfaceVariant.copy(alpha = 0.55f)
+                      }
+                      val fg = when {
+                        done -> VerificationSuccessEmerald
+                        active -> RoyalBluePrimary
+                        else -> colorScheme.onSurfaceVariant
+                      }
+                      Surface(
+                        shape = RoundedCornerShape(50),
+                        color = bg,
+                        modifier = Modifier.weight(1f),
+                      ) {
+                        Text(
+                          text = label,
+                          style = MaterialTheme.typography.labelSmall.copy(
+                            fontWeight = if (done || active) FontWeight.Bold else FontWeight.Medium
+                          ),
+                          color = fg,
+                          maxLines = 1,
+                          overflow = TextOverflow.Ellipsis,
+                          modifier = Modifier.padding(horizontal = 6.dp, vertical = 5.dp),
+                        )
+                      }
+                    }
+                  }
+
+                  HorizontalDivider(color = colorScheme.outline.copy(alpha = 0.25f))
+
+                  // ══════════════════════════════════════════════════
+                  // STEP 1 — User ID Verification
+                  // ══════════════════════════════════════════════════
+                  RechargeStepHeader(
+                    stepNumber = 1,
+                    title = "Verify User ID or Registered Mobile",
+                    isDone = isStep1Done,
+                    isUnlocked = true,
                   )
 
-                  ExposedDropdownMenuBox(
-                    expanded = planDropdownExpanded,
-                    onExpandedChange = { planDropdownExpanded = !planDropdownExpanded },
-                    modifier = Modifier.fillMaxWidth().testTag("renew_plan_dropdown_box"),
-                  ) {
-                    OutlinedTextField(
-                      value = selectedDropdownOption?.anchorText ?: "",
-                      onValueChange = {},
-                      readOnly = true,
-                      label = { Text("Select Plan") },
-                      placeholder = {
-                        Text(
-                          text = "Choose Fiber Broadband or One IPTV Plan",
-                          maxLines = 1,
-                          overflow = TextOverflow.Ellipsis,
-                        )
-                      },
-                      leadingIcon = {
-                        Icon(
-                          imageVector =
-                            if (selectedDropdownOption?.isIptv == true) Icons.Rounded.Tv
-                            else Icons.Rounded.Speed,
-                          contentDescription = null,
-                          tint = RoyalBluePrimary,
-                        )
-                      },
-                      trailingIcon = {
-                        ExposedDropdownMenuDefaults.TrailingIcon(expanded = planDropdownExpanded)
-                      },
-                      singleLine = false,
-                      maxLines = 2,
-                      isError = uiState.planSelectionError != null,
-                      supportingText = uiState.planSelectionError?.let { err -> { Text(err) } },
-                      shape = MaterialTheme.shapes.medium,
-                      modifier =
-                        Modifier.fillMaxWidth()
-                          .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable, enabled = true)
-                          .testTag("renew_plan_dropdown_field"),
-                    )
-
-                    ExposedDropdownMenu(
-                      expanded = planDropdownExpanded,
-                      onDismissRequest = { planDropdownExpanded = false },
-                      modifier = Modifier.background(colorScheme.surface).heightIn(max = 380.dp),
-                    ) {
-                      Surface(
-                        color = RoyalBluePrimary.copy(alpha = 0.1f),
-                        modifier = Modifier.fillMaxWidth(),
-                      ) {
-                        Text(
-                          text = "FIBER BROADBAND PLANS (50 – 500 Mbps)",
-                          style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
-                          color = RoyalBluePrimary,
-                          maxLines = 1,
-                          overflow = TextOverflow.Ellipsis,
-                          modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                        )
-                      }
-
-                      fiberDropdownItems.forEachIndexed { index, option ->
-                        val isOptionSelected = option.key == selectedDropdownOption?.key
-                        RenewalPlanDropdownMenuRow(
-                          option = option,
-                          isSelected = isOptionSelected,
-                          accentColor = RoyalBluePrimary,
-                          onClick = {
-                            onDropdownPlanSelected(option)
-                            planDropdownExpanded = false
-                          },
-                        )
-                        if (index < fiberDropdownItems.lastIndex) {
-                          HorizontalDivider(color = colorScheme.outline.copy(alpha = 0.2f))
-                        }
-                      }
-
-                      Surface(
-                        color = Color(0xFFEA580C).copy(alpha = 0.12f),
-                        modifier = Modifier.fillMaxWidth(),
-                      ) {
-                        Text(
-                          text = "ONE IPTV & OTT PACKS (${iptvDropdownItems.size} PACKS)",
-                          style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
-                          color = Color(0xFFEA580C),
-                          maxLines = 1,
-                          overflow = TextOverflow.Ellipsis,
-                          modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                        )
-                      }
-
-                      iptvDropdownItems.forEachIndexed { index, option ->
-                        val isOptionSelected = option.key == selectedDropdownOption?.key
-                        RenewalPlanDropdownMenuRow(
-                          option = option,
-                          isSelected = isOptionSelected,
-                          accentColor = Color(0xFFEA580C),
-                          onClick = {
-                            onDropdownPlanSelected(option)
-                            planDropdownExpanded = false
-                          },
-                        )
-                        if (index < iptvDropdownItems.lastIndex) {
-                          HorizontalDivider(color = colorScheme.outline.copy(alpha = 0.2f))
-                        }
-                      }
-                    }
-                  }
-
-                  // Selected Plan Summary Card
-                  if (uiState.lockedPlan != null) {
-                    Surface(
-                      shape = MaterialTheme.shapes.medium,
-                      color = RoyalBluePrimary.copy(alpha = 0.08f),
-                      border = BorderStroke(1.dp, RoyalBluePrimary.copy(alpha = 0.3f)),
-                      modifier = Modifier.fillMaxWidth().testTag("selected_plan_summary_box"),
-                    ) {
-                      Row(
-                        modifier = Modifier.fillMaxWidth().padding(14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                      ) {
-                        Column(
-                          modifier = Modifier.weight(1f).padding(end = 10.dp),
-                          verticalArrangement = Arrangement.spacedBy(2.dp),
-                        ) {
-                          Text(
-                            text = uiState.lockedPlan.planName,
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                            color = RoyalBluePrimary,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                          )
-                          Text(
-                            text = uiState.lockedPlan.subtitle,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colorScheme.onSurfaceVariant,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                          )
-                        }
-                        Text(
-                          text = "₹${uiState.lockedPlan.amountInr}",
-                          style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold),
-                          color = colorScheme.onSurface,
-                          maxLines = 1,
-                          softWrap = false,
-                        )
-                      }
-                    }
-                  }
-
-                  HorizontalDivider(color = colorScheme.outline.copy(alpha = 0.3f))
-
-                  // Centered 92.dp × 92.dp animated Scan / 10s Verifying / Sad / Smile Lock Emblem
                   Box(
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
                     contentAlignment = Alignment.Center,
                   ) {
                     AnimatedVerificationEmblem(
                       state = uiState.verifyBadge,
                       verifyingSecondsLeft =
                         uiState.verifyingSecondsLeft.takeIf { uiState.isVerifyingDetails && it > 0 },
-                      idleSubtitle = "Enter User ID or Mobile to scan",
+                      idleSubtitle = "Enter User ID or Mobile to verify",
                       scanningSubtitle = "Scanning account details...",
-                      successSubtitle = "Account Verified • Ready to Pay",
+                      successSubtitle = "Account Verified • Select Plan Below",
                       errorSubtitle = "Account not found • Please retry",
                       testTag = "renew_center_verification_emblem",
                     )
                   }
-
-                  Text(
-                    text = "Step 2: Enter User ID or Mobile Number",
-                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                    color = colorScheme.onSurface,
-                  )
 
                   OutlinedTextField(
                     value = uiState.identifierInput,
@@ -587,7 +487,7 @@ fun FiberPlansScreen(
                       shape = MaterialTheme.shapes.medium,
                       color = VerificationErrorRed.copy(alpha = 0.12f),
                       border = BorderStroke(1.dp, VerificationErrorRed.copy(alpha = 0.5f)),
-                      modifier = Modifier.fillMaxWidth(),
+                      modifier = Modifier.fillMaxWidth().testTag("verify_error_banner"),
                     ) {
                       Row(
                         modifier = Modifier.padding(12.dp),
@@ -609,7 +509,7 @@ fun FiberPlansScreen(
                     }
                   }
 
-                  if (uiState.verifiedCustomer == null) {
+                  if (verifiedCustomer == null) {
                     Button(
                       onClick = onVerifyDetails,
                       enabled = !uiState.isVerifyingDetails,
@@ -632,7 +532,6 @@ fun FiberPlansScreen(
                       }
                     }
                   } else {
-                    // Customer & Plan Confirmation Box
                     Surface(
                       shape = MaterialTheme.shapes.medium,
                       color = VerificationSuccessEmerald.copy(alpha = 0.14f),
@@ -649,43 +548,419 @@ fun FiberPlansScreen(
                         ) {
                           Icon(
                             imageVector = Icons.Rounded.CheckCircle,
-                            contentDescription = null,
+                            contentDescription = "Customer verified",
                             tint = VerificationSuccessEmerald,
                             modifier = Modifier.size(18.dp),
                           )
                           Text(
-                            text = "Customer Verified Successfully",
+                            text = "Customer Verified",
                             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                             color = VerificationSuccessEmerald,
                           )
                         }
                         HorizontalDivider(color = VerificationSuccessEmerald.copy(alpha = 0.3f))
                         Text(
-                          text = "Full Name: ${uiState.verifiedCustomer.customerName}",
+                          text = "Name: ${verifiedCustomer.customerName}",
                           style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
                           color = colorScheme.onSurface,
                         )
                         Text(
-                          text = "Email: ${uiState.verifiedCustomer.email.ifBlank { "Not registered" }}",
+                          text = "User ID: ${verifiedCustomer.userId}",
                           style = MaterialTheme.typography.bodySmall,
                           color = colorScheme.onSurfaceVariant,
                         )
                         Text(
-                          text = "User ID & Mobile: ${uiState.verifiedCustomer.userId} • +91 ${uiState.verifiedCustomer.mobile}",
+                          text = "Mobile: +91 ${verifiedCustomer.mobile}",
                           style = MaterialTheme.typography.bodySmall,
                           color = colorScheme.onSurfaceVariant,
                         )
+                        if (verifiedCustomer.email.isNotBlank()) {
+                          Text(
+                            text = "Email: ${verifiedCustomer.email}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colorScheme.onSurfaceVariant,
+                          )
+                        }
+                        Row(
+                          verticalAlignment = Alignment.CenterVertically,
+                          horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                          Text(
+                            text = "Expiry Date:",
+                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = colorScheme.onSurfaceVariant,
+                          )
+                          Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = RoyalBluePrimary.copy(alpha = 0.12f),
+                          ) {
+                            Text(
+                              text = verifiedCustomer.expiryDate.ifBlank { "Not Available" },
+                              style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                              color = RoyalBluePrimary,
+                              modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                            )
+                          }
+                        }
+                      }
+                    }
+                  }
+
+                  HorizontalDivider(color = colorScheme.outline.copy(alpha = 0.25f))
+
+                  // ══════════════════════════════════════════════════
+                  // STEP 2 — Broadband Plan Dropdown (Exact 20 Plans)
+                  // ══════════════════════════════════════════════════
+                  RechargeStepHeader(
+                    stepNumber = 2,
+                    title = "Select Broadband Plan (20 Plans)",
+                    isDone = isStep2Done,
+                    isUnlocked = isStep1Done,
+                  )
+
+                  if (!isStep1Done) {
+                    LockedStepPlaceholder(
+                      text = "Complete Step 1 (User ID Verification) to unlock broadband plans.",
+                      testTag = "step2_locked_placeholder",
+                    )
+                  } else {
+                    ExposedDropdownMenuBox(
+                      expanded = planDropdownExpanded,
+                      onExpandedChange = { planDropdownExpanded = !planDropdownExpanded },
+                      modifier = Modifier.fillMaxWidth().testTag("renew_plan_dropdown_box"),
+                    ) {
+                      OutlinedTextField(
+                        value = selectedDropdownOption?.anchorText ?: "",
+                        onValueChange = {},
+                        readOnly = true,
+                        label = { Text("Select Broadband Plan") },
+                        placeholder = {
+                          Text(
+                            text = "Choose from 50 – 500 Mbps (20 Plans)",
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                          )
+                        },
+                        leadingIcon = {
+                          Icon(
+                            imageVector = Icons.Rounded.Speed,
+                            contentDescription = null,
+                            tint = RoyalBluePrimary,
+                          )
+                        },
+                        trailingIcon = {
+                          ExposedDropdownMenuDefaults.TrailingIcon(expanded = planDropdownExpanded)
+                        },
+                        singleLine = false,
+                        maxLines = 2,
+                        isError = uiState.planSelectionError != null,
+                        supportingText = uiState.planSelectionError?.let { err -> { Text(err) } },
+                        shape = MaterialTheme.shapes.medium,
+                        modifier =
+                          Modifier.fillMaxWidth()
+                            .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable, enabled = true)
+                            .testTag("renew_plan_dropdown_field"),
+                      )
+
+                      ExposedDropdownMenu(
+                        expanded = planDropdownExpanded,
+                        onDismissRequest = { planDropdownExpanded = false },
+                        modifier = Modifier.background(colorScheme.surface).heightIn(max = 380.dp),
+                      ) {
+                        Surface(
+                          color = RoyalBluePrimary.copy(alpha = 0.1f),
+                          modifier = Modifier.fillMaxWidth(),
+                        ) {
+                          Text(
+                            text = "BROADBAND PLANS (50 – 500 Mbps • ${fiberDropdownItems.size} Plans)",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                            color = RoyalBluePrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                          )
+                        }
+
+                        fiberDropdownItems.forEachIndexed { index, option ->
+                          val isOptionSelected = option.key == selectedDropdownOption?.key
+                          RenewalPlanDropdownMenuRow(
+                            option = option,
+                            isSelected = isOptionSelected,
+                            accentColor = RoyalBluePrimary,
+                            onClick = {
+                              onDropdownPlanSelected(option)
+                              planDropdownExpanded = false
+                            },
+                          )
+                          if (index < fiberDropdownItems.lastIndex) {
+                            HorizontalDivider(color = colorScheme.outline.copy(alpha = 0.2f))
+                          }
+                        }
+                      }
+                    }
+
+                    if (uiState.lockedPlan != null) {
+                      Surface(
+                        shape = MaterialTheme.shapes.medium,
+                        color = RoyalBluePrimary.copy(alpha = 0.08f),
+                        border = BorderStroke(1.dp, RoyalBluePrimary.copy(alpha = 0.3f)),
+                        modifier = Modifier.fillMaxWidth().testTag("selected_plan_summary_box"),
+                      ) {
+                        Row(
+                          modifier = Modifier.fillMaxWidth().padding(14.dp),
+                          verticalAlignment = Alignment.CenterVertically,
+                          horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                          Column(
+                            modifier = Modifier.weight(1f).padding(end = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                          ) {
+                            Text(
+                              text = uiState.lockedPlan.planName,
+                              style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                              color = RoyalBluePrimary,
+                              maxLines = 2,
+                              overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                              text = "${uiState.lockedPlan.validityDays} Days • ${uiState.lockedPlan.subtitle}",
+                              style = MaterialTheme.typography.bodySmall,
+                              color = colorScheme.onSurfaceVariant,
+                              maxLines = 2,
+                              overflow = TextOverflow.Ellipsis,
+                            )
+                          }
+                          Text(
+                            text = "₹${RenewalPlanOption.formatInr(uiState.lockedPlan.amountInr)}",
+                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold),
+                            color = colorScheme.onSurface,
+                            maxLines = 1,
+                            softWrap = false,
+                          )
+                        }
+                      }
+                    }
+                  }
+
+                  HorizontalDivider(color = colorScheme.outline.copy(alpha = 0.25f))
+
+                  // ══════════════════════════════════════════════════
+                  // STEP 3 — Payment OTP Verification
+                  // ══════════════════════════════════════════════════
+                  RechargeStepHeader(
+                    stepNumber = 3,
+                    title = "Payment OTP Verification",
+                    isDone = isStep3Done,
+                    isUnlocked = isStep2Done,
+                  )
+
+                  if (!isStep2Done || verifiedCustomer == null) {
+                    LockedStepPlaceholder(
+                      text = "Verify your account and select a broadband plan to unlock OTP verification.",
+                      testTag = "step3_locked_placeholder",
+                    )
+                  } else if (uiState.paymentOtpVerified) {
+                    Surface(
+                      shape = MaterialTheme.shapes.medium,
+                      color = VerificationSuccessEmerald.copy(alpha = 0.14f),
+                      border = BorderStroke(1.dp, VerificationSuccessEmerald.copy(alpha = 0.6f)),
+                      modifier = Modifier.fillMaxWidth().testTag("payment_otp_verified_badge"),
+                    ) {
+                      Row(
+                        modifier = Modifier.fillMaxWidth().padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                      ) {
+                        Icon(
+                          imageVector = Icons.Rounded.VerifiedUser,
+                          contentDescription = "OTP verified",
+                          tint = VerificationSuccessEmerald,
+                          modifier = Modifier.size(20.dp),
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                          Text(
+                            text = "Mobile OTP Verified",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                            color = VerificationSuccessEmerald,
+                          )
+                          Text(
+                            text = "Authorized for +91 ${verifiedCustomer.mobile} • Payment gateways unlocked",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colorScheme.onSurfaceVariant,
+                          )
+                        }
+                      }
+                    }
+                  } else {
+                    Surface(
+                      shape = MaterialTheme.shapes.medium,
+                      color = RoyalBluePrimary.copy(alpha = 0.06f),
+                      border = BorderStroke(1.dp, RoyalBluePrimary.copy(alpha = 0.2f)),
+                      modifier = Modifier.fillMaxWidth(),
+                    ) {
+                      Row(
+                        modifier = Modifier.fillMaxWidth().padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                      ) {
+                        Icon(
+                          imageVector = Icons.Rounded.Sms,
+                          contentDescription = null,
+                          tint = RoyalBluePrimary,
+                          modifier = Modifier.size(18.dp),
+                        )
                         Text(
-                          text =
-                            "Selected Plan: " +
-                              (uiState.lockedPlan?.summaryLabel ?: "Please select a plan above"),
-                          style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
-                          color = RoyalBluePrimary,
+                          text = "A 6-digit OTP will be sent to your registered mobile +91 ${verifiedCustomer.mobile} before showing payment gateways.",
+                          style = MaterialTheme.typography.bodySmall,
+                          color = colorScheme.onSurfaceVariant,
+                          modifier = Modifier.weight(1f),
                         )
                       }
                     }
 
-                    Spacer(modifier = Modifier.height(4.dp))
+                    if (uiState.paymentOtpMessage != null) {
+                      Surface(
+                        shape = MaterialTheme.shapes.medium,
+                        color = VerificationSuccessEmerald.copy(alpha = 0.1f),
+                        border = BorderStroke(1.dp, VerificationSuccessEmerald.copy(alpha = 0.45f)),
+                        modifier = Modifier.fillMaxWidth().testTag("payment_otp_info_banner"),
+                      ) {
+                        Text(
+                          text = uiState.paymentOtpMessage,
+                          style = MaterialTheme.typography.bodySmall,
+                          color = VerificationSuccessEmerald,
+                          modifier = Modifier.padding(12.dp),
+                        )
+                      }
+                    }
+
+                    if (uiState.paymentOtpError != null) {
+                      Surface(
+                        shape = MaterialTheme.shapes.medium,
+                        color = VerificationErrorRed.copy(alpha = 0.12f),
+                        border = BorderStroke(1.dp, VerificationErrorRed.copy(alpha = 0.5f)),
+                        modifier = Modifier.fillMaxWidth().testTag("payment_otp_error_banner"),
+                      ) {
+                        Row(
+                          modifier = Modifier.padding(12.dp),
+                          verticalAlignment = Alignment.CenterVertically,
+                          horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                          Icon(
+                            imageVector = Icons.Rounded.ErrorOutline,
+                            contentDescription = null,
+                            tint = VerificationErrorRed,
+                            modifier = Modifier.size(18.dp),
+                          )
+                          Text(
+                            text = uiState.paymentOtpError,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = VerificationErrorRed,
+                            modifier = Modifier.weight(1f),
+                          )
+                        }
+                      }
+                    }
+
+                    val canSendOrResend =
+                      !uiState.isSendingPaymentOtp &&
+                        !uiState.isVerifyingPaymentOtp &&
+                        uiState.paymentOtpResendSecondsLeft <= 0
+
+                    OutlinedButton(
+                      onClick = onSendPaymentOtpClick,
+                      enabled = canSendOrResend,
+                      shape = MaterialTheme.shapes.medium,
+                      border = BorderStroke(1.dp, if (canSendOrResend) RoyalBluePrimary else colorScheme.outline.copy(alpha = 0.4f)),
+                      colors = ButtonDefaults.outlinedButtonColors(contentColor = RoyalBluePrimary),
+                      modifier = Modifier.fillMaxWidth().height(48.dp).testTag("recharge_send_otp_button"),
+                    ) {
+                      if (uiState.isSendingPaymentOtp) {
+                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = RoyalBluePrimary)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                          text = "Sending OTP...",
+                          style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                        )
+                      } else {
+                        Icon(imageVector = Icons.Rounded.Sms, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                          text = when {
+                            uiState.paymentOtpResendSecondsLeft > 0 ->
+                              "Resend OTP in ${uiState.paymentOtpResendSecondsLeft}s"
+                            uiState.paymentOtpSent -> "Resend OTP"
+                            else -> "Send OTP to +91 ${verifiedCustomer.mobile}"
+                          },
+                          style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                          maxLines = 1,
+                          overflow = TextOverflow.Ellipsis,
+                        )
+                      }
+                    }
+
+                    if (uiState.paymentOtpSent) {
+                      OutlinedTextField(
+                        value = uiState.paymentOtpCode,
+                        onValueChange = { raw ->
+                          val digits = raw.filter { it.isDigit() }.take(6)
+                          onPaymentOtpChange(digits)
+                        },
+                        enabled = !uiState.isVerifyingPaymentOtp,
+                        label = { Text("Enter 6-Digit OTP") },
+                        placeholder = { Text("6-digit verification code") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        shape = MaterialTheme.shapes.medium,
+                        modifier = Modifier.fillMaxWidth().testTag("recharge_otp_input"),
+                      )
+
+                      Button(
+                        onClick = onVerifyPaymentOtpClick,
+                        enabled = !uiState.isVerifyingPaymentOtp && uiState.paymentOtpCode.length == 6,
+                        shape = MaterialTheme.shapes.medium,
+                        colors = ButtonDefaults.buttonColors(containerColor = RoyalBluePrimary),
+                        modifier = Modifier.fillMaxWidth().height(48.dp).testTag("recharge_verify_otp_button"),
+                      ) {
+                        if (uiState.isVerifyingPaymentOtp) {
+                          CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = Color.White)
+                          Spacer(modifier = Modifier.width(8.dp))
+                          Text(
+                            text = "Verifying OTP...",
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                          )
+                        } else {
+                          Icon(imageVector = Icons.Rounded.VerifiedUser, contentDescription = null, modifier = Modifier.size(18.dp))
+                          Spacer(modifier = Modifier.width(8.dp))
+                          Text(
+                            text = "Verify OTP & Unlock Payment",
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                          )
+                        }
+                      }
+                    }
+                  }
+
+                  // ══════════════════════════════════════════════════
+                  // STEP 4 — Active Gateways Only (Shown ONLY after OTP verified)
+                  // ══════════════════════════════════════════════════
+                  if (isStep3Done && uiState.lockedPlan != null) {
+                    HorizontalDivider(color = colorScheme.outline.copy(alpha = 0.25f))
+
+                    RechargeStepHeader(
+                      stepNumber = 4,
+                      title = "Select Active Payment Gateway",
+                      isDone = false,
+                      isUnlocked = true,
+                    )
+
+                    PaymentGatewaySelector(
+                      enabledGateways = uiState.enabledGateways,
+                      selectedGateway = uiState.selectedGateway,
+                      onGatewaySelected = onGatewaySelected,
+                      title = "Active Payment Gateways",
+                      gatewayConfig = uiState.gatewayConfig,
+                    )
 
                     Button(
                       onClick = onPayNowClick,
@@ -700,9 +975,7 @@ fun FiberPlansScreen(
                         Icon(imageVector = Icons.Rounded.Payment, contentDescription = null, modifier = Modifier.size(20.dp))
                         Spacer(modifier = Modifier.size(8.dp))
                         Text(
-                          text =
-                            if (uiState.lockedPlan != null) "⚡ Pay Now (₹${uiState.lockedPlan.amountInr}) →"
-                            else "⚡ Pay Now →",
+                          text = "Pay Now (₹${RenewalPlanOption.formatInr(uiState.lockedPlan.amountInr)}) →",
                           style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                           maxLines = 1,
                           overflow = TextOverflow.Ellipsis,
@@ -808,14 +1081,16 @@ fun FiberPlansScreen(
             }
           }
 
-          item(key = "live_payment_gateway_selector") {
-            PaymentGatewaySelector(
-              enabledGateways = uiState.enabledGateways,
-              selectedGateway = uiState.selectedGateway,
-              onGatewaySelected = onGatewaySelected,
-              title = "Payment Gateway (Live)",
-              gatewayConfig = uiState.gatewayConfig,
-            )
+          if (!uiState.isRenewalMode && uiState.lockedPlan == null) {
+            item(key = "live_payment_gateway_selector") {
+              PaymentGatewaySelector(
+                enabledGateways = uiState.enabledGateways,
+                selectedGateway = uiState.selectedGateway,
+                onGatewaySelected = onGatewaySelected,
+                title = "Payment Gateway (Live)",
+                gatewayConfig = uiState.gatewayConfig,
+              )
+            }
           }
 
           val canPay = uiState.selectedGateway != null
@@ -946,7 +1221,7 @@ private fun RenewalPlanDropdownMenuRow(
             color = accentColor.copy(alpha = 0.14f),
           ) {
             Text(
-              text = "₹${option.amountInr}",
+              text = "₹${RenewalPlanOption.formatInr(option.amountInr)}",
               style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
               color = accentColor,
               maxLines = 1,
@@ -980,6 +1255,88 @@ private fun RenewalPlanDropdownMenuRow(
       }
     },
   )
+}
+
+@Composable
+private fun RechargeStepHeader(
+  stepNumber: Int,
+  title: String,
+  isDone: Boolean,
+  isUnlocked: Boolean,
+) {
+  val colorScheme = MaterialTheme.colorScheme
+  val badgeColor = when {
+    isDone -> VerificationSuccessEmerald
+    isUnlocked -> RoyalBluePrimary
+    else -> colorScheme.outline
+  }
+  Row(
+    modifier = Modifier.fillMaxWidth(),
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.spacedBy(10.dp),
+  ) {
+    Surface(
+      shape = RoundedCornerShape(50),
+      color = badgeColor,
+      modifier = Modifier.size(24.dp),
+    ) {
+      Box(contentAlignment = Alignment.Center) {
+        if (isDone) {
+          Icon(
+            imageVector = Icons.Rounded.Check,
+            contentDescription = "Completed",
+            tint = Color.White,
+            modifier = Modifier.size(14.dp),
+          )
+        } else {
+          Text(
+            text = stepNumber.toString(),
+            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+            color = Color.White,
+          )
+        }
+      }
+    }
+    Text(
+      text = "Step $stepNumber: $title",
+      style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+      color = if (isUnlocked || isDone) colorScheme.onSurface else colorScheme.onSurfaceVariant,
+      modifier = Modifier.weight(1f),
+    )
+  }
+}
+
+@Composable
+private fun LockedStepPlaceholder(
+  text: String,
+  testTag: String,
+) {
+  val colorScheme = MaterialTheme.colorScheme
+  Surface(
+    shape = MaterialTheme.shapes.medium,
+    color = colorScheme.surfaceVariant.copy(alpha = 0.45f),
+    border = BorderStroke(1.dp, colorScheme.outline.copy(alpha = 0.35f)),
+    modifier = Modifier.fillMaxWidth().testTag(testTag),
+  ) {
+    Row(
+      modifier = Modifier.fillMaxWidth().padding(12.dp),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+      Icon(
+        imageVector = Icons.Rounded.Lock,
+        contentDescription = "Locked",
+        tint = colorScheme.onSurfaceVariant,
+        modifier = Modifier.size(18.dp),
+      )
+      Text(
+        text = text,
+        style = MaterialTheme.typography.bodySmall,
+        color = colorScheme.onSurfaceVariant,
+        modifier = Modifier.weight(1f),
+      )
+    }
+  }
 }
 
 @OptIn(ExperimentalLayoutApi::class)

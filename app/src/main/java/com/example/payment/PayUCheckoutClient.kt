@@ -27,6 +27,7 @@ data class PayUInitResult(
 )
 
 object PayUCheckoutClient {
+  const val PRIMARY_PAYU_HASH_ENDPOINT = "https://oneclickinternetbroadbandservices.com/api/payu-hash"
   const val CREATE_HASH_ENDPOINT = "https://oneclickinternetbroadbandservices.com/api/payu/create-hash"
   const val PAYU_PAYMENT_URL = "https://secure.payu.in/_payment"
   private const val SUCCESS_URL = "https://oneclickinternetbroadbandservices.com/api/payu/success"
@@ -36,6 +37,7 @@ object PayUCheckoutClient {
   suspend fun createCheckoutSession(
     booking: BookingConfirmation,
     modeConfig: GatewayModeConfig = GatewayModeConfig(enabled = true),
+    fallbackKey: String? = null,
   ): Result<PayUInitResult> {
     return createGenericCheckoutSession(
       txnId = booking.txnId,
@@ -50,6 +52,7 @@ object PayUCheckoutClient {
       udf4 = booking.flatNo,
       udf5 = booking.pin,
       modeConfig = modeConfig,
+      fallbackKey = fallbackKey,
     )
   }
 
@@ -65,6 +68,7 @@ object PayUCheckoutClient {
     validityDays: Int,
     isRenewal: Boolean,
     modeConfig: GatewayModeConfig = GatewayModeConfig(enabled = true),
+    fallbackKey: String? = null,
   ): Result<PayUInitResult> {
     val safeMobile = mobile?.filter(Char::isDigit)?.takeLast(10).orEmpty()
     val safeName = customerIdentifier.trim().ifBlank { "OneClick Customer" }
@@ -81,6 +85,7 @@ object PayUCheckoutClient {
       udf4 = "$speedMbps",
       udf5 = "$validityDays",
       modeConfig = modeConfig,
+      fallbackKey = fallbackKey,
     )
   }
 
@@ -96,6 +101,7 @@ object PayUCheckoutClient {
     validityDays: Int,
     isRenewal: Boolean,
     modeConfig: GatewayModeConfig = GatewayModeConfig(enabled = true),
+    fallbackKey: String? = null,
   ): Result<String> {
     val safeMobile = mobile?.filter(Char::isDigit)?.takeLast(10).orEmpty()
     val safeName = customerIdentifier.trim().ifBlank { "OneClick Customer" }
@@ -119,8 +125,9 @@ object PayUCheckoutClient {
       udf4 = udf4,
       udf5 = udf5,
       modeConfig = modeConfig,
+      fallbackKey = fallbackKey,
     ).map { session ->
-      buildAutoSubmitHtml(
+      session.htmlContent ?: buildAutoSubmitHtml(
         actionUrl = PAYU_PAYMENT_URL,
         txnId = txnId,
         amount = amount,
@@ -153,128 +160,172 @@ object PayUCheckoutClient {
     udf4: String,
     udf5: String,
     modeConfig: GatewayModeConfig,
+    fallbackKey: String? = null,
   ): Result<PayUInitResult> =
     withContext(Dispatchers.IO) {
-      var connection: HttpURLConnection? = null
-      try {
-        val resolvedEmail =
-          email?.trim()?.takeIf { it.isNotBlank() }
-            ?: "${mobile}@oneclickinternetbroadbandservices.com"
-        val enforcePayMethod = modeConfig.payUEnforcePayMethod()
-        val requestJson =
-          JSONObject().apply {
-            put("txnid", txnId)
-            put("amount", "$amount.00")
-            put("productinfo", productInfo)
-            put("firstname", fullName)
-            put("email", resolvedEmail)
-            put("phone", mobile)
-            put("surl", SUCCESS_URL)
-            put("furl", FAILURE_URL)
-            put("udf1", udf1)
-            put("udf2", udf2)
-            put("udf3", udf3)
-            put("udf4", udf4)
-            put("udf5", udf5)
-            // Pass active gateway's enabled mode flags so server & PayU enforce exact modes
-            put("upi", modeConfig.upi)
-            put("debitCard", modeConfig.debitCard)
-            put("creditCard", modeConfig.creditCard)
-            put("netBanking", modeConfig.netBanking)
-            put("payLater", modeConfig.payLater)
-            put(
-              "modes",
-              JSONObject().apply {
-                put("upi", modeConfig.upi)
-                put("debitCard", modeConfig.debitCard)
-                put("creditCard", modeConfig.creditCard)
-                put("netBanking", modeConfig.netBanking)
-                put("payLater", modeConfig.payLater)
-              },
-            )
-            if (!enforcePayMethod.isNullOrBlank()) {
-              put("enforce_paymethod", enforcePayMethod)
+      val resolvedEmail =
+        email?.trim()?.takeIf { it.isNotBlank() }
+          ?: "${mobile}@oneclickinternetbroadbandservices.com"
+      val enforcePayMethod = modeConfig.payUEnforcePayMethod()
+      val requestJson =
+        JSONObject().apply {
+          put("txnid", txnId)
+          put("amount", "$amount.00")
+          put("productinfo", productInfo)
+          put("firstname", fullName)
+          put("email", resolvedEmail)
+          put("phone", mobile)
+          put("mobile", mobile)
+          put("surl", SUCCESS_URL)
+          put("furl", FAILURE_URL)
+          put("udf1", udf1)
+          put("udf2", udf2)
+          put("udf3", udf3)
+          put("udf4", udf4)
+          put("udf5", udf5)
+          put("upi", modeConfig.upi)
+          put("debitCard", modeConfig.debitCard)
+          put("creditCard", modeConfig.creditCard)
+          put("netBanking", modeConfig.netBanking)
+          put("payLater", modeConfig.payLater)
+          put(
+            "modes",
+            JSONObject().apply {
+              put("upi", modeConfig.upi)
+              put("debitCard", modeConfig.debitCard)
+              put("creditCard", modeConfig.creditCard)
+              put("netBanking", modeConfig.netBanking)
+              put("payLater", modeConfig.payLater)
+            },
+          )
+          if (!enforcePayMethod.isNullOrBlank()) {
+            put("enforce_paymethod", enforcePayMethod)
+          }
+        }
+
+      // Try PRIMARY_PAYU_HASH_ENDPOINT first (/api/payu-hash), fallback to CREATE_HASH_ENDPOINT (/api/payu/create-hash)
+      val endpointsToTry = listOf(PRIMARY_PAYU_HASH_ENDPOINT, CREATE_HASH_ENDPOINT)
+      var lastError: Exception? = null
+      var responseJson: JSONObject? = null
+
+      for (endpoint in endpointsToTry) {
+        var connection: HttpURLConnection? = null
+        try {
+          connection =
+            (URL(endpoint).openConnection() as HttpURLConnection).apply {
+              requestMethod = "POST"
+              connectTimeout = 12_000
+              readTimeout = 16_000
+              doOutput = true
+              setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+              setRequestProperty("Accept", "application/json")
             }
+
+          OutputStreamWriter(connection.outputStream, Charsets.UTF_8).use { writer ->
+            writer.write(requestJson.toString())
+            writer.flush()
           }
 
-        connection =
-          (URL(CREATE_HASH_ENDPOINT).openConnection() as HttpURLConnection).apply {
-            requestMethod = "POST"
-            connectTimeout = 15_000
-            readTimeout = 20_000
-            doOutput = true
-            setRequestProperty("Content-Type", "application/json; charset=UTF-8")
-            setRequestProperty("Accept", "application/json")
+          val statusCode = connection.responseCode
+          val stream =
+            if (statusCode in 200..299) connection.inputStream else connection.errorStream
+          val responseBody =
+            stream?.let { BufferedReader(InputStreamReader(it, Charsets.UTF_8)).use(BufferedReader::readText) }
+              .orEmpty()
+
+          if (statusCode in 200..299 && responseBody.isNotBlank()) {
+            responseJson = JSONObject(responseBody)
+            break
+          } else {
+            val serverMessage =
+              runCatching { JSONObject(responseBody).optString("error").ifBlank { null } }.getOrNull()
+            lastError = IllegalStateException(serverMessage ?: "Service $endpoint returned HTTP $statusCode.")
           }
-
-        OutputStreamWriter(connection.outputStream, Charsets.UTF_8).use { writer ->
-          writer.write(requestJson.toString())
-          writer.flush()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+          throw e
+        } catch (e: Exception) {
+          lastError = e
+        } finally {
+          connection?.disconnect()
         }
-
-        val statusCode = connection.responseCode
-        val stream =
-          if (statusCode in 200..299) connection.inputStream else connection.errorStream
-        val responseBody =
-          stream?.let { BufferedReader(InputStreamReader(it, Charsets.UTF_8)).use(BufferedReader::readText) }
-            .orEmpty()
-
-        if (statusCode !in 200..299) {
-          val serverMessage =
-            runCatching { JSONObject(responseBody).optString("error").ifBlank { null } }.getOrNull()
-          return@withContext Result.failure(
-            IllegalStateException(
-              serverMessage ?: "PayU hash service returned HTTP $statusCode."
-            )
-          )
-        }
-
-        val json = JSONObject(responseBody)
-        val directUrl =
-          sequenceOf("paymentUrl", "checkoutUrl", "redirectUrl", "url")
-            .map { json.optString(it).trim() }
-            .firstOrNull { it.startsWith("https://") }
-
-        val hash = json.optString("hash").takeIf { it.isNotBlank() }
-        val key =
-          json.optString("key").ifBlank { json.optString("merchantKey") }.takeIf { it.isNotBlank() }
-        val actionUrl =
-          json.optString("actionUrl").trim().takeIf { it.startsWith("https://") } ?: PAYU_PAYMENT_URL
-
-        val finalCheckoutUrl =
-          directUrl
-            ?: buildPayUCheckoutUrl(
-              actionUrl = actionUrl,
-              txnId = txnId,
-              amount = amount,
-              productInfo = productInfo,
-              fullName = fullName,
-              mobile = mobile,
-              email = resolvedEmail,
-              udf1 = udf1,
-              udf2 = udf2,
-              udf3 = udf3,
-              udf4 = udf4,
-              udf5 = udf5,
-              key = key,
-              hash = hash,
-              enforcePayMethod = enforcePayMethod,
-            )
-
-        Result.success(
-          PayUInitResult(
-            checkoutUrl = finalCheckoutUrl,
-            hash = hash,
-            merchantKey = key,
-          )
-        )
-      } catch (e: kotlinx.coroutines.CancellationException) {
-        throw e
-      } catch (e: Exception) {
-        Result.failure(e)
-      } finally {
-        connection?.disconnect()
       }
+
+      if (responseJson == null) {
+        return@withContext Result.failure(
+          lastError ?: IllegalStateException("Could not reach PayU hash service.")
+        )
+      }
+
+      val json = responseJson
+      val directUrl =
+        sequenceOf("paymentUrl", "checkoutUrl", "redirectUrl", "url")
+          .map { json.optString(it).trim() }
+          .firstOrNull { it.startsWith("https://") }
+
+      val hash = json.optString("hash").ifBlank { json.optString("paymentHash") }.takeIf { it.isNotBlank() }
+      val key =
+        sequenceOf(
+          json.optString("key"),
+          json.optString("merchantKey"),
+          json.optString("merchant_key"),
+          json.optString("payuKey"),
+          json.optString("payu_key"),
+          fallbackKey.orEmpty(),
+        )
+          .map { it.trim() }
+          .firstOrNull { it.isNotBlank() }
+
+      val actionUrl =
+        json.optString("actionUrl").trim().takeIf { it.startsWith("https://") } ?: PAYU_PAYMENT_URL
+
+      val finalCheckoutUrl =
+        directUrl
+          ?: buildPayUCheckoutUrl(
+            actionUrl = actionUrl,
+            txnId = txnId,
+            amount = amount,
+            productInfo = productInfo,
+            fullName = fullName,
+            mobile = mobile,
+            email = resolvedEmail,
+            udf1 = udf1,
+            udf2 = udf2,
+            udf3 = udf3,
+            udf4 = udf4,
+            udf5 = udf5,
+            key = key,
+            hash = hash,
+            enforcePayMethod = enforcePayMethod,
+          )
+
+      val autoSubmitHtml =
+        buildAutoSubmitHtml(
+          actionUrl = actionUrl,
+          txnId = txnId,
+          amount = amount,
+          productInfo = productInfo,
+          fullName = fullName,
+          mobile = mobile,
+          email = resolvedEmail,
+          udf1 = udf1,
+          udf2 = udf2,
+          udf3 = udf3,
+          udf4 = udf4,
+          udf5 = udf5,
+          key = key,
+          hash = hash,
+          enforcePayMethod = enforcePayMethod,
+        )
+
+      Result.success(
+        PayUInitResult(
+          checkoutUrl = finalCheckoutUrl,
+          hash = hash,
+          merchantKey = key,
+          htmlContent = autoSubmitHtml,
+          baseUrl = "https://secure.payu.in",
+        )
+      )
     }
 
   private fun buildPayUCheckoutUrl(

@@ -1,11 +1,12 @@
 package com.example
 
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import com.example.auth.OtpChannel
 import com.example.auth.SessionStorage
@@ -20,6 +21,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -31,7 +33,13 @@ import org.robolectric.annotation.Config
 class MainActivityLaunchTest {
 
   @get:Rule
-  val composeTestRule = createAndroidComposeRule<MainActivity>()
+  val composeTestRule = createEmptyComposeRule()
+
+  @Before
+  fun clearExistingSession() {
+    val context = ApplicationProvider.getApplicationContext<OneClickApplication>()
+    SessionStorage.clear(context)
+  }
 
   @After
   fun cleanupSession() {
@@ -41,11 +49,13 @@ class MainActivityLaunchTest {
 
   @Test
   fun `firebase initializes on cold launch for oneclick-internet`() {
-    val context = ApplicationProvider.getApplicationContext<OneClickApplication>()
-    val app = FirebaseProvider.ensureInitialized(context)
-    assertNotNull("Expected FirebaseApp to initialize cleanly", app)
-    assertEquals("oneclick-internet", app?.options?.projectId)
-    FirebaseProvider.subscribeToCustomerTopicSafely(context, forceRetry = true)
+    ActivityScenario.launch(MainActivity::class.java).use {
+      val context = ApplicationProvider.getApplicationContext<OneClickApplication>()
+      val app = FirebaseProvider.ensureInitialized(context)
+      assertNotNull("Expected FirebaseApp to initialize cleanly", app)
+      assertEquals("oneclick-internet", app?.options?.projectId)
+      FirebaseProvider.subscribeToCustomerTopicSafely(context, forceRetry = true)
+    }
   }
 
   @Test
@@ -71,33 +81,58 @@ class MainActivityLaunchTest {
   }
 
   @Test
-  fun `main activity launches cleanly and renders clean home actions`() {
-    composeTestRule.waitForIdle()
-    composeTestRule.onNodeWithTag("brand_header").assertIsDisplayed()
-    composeTestRule.onNodeWithTag("notices_bell_button").assertIsDisplayed()
-    composeTestRule.onNodeWithTag("quick_grid_book_300_row").performScrollTo().assertIsDisplayed()
-    composeTestRule.onNodeWithTag("card_internet_plans").performScrollTo().assertIsDisplayed()
-    composeTestRule.onNodeWithTag("card_iptv_plans").performScrollTo().assertIsDisplayed()
-    composeTestRule.onNodeWithTag("home_version_footer").performScrollTo().assertIsDisplayed()
+  fun `fresh unauthenticated launch opens clean customer login screen`() {
+    ActivityScenario.launch(MainActivity::class.java).use {
+      composeTestRule.waitForIdle()
+      composeTestRule.onNodeWithTag("otp_channel_selector").assertIsDisplayed()
+      composeTestRule.onNodeWithTag("login_form_card").assertIsDisplayed()
+      composeTestRule.onNodeWithTag("login_back_button").assertDoesNotExist()
+      composeTestRule.onNodeWithTag("brand_header").assertDoesNotExist()
+    }
   }
 
   @Test
-  fun `tapping view bill when logged out opens customer login cleanly`() {
-    composeTestRule.waitForIdle()
-    composeTestRule.onNodeWithTag("quick_grid_book_300_row").performScrollTo()
-    composeTestRule.waitForIdle()
-  }
-
-  @Test
-  fun `tapping track booking navigates to native installation tracker`() {
-    composeTestRule.waitForIdle()
+  fun `main activity launches cleanly and renders clean home actions when signed in`() {
+    val context = ApplicationProvider.getApplicationContext<OneClickApplication>()
+    SessionStorage.save(
+      context,
+      VerifiedCustomerSession(
+        channel = OtpChannel.WHATSAPP,
+        identifier = "9876543210",
+        customerId = "OCF_1001",
+        token = "otp-verified-token",
+        sessionId = SessionStorage.generateNewSessionId(),
+      ),
+    )
+    ActivityScenario.launch(MainActivity::class.java).use {
+      composeTestRule.waitForIdle()
+      composeTestRule.onNodeWithTag("brand_header").assertIsDisplayed()
+      composeTestRule.onNodeWithTag("notices_bell_button").assertIsDisplayed()
+      composeTestRule.onNodeWithTag("quick_grid_book_300_row").performScrollTo().assertIsDisplayed()
+      composeTestRule.onNodeWithTag("card_internet_plans").performScrollTo().assertIsDisplayed()
+      composeTestRule.onNodeWithTag("card_iptv_plans").performScrollTo().assertIsDisplayed()
+      composeTestRule.onNodeWithTag("home_version_footer").performScrollTo().assertIsDisplayed()
+    }
   }
 
   @Test
   fun `tapping book now and fiber plans navigate cleanly without crashing`() {
-    composeTestRule.waitForIdle()
-    composeTestRule.onNodeWithTag("card_internet_plans").performScrollTo().performClick()
-    composeTestRule.waitForIdle()
+    val context = ApplicationProvider.getApplicationContext<OneClickApplication>()
+    SessionStorage.save(
+      context,
+      VerifiedCustomerSession(
+        channel = OtpChannel.WHATSAPP,
+        identifier = "9876543210",
+        customerId = "OCF_1001",
+        token = "otp-verified-token",
+        sessionId = SessionStorage.generateNewSessionId(),
+      ),
+    )
+    ActivityScenario.launch(MainActivity::class.java).use {
+      composeTestRule.waitForIdle()
+      composeTestRule.onNodeWithTag("card_internet_plans").performScrollTo().performClick()
+      composeTestRule.waitForIdle()
+    }
   }
 }
 
@@ -475,18 +510,41 @@ class ReferralAndUpdateDialogTest {
 class WifiRadarNavigationTest {
 
   @get:Rule
-  val composeTestRule = createAndroidComposeRule<MainActivity>()
+  val composeTestRule = createEmptyComposeRule()
+
+  @Before
+  fun seedSession() {
+    val context = ApplicationProvider.getApplicationContext<OneClickApplication>()
+    SessionStorage.save(
+      context,
+      VerifiedCustomerSession(
+        channel = OtpChannel.WHATSAPP,
+        identifier = "9876543210",
+        customerId = "OCF_1001",
+        token = "otp-verified-token",
+        sessionId = SessionStorage.generateNewSessionId(),
+      ),
+    )
+  }
+
+  @After
+  fun cleanupSession() {
+    val context = ApplicationProvider.getApplicationContext<OneClickApplication>()
+    SessionStorage.clear(context)
+  }
 
   @Test
   fun `tapping wifi signal radar card opens live analyzer and returns to home`() {
-    composeTestRule.waitForIdle()
-    composeTestRule.onNodeWithTag("home_wifi_radar_button").performScrollTo().performClick()
-    composeTestRule.waitForIdle()
-    composeTestRule.onNodeWithTag("wifi_radar_gauge_card").assertIsDisplayed()
-    composeTestRule.onNodeWithTag("wifi_radar_advice_card").assertIsDisplayed()
-    composeTestRule.onNodeWithTag("wifi_radar_back_button").performClick()
-    composeTestRule.waitForIdle()
-    composeTestRule.onNodeWithTag("brand_header").assertIsDisplayed()
+    ActivityScenario.launch(MainActivity::class.java).use {
+      composeTestRule.waitForIdle()
+      composeTestRule.onNodeWithTag("home_wifi_radar_button").performScrollTo().performClick()
+      composeTestRule.waitForIdle()
+      composeTestRule.onNodeWithTag("wifi_radar_gauge_card").assertIsDisplayed()
+      composeTestRule.onNodeWithTag("wifi_radar_advice_card").assertIsDisplayed()
+      composeTestRule.onNodeWithTag("wifi_radar_back_button").performClick()
+      composeTestRule.waitForIdle()
+      composeTestRule.onNodeWithTag("brand_header").assertIsDisplayed()
+    }
   }
 }
 

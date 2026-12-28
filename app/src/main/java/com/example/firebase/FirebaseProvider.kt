@@ -224,7 +224,43 @@ object FirebaseProvider {
           }
       }
     } else if (targetUserTopic == null && lastUserTopic != null) {
-      runCatching { prefs?.edit()?.remove(KEY_LAST_USER_TOPIC)?.apply() }
+      runCatching { prefs?.edit()?.remove(KEY_LAST_USER_TOPIC)?.commit() }
+    }
+  }
+
+  /**
+   * Immediately unsubscribes this device from the previous customer's private `customer_{oldUserId}`
+   * FCM topic(s) on explicit logout or forced session termination and clears the saved topic pref.
+   */
+  fun unsubscribeCustomerTopic(
+    context: Context,
+    previousUserId: String? = null,
+    previousIdentifier: String? = null,
+  ) {
+    val appContext = context.applicationContext ?: context
+    val prefs = runCatching { appContext.getSharedPreferences(TOPICS_PREFS, Context.MODE_PRIVATE) }.getOrNull()
+    val topicsToRemove = linkedSetOf<String>()
+    runCatching { prefs?.getString(KEY_LAST_USER_TOPIC, null) }
+      .getOrNull()
+      ?.takeIf { it.isNotBlank() }
+      ?.let { topicsToRemove.add(it) }
+    sanitizeCustomerTopic(previousUserId)?.let { topicsToRemove.add(it) }
+    sanitizeCustomerTopic(previousIdentifier)?.let { topicsToRemove.add(it) }
+
+    runCatching { prefs?.edit()?.remove(KEY_LAST_USER_TOPIC)?.commit() }
+
+    if (topicsToRemove.isEmpty()) return
+    ensureInitialized(appContext) ?: return
+    if (!isPlayServicesAvailable(appContext)) return
+    val messaging = runCatching { FirebaseMessaging.getInstance() }.getOrNull() ?: return
+    topicsToRemove.forEach { topic ->
+      runCatching {
+        messaging
+          .unsubscribeFromTopic(topic)
+          .addOnFailureListener { error ->
+            Log.w(TAG, "FCM unsubscribe skipped for $topic: ${error.message}")
+          }
+      }
     }
   }
 

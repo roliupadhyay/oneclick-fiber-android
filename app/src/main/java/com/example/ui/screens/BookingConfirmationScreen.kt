@@ -31,6 +31,7 @@ import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Payment
 import androidx.compose.material.icons.rounded.ReceiptLong
+import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -83,6 +84,9 @@ fun BookingConfirmationScreen(
 
   val context = LocalContext.current
   val colorScheme = MaterialTheme.colorScheme
+  val isBookingPaid =
+    confirmation.status.equals("PAID", ignoreCase = true) ||
+      confirmation.status.equals("SUCCESS", ignoreCase = true)
 
   Scaffold(
     modifier = modifier.fillMaxSize(),
@@ -118,7 +122,12 @@ fun BookingConfirmationScreen(
             modifier = Modifier.testTag("confirmation_back_button"),
           )
           Text(
-            text = stringResource(id = R.string.confirmation_title),
+            text =
+              if (isBookingPaid) {
+                stringResource(id = R.string.confirmation_title_paid)
+              } else {
+                stringResource(id = R.string.confirmation_title_pending)
+              },
             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
             color = colorScheme.onBackground,
             maxLines = 1,
@@ -138,15 +147,24 @@ fun BookingConfirmationScreen(
         ) {
         Surface(
           shape = CircleShape,
-          color = colorScheme.primaryContainer,
-          border = BorderStroke(1.5.dp, colorScheme.primary.copy(alpha = 0.6f)),
+          color =
+            if (isBookingPaid) {
+              colorScheme.primaryContainer
+            } else {
+              androidx.compose.ui.graphics.Color(0xFFFEF3C7)
+            },
+          border =
+            BorderStroke(
+              1.5.dp,
+              if (isBookingPaid) colorScheme.primary.copy(alpha = 0.6f) else androidx.compose.ui.graphics.Color(0xFFF59E0B),
+            ),
           modifier = Modifier.size(72.dp),
         ) {
           Box(contentAlignment = Alignment.Center) {
             Icon(
-              imageVector = Icons.Rounded.CheckCircle,
+              imageVector = if (isBookingPaid) Icons.Rounded.CheckCircle else Icons.Rounded.WarningAmber,
               contentDescription = null,
-              tint = colorScheme.primary,
+              tint = if (isBookingPaid) colorScheme.primary else androidx.compose.ui.graphics.Color(0xFFD97706),
               modifier = Modifier.size(40.dp),
             )
           }
@@ -157,18 +175,23 @@ fun BookingConfirmationScreen(
           verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
           Text(
-            text = stringResource(id = R.string.confirmation_title),
-            style = MaterialTheme.typography.headlineSmall,
+            text =
+              if (isBookingPaid) {
+                stringResource(id = R.string.confirmation_title_paid)
+              } else {
+                stringResource(id = R.string.confirmation_title_pending)
+              },
+            style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
             color = colorScheme.onBackground,
             textAlign = TextAlign.Center,
             modifier = Modifier.testTag("confirmation_title"),
           )
           Text(
             text =
-              if (confirmation.checkoutError == null) {
-                stringResource(id = R.string.confirmation_subtitle_launched)
+              if (isBookingPaid) {
+                stringResource(id = R.string.confirmation_subtitle_paid)
               } else {
-                stringResource(id = R.string.confirmation_subtitle_pending)
+                stringResource(id = R.string.confirmation_subtitle_not_processed)
               },
             style = MaterialTheme.typography.bodyMedium,
             color = colorScheme.onSurfaceVariant,
@@ -228,10 +251,24 @@ fun BookingConfirmationScreen(
               modifier = Modifier.padding(vertical = 10.dp),
               color = colorScheme.outline,
             )
+            val displayStatus =
+              if (isBookingPaid) {
+                "Paid"
+              } else if (confirmation.status.equals("In Process", ignoreCase = true)) {
+                "In Process"
+              } else {
+                "Not Processed"
+              }
+            val statusColor =
+              if (isBookingPaid) {
+                VerificationSuccessEmerald
+              } else {
+                androidx.compose.ui.graphics.Color(0xFFD97706)
+              }
             ConfirmationRow(
               label = stringResource(id = R.string.confirm_status),
-              value = confirmation.status,
-              valueColor = colorScheme.secondary,
+              value = displayStatus,
+              valueColor = statusColor,
             )
             HorizontalDivider(
               modifier = Modifier.padding(vertical = 10.dp),
@@ -317,54 +354,57 @@ fun BookingConfirmationScreen(
           )
         }
 
-        PaymentGatewaySelector(
-          enabledGateways = enabledGateways,
-          selectedGateway = selectedGateway,
-          onGatewaySelected = onGatewaySelected,
-          title = "Choose Payment Gateway",
-          gatewayConfig = gatewayConfig,
-        )
-
-        Button(
-          onClick = onRetryPayUClick,
-          enabled = !isRetryingPayment && selectedGateway != null,
-          modifier = Modifier.fillMaxWidth().height(54.dp).testTag("retry_payu_button"),
-          shape = MaterialTheme.shapes.medium,
-          colors =
-            ButtonDefaults.buttonColors(
-              containerColor = colorScheme.secondary,
-              contentColor = colorScheme.onSecondary,
-            ),
-        ) {
-          if (isRetryingPayment) {
-            CircularProgressIndicator(
-              modifier = Modifier.size(18.dp),
-              strokeWidth = 2.dp,
-              color = colorScheme.onSecondary,
-            )
-            Spacer(modifier = Modifier.size(8.dp))
-          } else {
-            Icon(
-              imageVector = Icons.Rounded.Payment,
-              contentDescription = null,
-              modifier = Modifier.size(18.dp),
-            )
-            Spacer(modifier = Modifier.size(8.dp))
-          }
-          Text(
-            text =
-              if (selectedGateway != null) {
-                "Open ${selectedGateway.shortName} Checkout (₹${confirmation.amount}.00)"
-              } else {
-                "Payments Temporarily Paused"
-              },
-            style = MaterialTheme.typography.labelLarge,
+        if (!isBookingPaid) {
+          PaymentGatewaySelector(
+            enabledGateways = enabledGateways,
+            selectedGateway = selectedGateway,
+            onGatewaySelected = onGatewaySelected,
+            title = "Choose Payment Gateway",
+            gatewayConfig = gatewayConfig,
           )
+
+          Button(
+            onClick = onRetryPayUClick,
+            enabled = !isRetryingPayment && selectedGateway != null,
+            modifier = Modifier.fillMaxWidth().height(56.dp).testTag("retry_payu_button"),
+            shape = MaterialTheme.shapes.medium,
+            colors =
+              ButtonDefaults.buttonColors(
+                containerColor = colorScheme.primary,
+                contentColor = colorScheme.onPrimary,
+              ),
+          ) {
+            if (isRetryingPayment) {
+              CircularProgressIndicator(
+                modifier = Modifier.size(20.dp),
+                strokeWidth = 2.dp,
+                color = colorScheme.onPrimary,
+              )
+              Spacer(modifier = Modifier.size(8.dp))
+              Text(
+                text = "Connecting to Secure Checkout…",
+                style = MaterialTheme.typography.labelLarge,
+              )
+            } else {
+              Icon(
+                imageVector = Icons.Rounded.Payment,
+                contentDescription = null,
+                modifier = Modifier.size(20.dp),
+              )
+              Spacer(modifier = Modifier.size(8.dp))
+              Text(
+                text =
+                  if (selectedGateway != null) {
+                    "💳 Proceed to Payment Now (${selectedGateway.shortName} • ₹${confirmation.amount}.00) →"
+                  } else {
+                    stringResource(id = R.string.confirmation_proceed_pay_button)
+                  },
+                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+              )
+            }
+          }
         }
 
-        val isBookingPaid =
-          confirmation.status.equals("PAID", ignoreCase = true) ||
-            confirmation.status.equals("SUCCESS", ignoreCase = true)
         if (isBookingPaid) {
           OutlinedButton(
             onClick = onViewReceiptClick,

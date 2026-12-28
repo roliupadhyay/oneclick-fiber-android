@@ -70,8 +70,13 @@
 
     <!-- Booking Confirmation Screen -->
     <string name="confirmation_title">Booking Saved</string>
+    <string name="confirmation_title_pending">Payment Not Completed — Proceed to Payment</string>
+    <string name="confirmation_title_paid">Booking Confirmed</string>
     <string name="confirmation_subtitle_launched">PayU checkout opened in your browser. Complete ₹300.00 payment to confirm installation.</string>
     <string name="confirmation_subtitle_pending">Your booking is safely saved. Complete ₹300.00 payment via PayU below.</string>
+    <string name="confirmation_subtitle_not_processed">Your installation details are saved, but payment was not processed. Please complete payment to confirm your fiber technician visit.</string>
+    <string name="confirmation_subtitle_paid">Your ₹300.00 new fiber connection booking is confirmed! Our Kalyan East technician will contact you for installation.</string>
+    <string name="confirmation_proceed_pay_button">💳 Proceed to Payment Now →</string>
     <string name="confirm_booking_id">Booking ID</string>
     <string name="confirm_txn_id">Txn ID</string>
     <string name="confirm_status">Status</string>
@@ -159,7 +164,7 @@
     <string name="home_receipt_button">View Bill</string>
 
     <string name="plans_screen_title">Fiber Broadband Plans</string>
-    <string name="renew_screen_title">Renew Fiber Plan</string>
+    <string name="renew_screen_title">Quick Plan Recharge</string>
     <string name="plans_tax_banner">Final Price • No Extra GST • Unlimited Data</string>
     <string name="plans_duration_heading">SELECT PLAN VALIDITY</string>
     <string name="renew_identifier_title">Enter Account to Renew</string>
@@ -419,4 +424,56 @@
     <string name="self_check_ticket_dialog_title">Live Complaint Ticket Raised</string>
     <string name="self_check_ticket_dialog_alert_note">Instant lock-screen alert dispatched to OneClickAdmin_Sync &amp; our local Kalyan East fiber team.</string>
     <string name="self_check_ticket_otp_note">Share this 4-digit Safe Closure OTP with our technician ONLY after your connection is restored.</string>
+
+    <string name="optical_power_title">Live Fiber Power &amp; Wi-Fi Control</string>
+    <string name="optical_power_subtitle">Live ONT telemetry &amp; Wi-Fi • No router login</string>
+    <string name="optical_power_rx_label">Rx Optical</string>
+    <string name="optical_power_tx_label">Tx Power</string>
+    <string name="optical_power_pon_label">PON Status</string>
+    <string name="optical_power_serial_label">ONT Serial</string>
+    <string name="optical_power_wifi_label">Wi-Fi Name (SSID)</string>
+    <string name="optical_power_updated_label">Updated</string>
+    <string name="optical_power_zone_green">Good (-8 to -24)</string>
+    <string name="optical_power_zone_yellow">Amber (-24.1 to -27.5)</string>
+    <string name="optical_power_zone_red">Red (&lt;-27.5 / LOS)</string>
+    <string name="optical_power_healthy_note">Healthy optical signal — ideal for 4K streaming &amp; low-ping gaming.</string>
+    <string name="optical_power_warning_note">Optical signal is weakening. Check the yellow/blue fiber patch cord or raise a fiber cut ticket.</string>
+    <string name="optical_power_critical_note">Signal dropped critically low or LOS detected. Raise a fiber cut ticket for urgent dispatch.</string>
+    <string name="optical_power_overpowered_note">Input optical power is above -8 dBm. Raise a ticket if you notice packet drops.</string>
+    <string name="optical_power_empty_note">Waiting for live OLT optical power telemetry for your User ID. Readings appear automatically once synced.</string>
+    <string name="optical_power_raise_ticket">Raise Fiber Cut Ticket</string>
+    <string name="optical_power_raising_ticket">Raising Ticket…</string>
+    <string name="optical_power_meter_cd">Live fiber optical power meter showing %1$s</string>
+
+    <string name="wifi_control_section_title">Remote Wi-Fi Settings</string>
+    <string name="wifi_control_button">Change Wi-Fi Name / Password</string>
+    <string name="wifi_dialog_title">Change Wi-Fi Name / Password</string>
+    <string name="wifi_dialog_subtitle">Updates are sent securely to your router in the background. Keep your phone ready to reconnect once completed.</string>
+    <string name="wifi_dialog_ssid_label">New Wi-Fi Name (SSID)</string>
+    <string name="wifi_dialog_ssid_hint">1 to 32 characters</string>
+    <string name="wifi_dialog_password_label">New Wi-Fi Password</string>
+    <string name="wifi_dialog_password_hint">8 to 63 characters</string>
+    <string name="wifi_dialog_submit">Send to Router</string>
+    <string name="wifi_dialog_submitting">Queueing Update…</string>
+    <string name="wifi_dialog_close">Close</string>
+    <string name="wifi_dialog_cancel">Cancel</string>
+    <string name="wifi_dialog_show_password">Show Wi-Fi password</string>
+    <string name="wifi_dialog_hide_password">Hide Wi-Fi password</string>
+    <string name="wifi_dialog_serial_missing_note">ONT serial isn\'t synced yet — your request will still queue for your account.</string>
+    <string name="wifi_status_pending_title">Wi-Fi update pending</string>
+    <string name="wifi_status_processing_title">Applying new Wi-Fi settings…</string>
+    <string name="wifi_status_completed_title">Wi-Fi updated successfully</string>
+    <string name="wifi_status_failed_title">Wi-Fi update failed</string>
+
+    <string name="home_recharge_card_title">Quick Plan Recharge</string>
+    <string name="home_recharge_card_subtitle">Exact 20 broadband plans • Live active gateways</string>
+    <string name="home_recharge_card_badge">4-STEP FLOW</string>
+    <string name="home_recharge_expiry_label">EXPIRY</string>
+    <string name="home_recharge_step_1">Verify ID</string>
+    <string name="home_recharge_step_2">20 Plans</string>
+    <string name="home_recharge_step_3">OTP</string>
+    <string name="home_recharge_step_4">Pay Live</string>
+    <string name="home_recharge_active_gateways_label">Active Gateways Now</string>
+    <string name="home_recharge_no_gateways">Payment gateways are currently paused. Please try again shortly.</string>
+    <string name="home_recharge_cta_button">Start Quick Plan Recharge</string>
 </resources>

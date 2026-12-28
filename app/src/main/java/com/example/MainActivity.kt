@@ -172,40 +172,6 @@ class MainActivity : ComponentActivity() {
     )
     setContent {
       OneClickFiberTheme {
-        var navStackSerialized by rememberSaveable { mutableStateOf(AppScreen.HOME.name) }
-        var pendingPostLoginScreenName by rememberSaveable { mutableStateOf<String?>(null) }
-
-        val navStack =
-          remember(navStackSerialized) {
-            navStackSerialized
-              .split(',')
-              .mapNotNull { token -> AppScreen.entries.firstOrNull { it.name == token } }
-              .ifEmpty { listOf(AppScreen.HOME) }
-          }
-        val currentScreen = navStack.last()
-        val previousScreen =
-          if (navStack.size >= 2) navStack[navStack.lastIndex - 1] else AppScreen.HOME
-
-        fun setCurrentScreen(screen: AppScreen) {
-          if (screen == AppScreen.HOME) {
-            navStackSerialized = AppScreen.HOME.name
-            return
-          }
-          if (screen == currentScreen) return
-          val updated =
-            (listOf(AppScreen.HOME) + navStack.drop(1).filterNot { it == screen }) + screen
-          navStackSerialized = updated.joinToString(",") { it.name }
-        }
-
-        fun setPreviousScreen(screen: AppScreen) {
-          // Backstack records actual history automatically; ensure non-Home caller sits beneath top
-          if (screen == AppScreen.HOME || screen == currentScreen) return
-          val trimmed = navStack.drop(1).filterNot { it == screen }
-          val updated = listOf(AppScreen.HOME) + trimmed.dropLastWhile { it == currentScreen } + screen +
-            if (currentScreen != AppScreen.HOME) listOf(currentScreen) else emptyList()
-          navStackSerialized = updated.distinct().joinToString(",") { it.name }
-        }
-
         val context = LocalContext.current
         val appInstance = application
         val initialSessionBundle = remember {
@@ -223,6 +189,52 @@ class MainActivity : ComponentActivity() {
         }
         var activeSession by remember { mutableStateOf(initialSessionBundle.first) }
         var needsLegacySessionSync by remember { mutableStateOf(initialSessionBundle.second) }
+
+        var navStackSerialized by rememberSaveable {
+          mutableStateOf(if (initialSessionBundle.first != null) AppScreen.HOME.name else AppScreen.LOGIN.name)
+        }
+        var pendingPostLoginScreenName by rememberSaveable { mutableStateOf<String?>(null) }
+
+        val navStack =
+          remember(navStackSerialized) {
+            navStackSerialized
+              .split(',')
+              .mapNotNull { token -> AppScreen.entries.firstOrNull { it.name == token } }
+              .ifEmpty {
+                listOf(if (activeSession != null) AppScreen.HOME else AppScreen.LOGIN)
+              }
+          }
+        val currentScreen = navStack.last()
+        val previousScreen =
+          if (navStack.size >= 2) navStack[navStack.lastIndex - 1]
+          else if (activeSession != null) AppScreen.HOME else AppScreen.LOGIN
+
+        fun setCurrentScreen(screen: AppScreen) {
+          if (screen == AppScreen.LOGIN && activeSession == null) {
+            navStackSerialized = AppScreen.LOGIN.name
+            return
+          }
+          if (screen == AppScreen.HOME) {
+            navStackSerialized = AppScreen.HOME.name
+            return
+          }
+          if (screen == currentScreen) return
+          val baseRoot = if (activeSession != null) AppScreen.HOME else AppScreen.LOGIN
+          val updated =
+            (listOf(baseRoot) + navStack.drop(1).filterNot { it == screen || it == baseRoot }) + screen
+          navStackSerialized = updated.joinToString(",") { it.name }
+        }
+
+        fun setPreviousScreen(screen: AppScreen) {
+          // Backstack records actual history automatically; ensure non-Home caller sits beneath top
+          if (screen == AppScreen.HOME || screen == currentScreen) return
+          val trimmed = navStack.drop(1).filterNot { it == screen }
+          val baseRoot = if (activeSession != null) AppScreen.HOME else AppScreen.LOGIN
+          val updated = listOf(baseRoot) + trimmed.dropLastWhile { it == currentScreen } + screen +
+            if (currentScreen != baseRoot) listOf(currentScreen) else emptyList()
+          navStackSerialized = updated.distinct().joinToString(",") { it.name }
+        }
+
         var didPromptNotificationPermission by rememberSaveable { mutableStateOf(false) }
         val lifecycleOwner = LocalLifecycleOwner.current
 
@@ -515,6 +527,64 @@ class MainActivity : ComponentActivity() {
           )
         val loginUiState by loginViewModel.uiState.collectAsStateWithLifecycle()
 
+        fun performFullLogout(
+          departingSession: VerifiedCustomerSession?,
+          clearRemoteFirestoreSession: Boolean,
+        ) {
+          val oldSummaryUserId = dashboardUiState.summary.userId.takeIf { it.isNotBlank() }
+          val oldUserId =
+            oldSummaryUserId
+              ?: departingSession?.customerId?.takeIf { it.isNotBlank() }
+          val oldIdentifier = departingSession?.identifier?.takeIf { it.isNotBlank() }
+
+          pendingPostLoginScreenName = null
+          compactReceiptPayment = null
+          instantTicketResult = null
+          instantTicketError = null
+          activeSession = null
+          needsLegacySessionSync = false
+
+          // 1. Synchronously wipe private device-local session storage & widget cache
+          runCatching { SessionStorage.clear(appInstance) }
+          ExpiryWidgetStorage.clearOnLogout(appInstance)
+          customerLogTracker.clearAuthenticatedIdentity()
+          com.example.auth.OtpAuthClient.clearPendingState()
+
+          // 2. Immediately unsubscribe from previous customer_{oldUserId} FCM topic
+          FirebaseProvider.unsubscribeCustomerTopic(
+            context = appInstance,
+            previousUserId = oldUserId,
+            previousIdentifier = oldIdentifier,
+          )
+
+          // 3. Sign out of Firebase Auth if signed in via Phone Auth
+          runCatching { FirebaseProvider.authOrNull(appInstance)?.signOut() }
+
+          // 4. Clear ALL ViewModel state so zero previous customer data can leak
+          receiptViewModel.clearSession()
+          profileViewModel.clearSession()
+          dashboardViewModel.clearSession()
+          supportViewModel.clearSession()
+          trackerViewModel.clearSession()
+          plansViewModel.clearSession()
+          bookingViewModel.resetForm(preserveReferralCode = false)
+          homeHubViewModel.clearSession()
+          loginViewModel.resetAll()
+
+          // 5. Clear remote single-device session lock if this device still owns it
+          if (clearRemoteFirestoreSession && departingSession != null) {
+            appScope.launch {
+              SingleDeviceSessionManager.clearSessionInFirestoreIfMatching(
+                firestore = firestoreDb,
+                session = departingSession,
+              )
+            }
+          }
+
+          // 6. Reset navigation strictly to clean Login screen (no backstack to previous account)
+          navStackSerialized = AppScreen.LOGIN.name
+        }
+
         // Single-device session protection: sync upgraded legacy sessionId once,
         // and immediately log out this phone if another device signs into the same account.
         val otherDeviceLogoutMessage = stringResource(id = R.string.session_logged_out_other_device)
@@ -538,13 +608,10 @@ class MainActivity : ComponentActivity() {
           }
           SingleDeviceSessionManager.observeRemoteSessionConflict(db, sessionWithId).collect { isConflict ->
             if (isConflict && activeSession?.sessionId == sessionWithId.sessionId) {
-              pendingPostLoginScreenName = null
-              activeSession = null
-              runCatching { SessionStorage.clear(appInstance) }
-              ExpiryWidgetStorage.clearOnLogout(appInstance)
-              customerLogTracker.clearAuthenticatedIdentity()
-              loginViewModel.resetAll()
-              setCurrentScreen(AppScreen.LOGIN)
+              performFullLogout(
+                departingSession = sessionWithId,
+                clearRemoteFirestoreSession = false,
+              )
               appScope.launch {
                 noticeDownloadSnackbarHostState.currentSnackbarData?.dismiss()
                 noticeDownloadSnackbarHostState.showSnackbar(
@@ -1357,6 +1424,9 @@ class MainActivity : ComponentActivity() {
                     },
                     onOpenReceiptLookup = { _ -> openViewBill(currentScreen) },
                     onGatewaySelected = plansViewModel::selectGateway,
+                    onPaymentOtpChange = plansViewModel::onPaymentOtpChange,
+                    onSendPaymentOtpClick = { plansViewModel.sendPaymentOtp(context) },
+                    onVerifyPaymentOtpClick = { plansViewModel.verifyPaymentOtp(context) },
                   )
                 }
 
@@ -1426,20 +1496,10 @@ class MainActivity : ComponentActivity() {
                         }
                       },
                       onLogoutClick = {
-                        val departingSession = activeSession
-                        pendingPostLoginScreenName = null
-                        activeSession = null
-                        runCatching { SessionStorage.clear(appInstance) }
-                        if (departingSession != null) {
-                          appScope.launch {
-                            SingleDeviceSessionManager.clearSessionInFirestoreIfMatching(
-                              firestore = firestoreDb,
-                              session = departingSession,
-                            )
-                          }
-                        }
-                        loginViewModel.resetAll()
-                        setCurrentScreen(AppScreen.HOME)
+                        performFullLogout(
+                          departingSession = activeSession,
+                          clearRemoteFirestoreSession = true,
+                        )
                       },
                     )
                   }
@@ -1448,6 +1508,7 @@ class MainActivity : ComponentActivity() {
                 "LOGIN" -> {
                   CustomerLoginScreen(
                     uiState = loginUiState,
+                    showBackButton = navStack.size > 1,
                     onBackClick = ::navigateBack,
                     onChannelSelect = loginViewModel::selectChannel,
                     onIdentifierChange = loginViewModel::onIdentifierChange,
@@ -1480,14 +1541,15 @@ class MainActivity : ComponentActivity() {
                               receiptViewModel.bindSession(session)
                             }
                             val withoutLogin = navStack.filterNot { it == AppScreen.LOGIN || it == targetEnum }
-                            navStackSerialized = (withoutLogin + targetEnum).joinToString(",") { it.name }
+                            val base = if (withoutLogin.isEmpty()) listOf(AppScreen.HOME) else withoutLogin
+                            navStackSerialized = (base + targetEnum).distinct().joinToString(",") { it.name }
                           }.onFailure {
-                            val withoutLogin = navStack.filterNot { it == AppScreen.LOGIN || it == AppScreen.DASHBOARD }
-                            navStackSerialized = (withoutLogin + AppScreen.DASHBOARD).joinToString(",") { it.name }
+                            navStackSerialized = "${AppScreen.HOME.name},${AppScreen.DASHBOARD.name}"
                           }
                         } else {
                           val withoutLogin = navStack.filterNot { it == AppScreen.LOGIN || it == AppScreen.DASHBOARD }
-                          navStackSerialized = (withoutLogin + AppScreen.DASHBOARD).joinToString(",") { it.name }
+                          val base = if (withoutLogin.isEmpty()) listOf(AppScreen.HOME) else withoutLogin
+                          navStackSerialized = (base + AppScreen.DASHBOARD).distinct().joinToString(",") { it.name }
                         }
                       }
                     },
@@ -1683,6 +1745,23 @@ class MainActivity : ComponentActivity() {
                     onInstantComplaintClick = ::submitInstantComplaint,
                     onDismissInstantTicketDialog = { instantTicketResult = null },
                     onConsumeInstantTicketError = { instantTicketError = null },
+                    opticalPower = dashboardUiState.summary.opticalPower,
+                    isLoadingOpticalPower = dashboardUiState.isLoadingSummary,
+                    onBookFiberTechnicianClick = { reading ->
+                      submitInstantComplaint(
+                        category = reading.ticketCategory,
+                        priority = reading.ticketPriority,
+                        description = reading.buildTechnicianTicketDescription(),
+                      )
+                    },
+                    latestWifiCommand = dashboardUiState.latestWifiCommand,
+                    isSubmittingWifiCommand = dashboardUiState.isSubmittingWifiCommand,
+                    wifiCommandError = dashboardUiState.wifiCommandError,
+                    wifiCommandSubmittedId = dashboardUiState.wifiCommandSubmittedId,
+                    onSubmitWifiChange = dashboardViewModel::submitWifiChange,
+                    onClearWifiCommandFeedback = dashboardViewModel::clearWifiCommandFeedback,
+                    customerSummary = dashboardUiState.summary,
+                    enabledGateways = paymentGatewaysConfig.enabledGateways(),
                   )
                 }
               }

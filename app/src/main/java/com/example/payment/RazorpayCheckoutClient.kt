@@ -566,43 +566,51 @@ object RazorpayCheckoutClient {
       <!DOCTYPE html>
       <html>
       <head>
+        <meta charset="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
         <script src="https://checkout.razorpay.com/v1/checkout.js"></script>
         <style>
-          body {
+          html, body {
+            width: 100%;
+            height: 100%;
             margin: 0;
+            padding: 0;
+            background: #F8FAFC;
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            color: #0F172A;
+          }
+          .loader-container {
             display: flex;
             flex-direction: column;
             justify-content: center;
             align-items: center;
-            min-height: 100vh;
-            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-            background: #F8FAFC;
-            color: #0F172A;
-            padding: 16px;
+            width: 100%;
+            height: 100%;
+            padding: 20px;
             box-sizing: border-box;
           }
           .card {
             text-align: center;
-            padding: 24px;
+            padding: 28px 24px;
             background: #FFFFFF;
             border-radius: 16px;
-            box-shadow: 0 4px 14px rgba(15, 23, 42, 0.08);
-            max-width: 340px;
+            box-shadow: 0 4px 20px rgba(15, 23, 42, 0.08);
+            max-width: 380px;
             width: 100%;
+            box-sizing: border-box;
           }
           .spinner {
-            width: 34px;
-            height: 34px;
+            width: 36px;
+            height: 36px;
             border: 3px solid #DBEAFE;
             border-top: 3px solid #1A56DB;
             border-radius: 50%;
             animation: spin 0.9s linear infinite;
-            margin: 14px auto 0 auto;
+            margin: 16px auto 0 auto;
           }
           .retry {
-            margin-top: 16px;
-            padding: 12px 20px;
+            margin-top: 18px;
+            padding: 12px 24px;
             border: none;
             border-radius: 10px;
             background: #1A56DB;
@@ -610,17 +618,20 @@ object RazorpayCheckoutClient {
             font-size: 14px;
             font-weight: 700;
             display: none;
+            cursor: pointer;
           }
           @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
         </style>
       </head>
       <body>
-        <div class="card">
-          <div style="font-size:32px;margin-bottom:8px;">🔒</div>
-          <h3 style="margin:0 0 6px 0;font-size:17px;">Razorpay Live Checkout</h3>
-          <p id="statusText" style="margin:0;color:#475569;font-size:13px;">Opening encrypted checkout for ₹$amountInr.00…</p>
-          <div id="spinner" class="spinner"></div>
-          <button id="retryBtn" class="retry" onclick="launchCheckout()">Retry Checkout</button>
+        <div id="loaderWrapper" class="loader-container">
+          <div class="card">
+            <div style="font-size:32px;margin-bottom:8px;">🔒</div>
+            <h3 style="margin:0 0 6px 0;font-size:17px;font-weight:700;">Razorpay Live Checkout</h3>
+            <p id="statusText" style="margin:0;color:#475569;font-size:13px;line-height:1.5;">Opening encrypted checkout for ₹$amountInr.00…</p>
+            <div id="spinner" class="spinner"></div>
+            <button id="retryBtn" class="retry" onclick="triggerCheckout()">Retry Checkout</button>
+          </div>
         </div>
         <script>
           (function() {
@@ -628,6 +639,8 @@ object RazorpayCheckoutClient {
             var meta = $safeMeta;
             var callbackBase = $safeCallbackBase;
             var finished = false;
+            var attempts = 0;
+            var maxAttempts = 50;
 
             function buildUrl(status, extra) {
               var params = new URLSearchParams();
@@ -645,31 +658,28 @@ object RazorpayCheckoutClient {
               return callbackBase + '?' + params.toString();
             }
 
-            window.launchCheckout = function() {
-              if (typeof Razorpay === 'undefined') {
-                document.getElementById('statusText').textContent = 'Unable to load Razorpay Checkout. Check your internet connection.';
-                document.getElementById('spinner').style.display = 'none';
-                document.getElementById('retryBtn').style.display = 'inline-block';
-                return;
-              }
-              options.handler = function(response) {
-                finished = true;
-                document.getElementById('statusText').textContent = 'Verifying payment securely…';
-                window.location.href = buildUrl('success', {
-                  razorpay_payment_id: response.razorpay_payment_id || '',
-                  razorpay_order_id: response.razorpay_order_id || '',
-                  razorpay_signature: response.razorpay_signature || '',
-                  utr: response.razorpay_payment_id || ''
-                });
-              };
-              options.modal = {
-                ondismiss: function() {
-                  if (!finished) {
-                    window.location.href = buildUrl('cancel', { error: 'Checkout closed by user.' });
-                  }
-                }
-              };
+            function doOpen() {
               try {
+                options.handler = function(response) {
+                  finished = true;
+                  var statusEl = document.getElementById('statusText');
+                  if (statusEl) statusEl.textContent = 'Verifying payment securely…';
+                  window.location.href = buildUrl('success', {
+                    razorpay_payment_id: response.razorpay_payment_id || '',
+                    razorpay_order_id: response.razorpay_order_id || '',
+                    razorpay_signature: response.razorpay_signature || '',
+                    utr: response.razorpay_payment_id || ''
+                  });
+                };
+                options.modal = {
+                  ondismiss: function() {
+                    if (!finished) {
+                      window.location.href = buildUrl('cancel', { error: 'Checkout closed by user.' });
+                    }
+                  },
+                  escape: true,
+                  backdropclose: false
+                };
                 var rzp = new Razorpay(options);
                 rzp.on('payment.failed', function(resp) {
                   finished = true;
@@ -677,17 +687,51 @@ object RazorpayCheckoutClient {
                   window.location.href = buildUrl('failure', { error: errDesc });
                 });
                 rzp.open();
+                var statusEl = document.getElementById('statusText');
+                if (statusEl) statusEl.textContent = 'Secure checkout ready. Complete payment above.';
+                var spinnerEl = document.getElementById('spinner');
+                if (spinnerEl) spinnerEl.style.display = 'none';
               } catch (e) {
-                document.getElementById('statusText').textContent = 'Could not open Razorpay Checkout. Please tap Retry.';
-                document.getElementById('spinner').style.display = 'none';
-                document.getElementById('retryBtn').style.display = 'inline-block';
+                var statusEl = document.getElementById('statusText');
+                if (statusEl) statusEl.textContent = 'Could not open Razorpay Checkout. Please tap Retry.';
+                var spinnerEl = document.getElementById('spinner');
+                if (spinnerEl) spinnerEl.style.display = 'none';
+                var retryBtn = document.getElementById('retryBtn');
+                if (retryBtn) retryBtn.style.display = 'inline-block';
               }
+            }
+
+            window.triggerCheckout = function() {
+              attempts = 0;
+              var statusEl = document.getElementById('statusText');
+              if (statusEl) statusEl.textContent = 'Opening encrypted checkout for ₹$amountInr.00…';
+              var spinnerEl = document.getElementById('spinner');
+              if (spinnerEl) spinnerEl.style.display = 'block';
+              var retryBtn = document.getElementById('retryBtn');
+              if (retryBtn) retryBtn.style.display = 'none';
+              pollAndOpen();
             };
 
-            if (document.readyState === 'complete') {
-              launchCheckout();
+            function pollAndOpen() {
+              if (typeof Razorpay !== 'undefined') {
+                doOpen();
+              } else if (attempts < maxAttempts) {
+                attempts++;
+                setTimeout(pollAndOpen, 100);
+              } else {
+                var statusEl = document.getElementById('statusText');
+                if (statusEl) statusEl.textContent = 'Unable to load Razorpay Checkout. Check your internet connection and tap Retry.';
+                var spinnerEl = document.getElementById('spinner');
+                if (spinnerEl) spinnerEl.style.display = 'none';
+                var retryBtn = document.getElementById('retryBtn');
+                if (retryBtn) retryBtn.style.display = 'inline-block';
+              }
+            }
+
+            if (document.readyState === 'complete' || document.readyState === 'interactive') {
+              pollAndOpen();
             } else {
-              window.addEventListener('load', launchCheckout);
+              window.addEventListener('load', pollAndOpen);
             }
           })();
         </script>

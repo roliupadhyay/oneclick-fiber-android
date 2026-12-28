@@ -74,9 +74,11 @@ class CustomerAccountRepository(
                 return@addSnapshotListener
               }
               val parsed =
-                snapshot?.documents?.firstNotNullOfOrNull { it.toCustomerDocInfoOrNull() }
+                snapshot?.documents
+                  ?.filter { BookingRepository.documentBelongsToSession(it.data, session) }
+                  ?.firstNotNullOfOrNull { it.toCustomerDocInfoOrNull() }
               matches[index] = parsed
-              trySend(matches.values.firstOrNull { it != null })
+              trySend(matches.entries.sortedBy { it.key }.firstOrNull { it.value != null }?.value)
             }
         registrations.add(reg)
       }
@@ -166,6 +168,7 @@ class CustomerAccountRepository(
       daysRemaining = daysRemaining,
       status = status,
       matchingPlanId = matchingPlanId,
+      opticalPower = customer?.opticalPower ?: OpticalPowerReading(),
     )
   }
 
@@ -209,6 +212,7 @@ class CustomerAccountRepository(
       speedMbps = speedMbps,
       validityDays = validityDays,
       expiryDate = expiryTs?.toDate(),
+      opticalPower = OpticalPowerReading.fromFirestoreMap(data),
     )
   }
 
@@ -222,5 +226,6 @@ class CustomerAccountRepository(
     val speedMbps: Int,
     val validityDays: Int,
     val expiryDate: Date?,
+    val opticalPower: OpticalPowerReading = OpticalPowerReading(),
   )
 }

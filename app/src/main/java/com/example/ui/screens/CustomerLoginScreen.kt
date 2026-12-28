@@ -84,9 +84,10 @@ fun CustomerLoginScreen(
   onOtpFocusChange: (Boolean) -> Unit,
   onVerifyOtp: () -> Unit,
   onEditIdentifier: () -> Unit,
+  showBackButton: Boolean = true,
   modifier: Modifier = Modifier,
 ) {
-  BackHandler(enabled = !uiState.isVerifyingOtp) {
+  BackHandler(enabled = !uiState.isVerifyingOtp && (uiState.otpSent || showBackButton)) {
     if (uiState.otpSent) onEditIdentifier() else onBackClick()
   }
 
@@ -107,12 +108,14 @@ fun CustomerLoginScreen(
           )
         },
         navigationIcon = {
-          Box(modifier = Modifier.padding(start = 8.dp, end = 4.dp)) {
-            OneClickBackButton(
-              onClick = { if (uiState.otpSent) onEditIdentifier() else onBackClick() },
-              enabled = !uiState.isVerifyingOtp,
-              modifier = Modifier.testTag("login_back_button"),
-            )
+          if (showBackButton || uiState.otpSent) {
+            Box(modifier = Modifier.padding(start = 8.dp, end = 4.dp)) {
+              OneClickBackButton(
+                onClick = { if (uiState.otpSent) onEditIdentifier() else onBackClick() },
+                enabled = !uiState.isVerifyingOtp,
+                modifier = Modifier.testTag("login_back_button"),
+              )
+            }
           }
         },
         colors =

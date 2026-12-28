@@ -28,6 +28,8 @@ data class VerifiedCustomerDetails(
   val mobile: String,
   val currentPlan: String = "",
   val address: String = "",
+  val expiryDate: String = "",
+  val expiryTimestampMs: Long? = null,
 )
 
 class PlansAndPaymentsRepository(private val firestore: FirebaseFirestore?) {
@@ -52,8 +54,9 @@ class PlansAndPaymentsRepository(private val firestore: FirebaseFirestore?) {
       val digitsOnly = cleanInput.filter(Char::isDigit)
       val cleanMobile = if (digitsOnly.length >= 7) digitsOnly.takeLast(10) else ""
 
-      // 1. Try document ID / userId / username / subscriberId / customerId (no prefix/format restriction)
-      val idFields = listOf("userId", "username", "subscriberId", "customerId")
+      // 1. Try document ID / userId / user_id / username / subscriberId / customerId
+      val idFields = listOf("userId", "user_id", "username", "subscriberId", "subscriber_id", "customerId", "customer_id")
+      val mobileFields = listOf("mobile", "mobile_no", "phone", "phone_number", "whatsapp")
       val variants = listOf(cleanInput, cleanInput.uppercase(Locale.US), cleanInput.lowercase(Locale.US)).distinct()
       for (variant in variants) {
         runCatching {
@@ -72,11 +75,11 @@ class PlansAndPaymentsRepository(private val firestore: FirebaseFirestore?) {
         }
       }
 
-      // 2. Try mobile / phone / whatsapp if digits entered
+      // 2. Try mobile / mobile_no / phone / phone_number / whatsapp if digits entered
       if (cleanMobile.length >= 7) {
         val phoneVariants = listOf(cleanMobile, "+91$cleanMobile", digitsOnly).distinct()
         for (phoneVal in phoneVariants) {
-          for (field in listOf("mobile", "phone", "whatsapp")) {
+          for (field in mobileFields) {
             runCatching {
               val snap = db.collection(BookingRepository.COLLECTION_CUSTOMERS)
                 .whereEqualTo(field, phoneVal)
@@ -84,32 +87,6 @@ class PlansAndPaymentsRepository(private val firestore: FirebaseFirestore?) {
                 .get()
                 .await()
               snap.documents.forEach { candidates[it.id] = it }
-            }
-          }
-        }
-      }
-
-      // 3. True case-insensitive fallback scan for mixed-case User IDs (e.g. "Rohan102" vs "rohan102")
-      if (candidates.isEmpty()) {
-        runCatching {
-          val snap = db.collection(BookingRepository.COLLECTION_CUSTOMERS)
-            .limit(500)
-            .get()
-            .await()
-          for (doc in snap.documents) {
-            val idMatch =
-              doc.id.trim().equals(cleanInput, ignoreCase = true) ||
-                idFields.any { field ->
-                  doc.get(field)?.toString()?.trim()?.equals(cleanInput, ignoreCase = true) == true
-                }
-            val mobileMatch =
-              cleanMobile.length >= 7 &&
-                listOf("mobile", "phone", "whatsapp").any { field ->
-                  val storedDigits = doc.get(field)?.toString()?.filter(Char::isDigit).orEmpty()
-                  storedDigits.isNotEmpty() && storedDigits.takeLast(10) == cleanMobile
-                }
-            if (idMatch || mobileMatch) {
-              candidates[doc.id] = doc
             }
           }
         }
@@ -155,27 +132,68 @@ class PlansAndPaymentsRepository(private val firestore: FirebaseFirestore?) {
   private fun DocumentSnapshot.toVerifiedCustomerDetailsOrNull(): VerifiedCustomerDetails? {
     val data = data ?: return null
     val name =
-      listOf("fullName", "customerName", "name")
-        .firstNotNullOfOrNull { key -> (data[key] as? String)?.trim()?.takeIf(String::isNotBlank) }
+      listOf("fullName", "full_name", "customerName", "customer_name", "name")
+        .firstNotNullOfOrNull { key -> data[key]?.toString()?.trim()?.takeIf(String::isNotBlank) }
         .orEmpty()
     val email = (data["email"] as? String)?.trim().orEmpty()
     val userId =
-      listOf("userId", "username", "subscriberId", "customerId")
-        .firstNotNullOfOrNull { key -> (data[key] as? String)?.trim()?.takeIf(String::isNotBlank) }
+      listOf("userId", "user_id", "username", "subscriberId", "subscriber_id", "customerId", "customer_id")
+        .firstNotNullOfOrNull { key -> data[key]?.toString()?.trim()?.takeIf(String::isNotBlank) }
         .orEmpty()
     val rawMobile =
-      listOf("mobile", "phone", "whatsapp")
-        .firstNotNullOfOrNull { key -> (data[key] as? String)?.trim()?.takeIf(String::isNotBlank) }
+      listOf("mobile", "mobile_no", "phone", "phone_number", "whatsapp")
+        .firstNotNullOfOrNull { key -> data[key]?.toString()?.trim()?.takeIf(String::isNotBlank) }
         .orEmpty()
     val cleanMobile = rawMobile.filter(Char::isDigit).takeLast(10)
     val currentPlan =
-      listOf("planName", "activePlan", "plan", "planPackage")
-        .firstNotNullOfOrNull { key -> (data[key] as? String)?.trim()?.takeIf(String::isNotBlank) }
+      listOf("planName", "plan_name", "activePlan", "active_plan", "plan", "planPackage", "plan_package")
+        .firstNotNullOfOrNull { key -> data[key]?.toString()?.trim()?.takeIf(String::isNotBlank) }
         .orEmpty()
     val address =
-      listOf("address", "fullAddress")
-        .firstNotNullOfOrNull { key -> (data[key] as? String)?.trim()?.takeIf(String::isNotBlank) }
+      listOf("address", "fullAddress", "full_address")
+        .firstNotNullOfOrNull { key -> data[key]?.toString()?.trim()?.takeIf(String::isNotBlank) }
         .orEmpty()
+
+    val expiryKeys = listOf(
+      "expiryDate", "expiry_date", "expiryAt", "expiry_at",
+      "validTill", "valid_till", "planExpiry", "plan_expiry",
+      "serviceEndDate", "service_end_date", "nextRenewalDate", "next_renewal_date",
+    )
+    var expiryMs: Long? = null
+    var expiryFormatted = ""
+    val dateFormat = java.text.SimpleDateFormat("dd MMM yyyy", Locale.US)
+    for (key in expiryKeys) {
+      val raw = data[key] ?: continue
+      when (raw) {
+        is Timestamp -> {
+          expiryMs = raw.toDate().time
+          expiryFormatted = dateFormat.format(raw.toDate())
+        }
+        is java.util.Date -> {
+          expiryMs = raw.time
+          expiryFormatted = dateFormat.format(raw)
+        }
+        is Number -> {
+          val ms = raw.toLong()
+          if (ms > 0L) {
+            expiryMs = ms
+            expiryFormatted = dateFormat.format(java.util.Date(ms))
+          }
+        }
+        is String -> {
+          val trimmed = raw.trim()
+          if (trimmed.isNotBlank()) {
+            expiryFormatted = trimmed
+            val asLong = trimmed.toLongOrNull()
+            if (asLong != null && asLong > 1_000_000_000L) {
+              expiryMs = asLong
+              expiryFormatted = dateFormat.format(java.util.Date(asLong))
+            }
+          }
+        }
+      }
+      if (expiryFormatted.isNotBlank()) break
+    }
 
     if (name.isBlank() && userId.isBlank() && cleanMobile.isBlank()) return null
 
@@ -186,6 +204,8 @@ class PlansAndPaymentsRepository(private val firestore: FirebaseFirestore?) {
       mobile = cleanMobile,
       currentPlan = currentPlan,
       address = address,
+      expiryDate = expiryFormatted,
+      expiryTimestampMs = expiryMs,
     )
   }
 
@@ -377,27 +397,43 @@ class PlansAndPaymentsRepository(private val firestore: FirebaseFirestore?) {
         "$cleanName (${cleanUserId.ifBlank { cleanMobile }}${if (cleanMobile.isNotBlank()) " • +91 $cleanMobile" else ""}) • $planPackage via $paymentMethod"
       val payload = hashMapOf<String, Any>(
         "txnId" to txnId,
+        "txn_id" to txnId,
         "txnid" to txnId,
         "trackId" to finalTrackId,
+        "track_id" to finalTrackId,
         "invoiceNo" to finalInvoiceNo,
+        "invoice_no" to finalInvoiceNo,
         "receiptNo" to finalInvoiceNo,
+        "receipt_no" to finalInvoiceNo,
         "customerName" to cleanName,
+        "customer_name" to cleanName,
         "userId" to cleanUserId,
+        "user_id" to cleanUserId,
         "mobile" to cleanMobile,
         "email" to email.trim(),
         "planName" to planName,
+        "plan_name" to planName,
         "itemDescription" to planPackage,
+        "item_description" to planPackage,
         "planPackage" to planPackage,
+        "plan_package" to planPackage,
         "speedMbps" to speedMbps,
+        "speed_mbps" to speedMbps,
         "validityDays" to validityDays,
+        "validity_days" to validityDays,
         "amount" to amount,
         "paymentMode" to paymentMethod,
+        "payment_mode" to paymentMethod,
         "paymentMethod" to paymentMethod,
+        "payment_method" to paymentMethod,
         "utr" to resolvedUtr,
         "paymentStatus" to status,
+        "payment_status" to status,
         "status" to status,
         "statusNote" to statusNote,
+        "status_note" to statusNote,
         "billType" to billType,
+        "bill_type" to billType,
         "notifyAdmin" to isPaidStatus,
         "adminAlertSent" to isPaidStatus,
         "alertTarget" to "AdminSync",
@@ -407,11 +443,16 @@ class PlansAndPaymentsRepository(private val firestore: FirebaseFirestore?) {
         "source" to KycDocumentTypes.APP_SOURCE,
         "timestamp" to FieldValue.serverTimestamp(),
         "updatedAt" to FieldValue.serverTimestamp(),
+        "updated_at" to FieldValue.serverTimestamp(),
       )
       if (isPaidStatus) {
         payload["paidAt"] = FieldValue.serverTimestamp()
+        payload["paid_at"] = FieldValue.serverTimestamp()
       }
-      if (isPaidStatus && bankRefNum.isNotBlank()) payload["bank_ref_num"] = bankRefNum.trim()
+      if (isPaidStatus && bankRefNum.isNotBlank()) {
+        payload["bank_ref_num"] = bankRefNum.trim()
+        payload["bankRefNum"] = bankRefNum.trim()
+      }
       if (isPaidStatus && mihpayid.isNotBlank()) payload["mihpayid"] = mihpayid.trim()
       if (TestPaymentCleanup.isTestTransaction(trackId = finalTrackId, userId = cleanUserId)) {
         val nowMillis = System.currentTimeMillis()
@@ -423,6 +464,25 @@ class PlansAndPaymentsRepository(private val firestore: FirebaseFirestore?) {
         reserved.existingDoc.reference.set(payload, SetOptions.merge()).await()
       } else {
         db.collection(PAYMENTS_COLLECTION).add(payload).await()
+      }
+      if (isPaidStatus) {
+        syncPaymentCompletionToCustomersAndBookings(
+          db = db,
+          userId = cleanUserId,
+          mobile = cleanMobile,
+          txnId = txnId,
+          trackId = finalTrackId,
+          invoiceNo = finalInvoiceNo,
+          planName = planName,
+          planPackage = planPackage,
+          speedMbps = speedMbps,
+          validityDays = validityDays,
+          amount = amount,
+          paymentMethod = paymentMethod,
+          utr = resolvedUtr,
+          bankRefNum = bankRefNum,
+          isNewConnection = billType.contains("New Connection", ignoreCase = true),
+        )
       }
       Result.success(Unit)
     } catch (e: Exception) {
@@ -628,16 +688,24 @@ class PlansAndPaymentsRepository(private val firestore: FirebaseFirestore?) {
 
       val updateMap = hashMapOf<String, Any>(
         "txnId" to payload.txnId,
+        "txn_id" to payload.txnId,
         "txnid" to payload.txnId,
         "utr" to resolvedUtr,
         "paymentStatus" to resolvedStatus,
+        "payment_status" to resolvedStatus,
         "status" to resolvedStatus,
         "paymentMode" to payload.paymentMode,
+        "payment_mode" to payload.paymentMode,
         "paymentMethod" to payload.paymentMode,
+        "payment_method" to payload.paymentMode,
         "billType" to resolvedBillType,
+        "bill_type" to resolvedBillType,
         "trackId" to finalTrackId,
+        "track_id" to finalTrackId,
         "invoiceNo" to finalInvoiceNo,
+        "invoice_no" to finalInvoiceNo,
         "receiptNo" to finalInvoiceNo,
+        "receipt_no" to finalInvoiceNo,
         "notifyAdmin" to isVerifiedPaid,
         "adminAlertSent" to isVerifiedPaid,
         "alertTarget" to "AdminSync",
@@ -646,21 +714,29 @@ class PlansAndPaymentsRepository(private val firestore: FirebaseFirestore?) {
         "alertBody" to "${payload.customerName.ifBlank { resolvedUserId.ifBlank { resolvedMobile } }} • ₹${payload.amount.toInt()} • ${if (isVerifiedPaid) "UTR: $resolvedUtr" else resolvedStatus}",
         "timestamp" to FieldValue.serverTimestamp(),
         "updatedAt" to FieldValue.serverTimestamp(),
+        "updated_at" to FieldValue.serverTimestamp(),
       )
       if (isVerifiedPaid) {
         updateMap["paidAt"] = FieldValue.serverTimestamp()
+        updateMap["paid_at"] = FieldValue.serverTimestamp()
         updateMap["statusNote"] = "Verified gateway payment completed"
+        updateMap["status_note"] = "Verified gateway payment completed"
       } else {
-        updateMap["statusNote"] =
+        val note =
           if (resolvedStatus == STATUS_FAILED) "Gateway payment failed"
           else "User exited / cancelled before payment"
+        updateMap["statusNote"] = note
+        updateMap["status_note"] = note
       }
       if (finalIsTestTx && finalExpiresAt != null) {
         updateMap["isTestPayment"] = true
         updateMap["expiresAt"] = finalExpiresAt
         updateMap["createdAtMillis"] = finalNowMillis
       }
-      if (isVerifiedPaid && payload.bankRefNum.isNotBlank()) updateMap["bank_ref_num"] = payload.bankRefNum
+      if (isVerifiedPaid && payload.bankRefNum.isNotBlank()) {
+        updateMap["bank_ref_num"] = payload.bankRefNum
+        updateMap["bankRefNum"] = payload.bankRefNum
+      }
       if (isVerifiedPaid && payload.mihpayid.isNotBlank()) updateMap["mihpayid"] = payload.mihpayid
       if (isVerifiedPaid && payload.razorpayPaymentId.isNotBlank()) {
         updateMap["razorpay_payment_id"] = payload.razorpayPaymentId
@@ -674,43 +750,293 @@ class PlansAndPaymentsRepository(private val firestore: FirebaseFirestore?) {
         updateMap["razorpay_signature_verified"] = true
       }
       if (payload.amount > 0.0) updateMap["amount"] = payload.amount
-      if (payload.customerName.isNotBlank()) updateMap["customerName"] = payload.customerName
-      if (resolvedUserId.isNotBlank()) updateMap["userId"] = resolvedUserId
+      if (payload.customerName.isNotBlank()) {
+        updateMap["customerName"] = payload.customerName
+        updateMap["customer_name"] = payload.customerName
+      }
+      if (resolvedUserId.isNotBlank()) {
+        updateMap["userId"] = resolvedUserId
+        updateMap["user_id"] = resolvedUserId
+      }
       if (resolvedMobile.isNotBlank()) updateMap["mobile"] = resolvedMobile
       if (resolvedEmail.isNotBlank()) updateMap["email"] = resolvedEmail
       if (payload.planName.isNotBlank()) {
         updateMap["planName"] = payload.planName
+        updateMap["plan_name"] = payload.planName
         updateMap["itemDescription"] = payload.planName
+        updateMap["item_description"] = payload.planName
         updateMap["planPackage"] = payload.planName
+        updateMap["plan_package"] = payload.planName
       }
-      if (payload.speedMbps > 0) updateMap["speedMbps"] = payload.speedMbps
-      if (payload.validityDays > 0) updateMap["validityDays"] = payload.validityDays
+      if (payload.speedMbps > 0) {
+        updateMap["speedMbps"] = payload.speedMbps
+        updateMap["speed_mbps"] = payload.speedMbps
+      }
+      if (payload.validityDays > 0) {
+        updateMap["validityDays"] = payload.validityDays
+        updateMap["validity_days"] = payload.validityDays
+      }
 
       val existingDoc = reserved.existingDoc
-      if (existingDoc != null) {
-        existingDoc.reference.set(updateMap, SetOptions.merge()).await()
-        val refreshed = existingDoc.reference.get().await().toPaymentRecordOrNull()
-        refreshed ?: localFallback.copy(
-          id = existingDoc.id,
+      val resultRecord =
+        if (existingDoc != null) {
+          existingDoc.reference.set(updateMap, SetOptions.merge()).await()
+          val refreshed = existingDoc.reference.get().await().toPaymentRecordOrNull()
+          refreshed ?: localFallback.copy(
+            id = existingDoc.id,
+            trackId = finalTrackId,
+            invoiceNo = finalInvoiceNo,
+            receiptNo = finalInvoiceNo,
+            isTestPayment = finalIsTestTx,
+            expiresAt = finalExpiresAt,
+          )
+        } else {
+          val createdRef = db.collection(PAYMENTS_COLLECTION).add(updateMap).await()
+          localFallback.copy(
+            id = createdRef.id,
+            trackId = finalTrackId,
+            invoiceNo = finalInvoiceNo,
+            receiptNo = finalInvoiceNo,
+            isTestPayment = finalIsTestTx,
+            expiresAt = finalExpiresAt,
+          )
+        }
+
+      if (isVerifiedPaid && !finalIsTestTx) {
+        syncPaymentCompletionToCustomersAndBookings(
+          db = db,
+          userId = resolvedUserId,
+          mobile = resolvedMobile,
+          txnId = payload.txnId,
           trackId = finalTrackId,
           invoiceNo = finalInvoiceNo,
-          receiptNo = finalInvoiceNo,
-          isTestPayment = finalIsTestTx,
-          expiresAt = finalExpiresAt,
-        )
-      } else {
-        val createdRef = db.collection(PAYMENTS_COLLECTION).add(updateMap).await()
-        localFallback.copy(
-          id = createdRef.id,
-          trackId = finalTrackId,
-          invoiceNo = finalInvoiceNo,
-          receiptNo = finalInvoiceNo,
-          isTestPayment = finalIsTestTx,
-          expiresAt = finalExpiresAt,
+          planName = payload.planName,
+          planPackage = payload.planName,
+          speedMbps = payload.speedMbps,
+          validityDays = payload.validityDays,
+          amount = payload.amount,
+          paymentMethod = payload.paymentMode,
+          utr = resolvedUtr,
+          bankRefNum = payload.bankRefNum,
+          isNewConnection = payload.isNewConnection,
         )
       }
+
+      resultRecord
     } catch (_: Exception) {
       localFallback
+    }
+  }
+
+  /**
+   * Mirrors verified payment completion into BOTH `customers` and `bookings` collections
+   * with both `camelCase` and `snake_case` field names for 100% compatibility with
+   * OneClickNetWebsite and OneClickAdmin_Sync.
+   */
+  private suspend fun syncPaymentCompletionToCustomersAndBookings(
+    db: FirebaseFirestore,
+    userId: String,
+    mobile: String,
+    txnId: String,
+    trackId: String,
+    invoiceNo: String,
+    planName: String,
+    planPackage: String,
+    speedMbps: Int,
+    validityDays: Int,
+    amount: Double,
+    paymentMethod: String,
+    utr: String,
+    bankRefNum: String,
+    isNewConnection: Boolean,
+  ) {
+    val cleanUserId = userId.trim()
+    val cleanMobile = mobile.filter(Char::isDigit).takeLast(10)
+    val nowMs = System.currentTimeMillis()
+    val effectiveDays = if (validityDays > 0) validityDays else 0
+
+    fun computeNewExpiry(existingDoc: DocumentSnapshot?): Timestamp? {
+      if (effectiveDays <= 0 || isNewConnection) return null
+      val existingMs =
+        listOf("expiryDate", "expiry_date", "expiryAt", "validTill", "planExpiry")
+          .firstNotNullOfOrNull { key ->
+            when (val raw = existingDoc?.get(key)) {
+              is Timestamp -> raw.toDate().time
+              is Number -> raw.toLong().takeIf { it > 0L }
+              else -> null
+            }
+          } ?: 0L
+      val baseMs = maxOf(existingMs, nowMs)
+      val cal = java.util.Calendar.getInstance().apply {
+        timeInMillis = baseMs
+        add(java.util.Calendar.DAY_OF_YEAR, effectiveDays)
+      }
+      return Timestamp(cal.time)
+    }
+
+    fun buildDualCaseUpdates(isCustomer: Boolean, expiryTs: Timestamp?): HashMap<String, Any> {
+      val map = hashMapOf<String, Any>(
+        "paymentStatus" to STATUS_PAID,
+        "payment_status" to STATUS_PAID,
+        "status" to if (isCustomer) "Active" else STATUS_PAID,
+        "utr" to utr,
+        "txnId" to txnId,
+        "txn_id" to txnId,
+        "txnid" to txnId,
+        "trackId" to trackId,
+        "track_id" to trackId,
+        "invoiceNo" to invoiceNo,
+        "invoice_no" to invoiceNo,
+        "receiptNo" to invoiceNo,
+        "receipt_no" to invoiceNo,
+        "paymentMode" to paymentMethod,
+        "payment_mode" to paymentMethod,
+        "paymentMethod" to paymentMethod,
+        "payment_method" to paymentMethod,
+        "lastPaymentAmount" to amount,
+        "last_payment_amount" to amount,
+        "amount" to amount,
+        "paidAt" to FieldValue.serverTimestamp(),
+        "paid_at" to FieldValue.serverTimestamp(),
+        "lastRechargeDate" to FieldValue.serverTimestamp(),
+        "last_recharge_date" to FieldValue.serverTimestamp(),
+        "updatedAt" to FieldValue.serverTimestamp(),
+        "updated_at" to FieldValue.serverTimestamp(),
+      )
+      if (bankRefNum.isNotBlank()) {
+        map["bankRefNum"] = bankRefNum
+        map["bank_ref_num"] = bankRefNum
+      }
+      if (planName.isNotBlank()) {
+        map["planName"] = planName
+        map["plan_name"] = planName
+        map["activePlan"] = planName
+        map["active_plan"] = planName
+      }
+      if (planPackage.isNotBlank()) {
+        map["planPackage"] = planPackage
+        map["plan_package"] = planPackage
+      }
+      if (speedMbps > 0) {
+        map["speedMbps"] = speedMbps
+        map["speed_mbps"] = speedMbps
+      }
+      if (effectiveDays > 0) {
+        map["validityDays"] = effectiveDays
+        map["validity_days"] = effectiveDays
+      }
+      if (expiryTs != null) {
+        map["expiryDate"] = expiryTs
+        map["expiry_date"] = expiryTs
+        map["validTill"] = expiryTs
+        map["valid_till"] = expiryTs
+      }
+      if (cleanUserId.isNotBlank()) {
+        map["userId"] = cleanUserId
+        map["user_id"] = cleanUserId
+      }
+      if (cleanMobile.isNotBlank()) {
+        map["mobile"] = cleanMobile
+      }
+      return map
+    }
+
+    // 1. Update matching customer documents in `customers`
+    val customerDocs = linkedMapOf<String, DocumentSnapshot>()
+    if (cleanUserId.isNotBlank()) {
+      runCatching {
+        val d = db.collection(BookingRepository.COLLECTION_CUSTOMERS).document(cleanUserId).get().await()
+        if (d.exists()) customerDocs[d.id] = d
+      }
+      for (field in listOf("userId", "user_id", "username", "customerId", "customer_id")) {
+        runCatching {
+          db.collection(BookingRepository.COLLECTION_CUSTOMERS)
+            .whereEqualTo(field, cleanUserId)
+            .limit(3)
+            .get()
+            .await()
+            .documents
+            .forEach { customerDocs[it.id] = it }
+        }
+      }
+    }
+    if (cleanMobile.length == 10) {
+      for (field in listOf("mobile", "mobile_no", "phone", "phone_number")) {
+        runCatching {
+          db.collection(BookingRepository.COLLECTION_CUSTOMERS)
+            .whereEqualTo(field, cleanMobile)
+            .limit(3)
+            .get()
+            .await()
+            .documents
+            .forEach { customerDocs[it.id] = it }
+        }
+      }
+    }
+    customerDocs.values.forEach { doc ->
+      runCatching {
+        val expiryTs = computeNewExpiry(doc)
+        doc.reference.set(buildDualCaseUpdates(isCustomer = true, expiryTs = expiryTs), SetOptions.merge()).await()
+      }
+    }
+
+    // 2. Update matching booking documents in `bookings` (or match by txnId/trackId/userId/mobile)
+    val bookingDocs = linkedMapOf<String, DocumentSnapshot>()
+    if (txnId.isNotBlank()) {
+      for (field in listOf("txnId", "txn_id", "txnid")) {
+        runCatching {
+          db.collection(BookingRepository.COLLECTION_BOOKINGS)
+            .whereEqualTo(field, txnId)
+            .limit(3)
+            .get()
+            .await()
+            .documents
+            .forEach { bookingDocs[it.id] = it }
+        }
+      }
+    }
+    if (trackId.isNotBlank()) {
+      for (field in listOf("trackId", "track_id")) {
+        runCatching {
+          db.collection(BookingRepository.COLLECTION_BOOKINGS)
+            .whereEqualTo(field, trackId)
+            .limit(3)
+            .get()
+            .await()
+            .documents
+            .forEach { bookingDocs[it.id] = it }
+        }
+      }
+    }
+    if (bookingDocs.isEmpty() && cleanUserId.isNotBlank()) {
+      for (field in listOf("userId", "user_id")) {
+        runCatching {
+          db.collection(BookingRepository.COLLECTION_BOOKINGS)
+            .whereEqualTo(field, cleanUserId)
+            .limit(3)
+            .get()
+            .await()
+            .documents
+            .forEach { bookingDocs[it.id] = it }
+        }
+      }
+    }
+    if (bookingDocs.isEmpty() && cleanMobile.length == 10) {
+      runCatching {
+        db.collection(BookingRepository.COLLECTION_BOOKINGS)
+          .whereEqualTo("mobile", cleanMobile)
+          .limit(3)
+          .get()
+          .await()
+          .documents
+          .forEach { bookingDocs[it.id] = it }
+      }
+    }
+    bookingDocs.values.forEach { doc ->
+      runCatching {
+        val expiryTs = computeNewExpiry(doc)
+        doc.reference.set(buildDualCaseUpdates(isCustomer = false, expiryTs = expiryTs), SetOptions.merge()).await()
+      }
     }
   }
 
@@ -837,11 +1163,12 @@ class PlansAndPaymentsRepository(private val firestore: FirebaseFirestore?) {
   }
 
   /**
-   * Looks up invoices in `(default)` Firestore `payments` collection by User ID or Mobile Number
-   * for customers viewing the My A4 Bills tab before logging in with OTP.
+   * Looks up invoices in `(default)` Firestore `payments` collection strictly via `whereEqualTo`
+   * on the verified userId/mobile. Never executes an unfiltered global payment feed query.
    */
   fun observeBillsByLookup(
     query: String,
+    session: VerifiedCustomerSession? = null,
     onError: (String) -> Unit = {},
   ): Flow<List<PaymentRecord>> = callbackFlow {
     val db = firestore
@@ -862,27 +1189,57 @@ class PlansAndPaymentsRepository(private val firestore: FirebaseFirestore?) {
     val cleanMobile = if (digitsOnly.length >= 7) digitsOnly.takeLast(10) else ""
     val idVariants = listOf(cleanInput, cleanInput.uppercase(Locale.US), cleanInput.lowercase(Locale.US)).distinct()
 
+    val reqUserId = session?.customerId?.trim().orEmpty()
+    val reqMobile =
+      if (session != null && session.channel != OtpChannel.EMAIL) {
+        session.identifier.filter(Char::isDigit).takeLast(10)
+      } else ""
+    val reqEmail =
+      if (session != null && session.channel == OtpChannel.EMAIL) {
+        session.identifier.trim().lowercase(Locale.US)
+      } else ""
+
     val queries = buildList<Pair<String, String>> {
-      idVariants.forEach { v ->
-        add("userId" to v)
-        add("username" to v)
-        add("subscriberId" to v)
-        add("customerId" to v)
-      }
-      if (cleanMobile.length == 10) {
-        add("mobile" to cleanMobile)
-        add("phone" to cleanMobile)
-        add("mobile" to "+91$cleanMobile")
-        add("userId" to cleanMobile)
+      if (session != null) {
+        if (reqUserId.isNotBlank()) {
+          add("userId" to reqUserId)
+          add("username" to reqUserId)
+        }
+        if (reqEmail.isNotBlank()) {
+          add("email" to reqEmail)
+        } else if (reqMobile.length == 10) {
+          add("mobile" to reqMobile)
+          add("phone" to reqMobile)
+          add("mobile" to "+91$reqMobile")
+          add("userId" to reqMobile)
+        }
+      } else {
+        idVariants.forEach { v ->
+          add("userId" to v)
+          add("username" to v)
+          add("subscriberId" to v)
+          add("customerId" to v)
+        }
+        if (cleanMobile.length == 10) {
+          add("mobile" to cleanMobile)
+          add("phone" to cleanMobile)
+          add("mobile" to "+91$cleanMobile")
+          add("userId" to cleanMobile)
+        }
       }
     }.distinct()
+
+    if (queries.isEmpty()) {
+      trySend(emptyList())
+      close()
+      return@callbackFlow
+    }
 
     val buckets = mutableMapOf<Int, Map<String, PaymentRecord>>()
     val registrations = MutableList<ListenerRegistration?>(queries.size) { null }
     var closed = false
     var emittedAnySuccess = false
     var completedListeners = 0
-    var fallbackAttempted = false
 
     fun emitMerged() {
       val nowMillis = System.currentTimeMillis()
@@ -891,32 +1248,29 @@ class PlansAndPaymentsRepository(private val firestore: FirebaseFirestore?) {
       val sorted =
         merged.values
           .filterNot { it.isExpiredTestPayment(nowMillis) }
-          .sortedByDescending { it.paidAt?.toDate()?.time ?: 0L }
-      if (sorted.isNotEmpty() || completedListeners < queries.size) {
-        trySend(sorted)
-      } else if (!fallbackAttempted) {
-        fallbackAttempted = true
-        trySend(emptyList())
-        db.collection(PAYMENTS_COLLECTION)
-          .orderBy("paidAt", Query.Direction.DESCENDING)
-          .limit(50)
-          .get()
-          .addOnSuccessListener { snap ->
-            val idFields = listOf("userId", "username", "subscriberId", "customerId")
-            val phoneFields = listOf("mobile", "phone", "whatsapp")
-            val matched = snap.documents.mapNotNull { doc ->
-              val idMatch = idFields.any { f ->
-                doc.get(f)?.toString()?.trim()?.equals(cleanInput, ignoreCase = true) == true
-              }
-              val mobileMatch = cleanMobile.length >= 7 && phoneFields.any { f ->
-                val stored = doc.get(f)?.toString()?.filter(Char::isDigit).orEmpty()
-                stored.isNotEmpty() && stored.takeLast(10) == cleanMobile
-              }
-              if (idMatch || mobileMatch) doc.toPaymentRecordOrNull() else null
-            }.sortedByDescending { it.paidAt?.toDate()?.time ?: 0L }
-            trySend(matched)
+          .filter { record ->
+            if (session == null) {
+              true
+            } else {
+              record.belongsToCustomer(
+                customerUserId = reqUserId,
+                customerMobile = reqMobile,
+                customerEmail = reqEmail,
+              )
+            }
           }
-      }
+          .filter { record ->
+            if (cleanInput.isBlank()) true
+            else {
+              record.userId.equals(cleanInput, ignoreCase = true) ||
+                (cleanMobile.length >= 7 && record.mobile.filter(Char::isDigit).takeLast(10) == cleanMobile) ||
+                record.invoiceNo.equals(cleanInput, ignoreCase = true) ||
+                record.receiptNo.equals(cleanInput, ignoreCase = true) ||
+                record.trackId.equals(cleanInput, ignoreCase = true)
+            }
+          }
+          .sortedByDescending { it.paidAt?.toDate()?.time ?: 0L }
+      trySend(sorted)
     }
 
     val seen = mutableSetOf<Int>()

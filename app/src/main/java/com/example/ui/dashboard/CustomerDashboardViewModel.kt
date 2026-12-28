@@ -13,8 +13,10 @@ import com.example.data.CustomerAccountSummary
 import com.example.data.LiveTechnicianJob
 import com.example.data.PlanHealthStatus
 import com.example.data.PlansAndPaymentsRepository
+import com.example.data.RouterCommandRepository
 import com.example.data.SupportRepository
 import com.example.data.TechnicianJobType
+import com.example.data.WifiRouterCommandStatus
 import com.example.firebase.FirebaseProvider
 import com.example.notifications.NotificationHelper
 import com.example.widget.ExpiryWidgetStorage
@@ -32,6 +34,10 @@ data class CustomerDashboardUiState(
   val isLoadingSummary: Boolean = false,
   val summary: CustomerAccountSummary = CustomerAccountSummary(),
   val technicianJobs: List<LiveTechnicianJob> = emptyList(),
+  val latestWifiCommand: WifiRouterCommandStatus? = null,
+  val isSubmittingWifiCommand: Boolean = false,
+  val wifiCommandError: String? = null,
+  val wifiCommandSubmittedId: String? = null,
 )
 
 class CustomerDashboardViewModel(application: Application) : AndroidViewModel(application) {
@@ -39,6 +45,7 @@ class CustomerDashboardViewModel(application: Application) : AndroidViewModel(ap
   private val firestoreDb = runCatching { FirebaseProvider.firestoreOrNull(application) }.getOrNull()
   private val bookingRepository = BookingRepository(db = firestoreDb)
   private val supportRepository = SupportRepository(firestore = firestoreDb)
+  private val routerCommandRepository = RouterCommandRepository(firestore = firestoreDb)
   private val accountRepository =
     CustomerAccountRepository(
       firestore = firestoreDb,
@@ -57,6 +64,9 @@ class CustomerDashboardViewModel(application: Application) : AndroidViewModel(ap
 
   private var summaryJob: Job? = null
   private var technicianJobsListener: Job? = null
+  private var routerCommandListener: Job? = null
+  private var boundRouterCommandUserId: String? = null
+  private var boundSession: VerifiedCustomerSession? = null
   private var boundKey: String? = null
 
   fun bindSession(session: VerifiedCustomerSession?) {
@@ -67,9 +77,11 @@ class CustomerDashboardViewModel(application: Application) : AndroidViewModel(ap
     val key = "${session.channel.apiKey}:${session.customerId.orEmpty()}:${session.identifier}"
     if (boundKey == key && summaryJob?.isActive == true && technicianJobsListener?.isActive == true) return
     boundKey = key
+    boundSession = session
     summaryJob?.cancel()
     technicianJobsListener?.cancel()
     _uiState.update { it.copy(isLoadingSummary = true) }
+    ensureRouterCommandListener(session.customerId.orEmpty())
 
     summaryJob =
       viewModelScope.launch(safeHandler) {
@@ -100,6 +112,9 @@ class CustomerDashboardViewModel(application: Application) : AndroidViewModel(ap
                 userId = resolvedUserId,
                 forceRetry = true,
               )
+            }
+            if (resolvedUserId.isNotBlank()) {
+              ensureRouterCommandListener(resolvedUserId)
             }
             if (summary.status == PlanHealthStatus.NONE) {
               runCatching { prefs?.edit()?.remove(KEY_LAST_EXPIRY_ALERT)?.apply() }
@@ -183,11 +198,90 @@ class CustomerDashboardViewModel(application: Application) : AndroidViewModel(ap
       }
   }
 
+  private fun ensureRouterCommandListener(rawUserId: String) {
+    val cleanUserId = rawUserId.trim()
+    if (cleanUserId.isBlank()) return
+    if (
+      boundRouterCommandUserId.equals(cleanUserId, ignoreCase = true) &&
+        routerCommandListener?.isActive == true
+    ) {
+      return
+    }
+    boundRouterCommandUserId = cleanUserId
+    routerCommandListener?.cancel()
+    routerCommandListener =
+      viewModelScope.launch(safeHandler) {
+        routerCommandRepository
+          .observeLatestWifiCommand(cleanUserId)
+          .catch { error ->
+            Log.w("DashboardVM", "Router command sync error: ${error.message}")
+            emit(null)
+          }
+          .collect { latestCommand ->
+            _uiState.update { state -> state.copy(latestWifiCommand = latestCommand) }
+          }
+      }
+  }
+
+  fun submitWifiChange(newSsid: String, newPassword: String) {
+    if (_uiState.value.isSubmittingWifiCommand) return
+    val currentState = _uiState.value
+    val userId =
+      currentState.summary.userId
+        .ifBlank { boundSession?.customerId.orEmpty() }
+        .trim()
+    val ontSerial = currentState.summary.opticalPower.ontSerial.trim()
+    _uiState.update {
+      it.copy(
+        isSubmittingWifiCommand = true,
+        wifiCommandError = null,
+        wifiCommandSubmittedId = null,
+      )
+    }
+    viewModelScope.launch(safeHandler) {
+      routerCommandRepository
+        .submitUpdateWifiCommand(
+          userId = userId,
+          ontSerial = ontSerial,
+          newSsid = newSsid,
+          newPassword = newPassword,
+        )
+        .onSuccess { created ->
+          ensureRouterCommandListener(userId)
+          _uiState.update { state ->
+            state.copy(
+              isSubmittingWifiCommand = false,
+              latestWifiCommand = created,
+              wifiCommandSubmittedId = created.id,
+              wifiCommandError = null,
+            )
+          }
+        }
+        .onFailure { error ->
+          _uiState.update { state ->
+            state.copy(
+              isSubmittingWifiCommand = false,
+              wifiCommandError =
+                error.localizedMessage ?: "Unable to queue Wi-Fi update right now.",
+            )
+          }
+        }
+    }
+  }
+
+  fun clearWifiCommandFeedback() {
+    _uiState.update { it.copy(wifiCommandError = null, wifiCommandSubmittedId = null) }
+  }
+
   fun clearSession() {
     summaryJob?.cancel()
     summaryJob = null
     technicianJobsListener?.cancel()
     technicianJobsListener = null
+    routerCommandListener?.cancel()
+    routerCommandListener = null
+    boundRouterCommandUserId = null
+    boundSession = null
     boundKey = null
     _uiState.value = CustomerDashboardUiState()
     if (SessionStorage.load(getApplication()) == null) {
