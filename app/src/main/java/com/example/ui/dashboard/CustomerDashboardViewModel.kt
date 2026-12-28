@@ -11,6 +11,8 @@ import com.example.data.BookingRepository
 import com.example.data.CustomerAccountRepository
 import com.example.data.CustomerAccountSummary
 import com.example.data.LiveTechnicianJob
+import com.example.data.OnuRouterStatus
+import com.example.data.OnuStatusRepository
 import com.example.data.PlanHealthStatus
 import com.example.data.PlansAndPaymentsRepository
 import com.example.data.RouterCommandRepository
@@ -38,6 +40,9 @@ data class CustomerDashboardUiState(
   val isSubmittingWifiCommand: Boolean = false,
   val wifiCommandError: String? = null,
   val wifiCommandSubmittedId: String? = null,
+  val onuStatus: OnuRouterStatus? = null,
+  val isLoadingOnuStatus: Boolean = false,
+  val onuStatusError: String? = null,
 )
 
 class CustomerDashboardViewModel(application: Application) : AndroidViewModel(application) {
@@ -46,6 +51,7 @@ class CustomerDashboardViewModel(application: Application) : AndroidViewModel(ap
   private val bookingRepository = BookingRepository(db = firestoreDb)
   private val supportRepository = SupportRepository(firestore = firestoreDb)
   private val routerCommandRepository = RouterCommandRepository(firestore = firestoreDb)
+  private val onuStatusRepository = OnuStatusRepository()
   private val accountRepository =
     CustomerAccountRepository(
       firestore = firestoreDb,
@@ -65,6 +71,8 @@ class CustomerDashboardViewModel(application: Application) : AndroidViewModel(ap
   private var summaryJob: Job? = null
   private var technicianJobsListener: Job? = null
   private var routerCommandListener: Job? = null
+  private var onuStatusJob: Job? = null
+  private var lastFetchedOnuMac: String? = null
   private var boundRouterCommandUserId: String? = null
   private var boundSession: VerifiedCustomerSession? = null
   private var boundKey: String? = null
@@ -115,6 +123,17 @@ class CustomerDashboardViewModel(application: Application) : AndroidViewModel(ap
             }
             if (resolvedUserId.isNotBlank()) {
               ensureRouterCommandListener(resolvedUserId)
+            }
+            if (summary.onuMac.isNotBlank() &&
+              !summary.onuMac.equals(lastFetchedOnuMac, ignoreCase = true)
+            ) {
+              fetchOnuStatus(summary.onuMac)
+            } else if (summary.onuMac.isBlank() && lastFetchedOnuMac != null) {
+              lastFetchedOnuMac = null
+              onuStatusJob?.cancel()
+              _uiState.update {
+                it.copy(onuStatus = null, isLoadingOnuStatus = false, onuStatusError = null)
+              }
             }
             if (summary.status == PlanHealthStatus.NONE) {
               runCatching { prefs?.edit()?.remove(KEY_LAST_EXPIRY_ALERT)?.apply() }
@@ -269,6 +288,42 @@ class CustomerDashboardViewModel(application: Application) : AndroidViewModel(ap
     }
   }
 
+  fun refreshOnuStatus() {
+    val cleanMac = _uiState.value.summary.onuMac.trim()
+    if (cleanMac.isBlank()) return
+    fetchOnuStatus(cleanMac)
+  }
+
+  private fun fetchOnuStatus(onuMac: String) {
+    val cleanMac = onuMac.trim()
+    if (cleanMac.isBlank()) return
+    lastFetchedOnuMac = cleanMac
+    onuStatusJob?.cancel()
+    _uiState.update { it.copy(isLoadingOnuStatus = true, onuStatusError = null) }
+    onuStatusJob =
+      viewModelScope.launch(safeHandler) {
+        onuStatusRepository
+          .fetchOnuStatus(cleanMac)
+          .onSuccess { status ->
+            _uiState.update { state ->
+              state.copy(
+                onuStatus = status,
+                isLoadingOnuStatus = false,
+                onuStatusError = null,
+              )
+            }
+          }
+          .onFailure { error ->
+            _uiState.update { state ->
+              state.copy(
+                isLoadingOnuStatus = false,
+                onuStatusError = error.localizedMessage ?: "Unable to fetch router signal.",
+              )
+            }
+          }
+      }
+  }
+
   fun clearWifiCommandFeedback() {
     _uiState.update { it.copy(wifiCommandError = null, wifiCommandSubmittedId = null) }
   }
@@ -280,6 +335,9 @@ class CustomerDashboardViewModel(application: Application) : AndroidViewModel(ap
     technicianJobsListener = null
     routerCommandListener?.cancel()
     routerCommandListener = null
+    onuStatusJob?.cancel()
+    onuStatusJob = null
+    lastFetchedOnuMac = null
     boundRouterCommandUserId = null
     boundSession = null
     boundKey = null

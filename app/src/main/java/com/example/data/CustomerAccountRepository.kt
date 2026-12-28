@@ -169,6 +169,7 @@ class CustomerAccountRepository(
       status = status,
       matchingPlanId = matchingPlanId,
       opticalPower = customer?.opticalPower ?: OpticalPowerReading(),
+      onuMac = customer?.onuMac.orEmpty(),
     )
   }
 
@@ -202,6 +203,9 @@ class CustomerAccountRepository(
         ?: (get("validTill") as? Timestamp)
         ?: (get("planExpiry") as? Timestamp)
 
+    val onuMac =
+      ((data["onuMac"] as? String) ?: (data["onu_mac"] as? String))?.trim().orEmpty()
+
     return CustomerDocInfo(
       name = name,
       userId = userId,
@@ -213,6 +217,7 @@ class CustomerAccountRepository(
       validityDays = validityDays,
       expiryDate = expiryTs?.toDate(),
       opticalPower = OpticalPowerReading.fromFirestoreMap(data),
+      onuMac = onuMac,
     )
   }
 
@@ -227,5 +232,6 @@ class CustomerAccountRepository(
     val validityDays: Int,
     val expiryDate: Date?,
     val opticalPower: OpticalPowerReading = OpticalPowerReading(),
+    val onuMac: String = "",
   )
 }

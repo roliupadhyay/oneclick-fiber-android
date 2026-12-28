@@ -66,7 +66,9 @@ import com.example.R
 import com.example.auth.OtpChannel
 import com.example.auth.VerifiedCustomerSession
 import com.example.data.CustomerAccountSummary
+import com.example.data.OnuRouterStatus
 import com.example.data.PlanHealthStatus
+import com.example.ui.components.LiveOnuRouterStatusCard
 import com.example.ui.components.LiveTechnicianTrackerCard
 import com.example.ui.components.NeighborRewardsSectionCard
 import com.example.ui.components.OneClickBackButton
@@ -94,6 +96,8 @@ fun CustomerDashboardScreen(
   onTrackBookingClick: () -> Unit = {},
   onHelpAndReferClick: () -> Unit = {},
   onShareReferralWhatsApp: (channel: String) -> Unit = {},
+  onRefreshOnuStatusClick: () -> Unit = {},
+  onBookOnuTechnicianClick: (OnuRouterStatus) -> Unit = { onSupportClick() },
   onLogoutClick: () -> Unit,
   onBackClick: () -> Unit = {},
   modifier: Modifier = Modifier,
@@ -209,6 +213,18 @@ fun CustomerDashboardScreen(
           onRenewSamePlanClick = onRenewSamePlanClick,
           onBrowsePlansClick = onFiberPlansClick,
         )
+
+        // Live Fiber & Router Status (HTTP GET http://45.195.129.231:8000/api/onu/{onuMac})
+        if (dashboardState.summary.onuMac.isNotBlank()) {
+          LiveOnuRouterStatusCard(
+            onuMac = dashboardState.summary.onuMac,
+            onuStatus = dashboardState.onuStatus,
+            isLoading = dashboardState.isLoadingOnuStatus,
+            errorMessage = dashboardState.onuStatusError,
+            onRefreshClick = onRefreshOnuStatusClick,
+            onBookTechnicianClick = onBookOnuTechnicianClick,
+          )
+        }
 
         // Live Technician Assignment Tracker + 4-Digit Safe Completion OTP (only real Firestore records)
         if (dashboardState.technicianJobs.isNotEmpty()) {

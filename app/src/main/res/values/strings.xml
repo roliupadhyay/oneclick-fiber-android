@@ -476,4 +476,14 @@
     <string name="home_recharge_active_gateways_label">Active Gateways Now</string>
     <string name="home_recharge_no_gateways">Payment gateways are currently paused. Please try again shortly.</string>
     <string name="home_recharge_cta_button">Start Quick Plan Recharge</string>
+
+    <string name="onu_status_card_title">Live Fiber &amp; Router Status</string>
+    <string name="onu_status_card_subtitle">ONU MAC: %1$s</string>
+    <string name="onu_status_rx_label">Optical Rx Power</string>
+    <string name="onu_status_olt_label">OLT</string>
+    <string name="onu_status_onu_id_label">ONU ID</string>
+    <string name="onu_status_refresh_button">Refresh Signal</string>
+    <string name="onu_status_refreshing">Refreshing Signal…</string>
+    <string name="onu_status_book_technician">Book Technician</string>
+    <string name="onu_status_checking">Fetching live optical signal from OLT…</string>
 </resources>

@@ -1495,6 +1495,14 @@ class MainActivity : ComponentActivity() {
                           )
                         }
                       },
+                      onRefreshOnuStatusClick = dashboardViewModel::refreshOnuStatus,
+                      onBookOnuTechnicianClick = { onuStatus ->
+                        submitInstantComplaint(
+                          category = "Critical / Fiber Break",
+                          priority = "Urgent",
+                          description = onuStatus.buildTechnicianTicketDescription(),
+                        )
+                      },
                       onLogoutClick = {
                         performFullLogout(
                           departingSession = activeSession,
@@ -1762,6 +1770,10 @@ class MainActivity : ComponentActivity() {
                     onClearWifiCommandFeedback = dashboardViewModel::clearWifiCommandFeedback,
                     customerSummary = dashboardUiState.summary,
                     enabledGateways = paymentGatewaysConfig.enabledGateways(),
+                    onuStatus = dashboardUiState.onuStatus,
+                    isLoadingOnuStatus = dashboardUiState.isLoadingOnuStatus,
+                    onuStatusError = dashboardUiState.onuStatusError,
+                    onRefreshOnuStatusClick = dashboardViewModel::refreshOnuStatus,
                   )
                 }
               }

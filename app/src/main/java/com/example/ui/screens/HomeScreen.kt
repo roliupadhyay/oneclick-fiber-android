@@ -103,6 +103,7 @@ import com.example.data.AppNotice
 import com.example.data.AppUpdateConfig
 import com.example.data.CustomerAccountSummary
 import com.example.data.OneClickLinks
+import com.example.data.OnuRouterStatus
 import com.example.data.OpticalPowerReading
 import com.example.data.PromoBannerConfig
 import com.example.data.SupportTicketCreatedResult
@@ -114,6 +115,7 @@ import com.example.ui.components.GoogleReviewsSectionCard
 import com.example.ui.components.INSTANT_CAT_NO_INTERNET
 import com.example.ui.components.INSTANT_CAT_RED_LOS
 import com.example.ui.components.InstantComplaintTicketDialog
+import com.example.ui.components.LiveOnuRouterStatusCard
 import com.example.ui.components.LiveOpticalPowerCard
 import com.example.ui.components.NeighborRewardsSectionCard
 import com.example.ui.components.QuickPlanRechargeHomeCard
@@ -174,6 +176,10 @@ fun OneClickHomeScreen(
   onClearWifiCommandFeedback: () -> Unit = {},
   customerSummary: CustomerAccountSummary = CustomerAccountSummary(),
   enabledGateways: List<PaymentGateway> = emptyList(),
+  onuStatus: OnuRouterStatus? = null,
+  isLoadingOnuStatus: Boolean = false,
+  onuStatusError: String? = null,
+  onRefreshOnuStatusClick: () -> Unit = {},
   modifier: Modifier = Modifier,
 ) {
   val context = LocalContext.current
@@ -310,6 +316,25 @@ fun OneClickHomeScreen(
                 summary = customerSummary,
                 enabledGateways = enabledGateways,
                 onStartRechargeClick = onRenewPlanClick,
+              )
+            }
+
+            // Live Fiber & Router Status (HTTP GET http://45.195.129.231:8000/api/onu/{onuMac})
+            if (activeSession != null && customerSummary.onuMac.isNotBlank()) {
+              LiveOnuRouterStatusCard(
+                onuMac = customerSummary.onuMac,
+                onuStatus = onuStatus,
+                isLoading = isLoadingOnuStatus,
+                errorMessage = onuStatusError,
+                isBookingTechnician = submittingComplaintCategory == "Critical / Fiber Break",
+                onRefreshClick = onRefreshOnuStatusClick,
+                onBookTechnicianClick = { status ->
+                  onInstantComplaintClick(
+                    "Critical / Fiber Break",
+                    "Urgent",
+                    status.buildTechnicianTicketDescription(),
+                  )
+                },
               )
             }
 

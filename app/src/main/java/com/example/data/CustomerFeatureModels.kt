@@ -29,6 +29,7 @@ data class CustomerAccountSummary(
   val status: PlanHealthStatus = PlanHealthStatus.NONE,
   val matchingPlanId: String? = null,
   val opticalPower: OpticalPowerReading = OpticalPowerReading(),
+  val onuMac: String = "",
 ) {
   val hasActiveOrPastPlan: Boolean
     get() = activePlanName.isNotBlank() || expiryDate != null || speedMbps > 0
