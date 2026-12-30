@@ -382,6 +382,7 @@ data class WifiRouterCommandStatus(
   val ontSerial: String = "",
   val action: String = ACTION_UPDATE_WIFI,
   val newSsid: String = "",
+  val enabled: Boolean? = null,
   val status: String = STATUS_PENDING,
   val statusMessage: String = "",
   val createdAt: Date? = null,
@@ -407,6 +408,8 @@ data class WifiRouterCommandStatus(
     const val COLLECTION_ROUTER_COMMANDS = "router_commands"
     const val ACTION_UPDATE_WIFI = "update_wifi"
     const val ACTION_REFRESH_ROUTER = "refresh_router"
+    const val ACTION_REBOOT_ROUTER = "reboot_router"
+    const val ACTION_SET_GAMING_MODE = "set_gaming_mode"
     const val STATUS_PENDING = "pending"
     const val MIN_SSID_LENGTH = 1
     const val MAX_SSID_LENGTH = 32
@@ -441,6 +444,7 @@ data class WifiRouterCommandStatus(
       val userId = (data["userId"] as? String)?.trim().orEmpty()
       val ontSerial = (data["ontSerial"] as? String)?.trim().orEmpty()
       val newSsid = (data["newSsid"] as? String)?.trim().orEmpty()
+      val enabled = data["enabled"] as? Boolean
       val status = (data["status"] as? String)?.trim().orEmpty().ifBlank { STATUS_PENDING }
       val rawMessage =
         ((data["statusMessage"] as? String)
@@ -457,6 +461,7 @@ data class WifiRouterCommandStatus(
         ontSerial = ontSerial,
         action = action,
         newSsid = newSsid,
+        enabled = enabled,
         status = status,
         statusMessage = safeMessage,
         createdAt = createdAt,

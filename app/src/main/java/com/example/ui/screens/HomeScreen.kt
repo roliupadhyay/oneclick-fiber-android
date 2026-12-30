@@ -99,20 +99,27 @@ import com.example.BuildConfig
 import com.example.R
 import com.example.auth.OtpChannel
 import com.example.auth.VerifiedCustomerSession
+import com.example.data.AiEngineerUiState
+import com.example.data.AiRecommendedAction
 import com.example.data.AppNotice
 import com.example.data.AppUpdateConfig
+import com.example.data.CctvCamera
 import com.example.data.ConnectedWifiDevice
 import com.example.data.CustomerAccountSummary
 import com.example.data.CustomerKycDraft
+import com.example.data.FiberEngineerTelemetrySnapshot
+import com.example.data.FiberSymptomPreset
 import com.example.data.KycDocumentSlot
 import com.example.data.OneClickLinks
 import com.example.data.OnuRouterStatus
 import com.example.data.OpticalPowerReading
+import com.example.data.PingMeasurementResult
 import com.example.data.PromoBannerConfig
 import com.example.data.SupportTicketCreatedResult
 import com.example.data.WifiRouterCommandStatus
 import com.example.payment.PaymentGateway
 import com.example.data.PonOutageEntry
+import com.example.ui.components.AiFiberEngineerCard
 import com.example.ui.components.AnimatedFlagshipOfferHeroCard
 import com.example.ui.components.AreaFiberMaintenanceCard
 import com.example.ui.components.BroadbandKycCard
@@ -126,7 +133,9 @@ import com.example.ui.components.LiveOpticalPowerCard
 import com.example.ui.components.NeighborRewardsSectionCard
 import com.example.ui.components.QuickPlanRechargeHomeCard
 import com.example.ui.components.RedLosSelfCheckCard
+import com.example.ui.components.SmartCctvHubCard
 import com.example.ui.components.SmartPromoCarousel
+import com.example.ui.components.TurboGamingModeCard
 import com.example.ui.theme.GoldAmber
 import com.example.ui.theme.OneClickFiberTheme
 import com.example.ui.theme.RoyalBluePrimary
@@ -203,6 +212,28 @@ fun OneClickHomeScreen(
   isSubmittingRefreshCommand: Boolean = false,
   refreshCommandError: String? = null,
   onRefreshWifiDevicesClick: () -> Unit = {},
+  telemetrySnapshot: FiberEngineerTelemetrySnapshot = FiberEngineerTelemetrySnapshot(),
+  aiEngineerState: AiEngineerUiState = AiEngineerUiState.Idle,
+  latestRebootCommand: WifiRouterCommandStatus? = null,
+  isSubmittingAiAutoFix: Boolean = false,
+  aiAutoFixError: String? = null,
+  onAskAiEngineer: (String) -> Unit = {},
+  onSelectAiSymptom: (FiberSymptomPreset) -> Unit = {},
+  onSubmitAiRebootRouter: () -> Unit = {},
+  isGamingModeEnabled: Boolean = false,
+  isSubmittingGamingMode: Boolean = false,
+  latestGamingModeCommand: WifiRouterCommandStatus? = null,
+  gamingModeError: String? = null,
+  pingResult: PingMeasurementResult = PingMeasurementResult(),
+  isMeasuringPing: Boolean = false,
+  onToggleGamingMode: (Boolean) -> Unit = {},
+  onMeasurePingClick: () -> Unit = {},
+  cctvCameras: List<CctvCamera> = emptyList(),
+  isSavingCctvCamera: Boolean = false,
+  cctvError: String? = null,
+  onAddCctvCamera: (cameraName: String, location: String, streamUrl: String) -> Unit = { _, _, _ -> },
+  onDeleteCctvCamera: (cameraId: String) -> Unit = {},
+  onClearCctvError: () -> Unit = {},
   modifier: Modifier = Modifier,
 ) {
   val context = LocalContext.current
@@ -390,6 +421,46 @@ fun OneClickHomeScreen(
                   onClearWifiCommandFeedback()
                   isWifiDialogOpen = true
                 },
+              )
+
+              AiFiberEngineerCard(
+                telemetry = telemetrySnapshot,
+                aiState = aiEngineerState,
+                latestRebootCommand = latestRebootCommand,
+                isSubmittingAutoFix = isSubmittingAiAutoFix || isSubmittingRefreshCommand || isSubmittingGamingMode,
+                autoFixError = aiAutoFixError,
+                onAskQuestion = onAskAiEngineer,
+                onSelectSymptom = onSelectAiSymptom,
+                onTriggerAutoFix = { action ->
+                  when (action) {
+                    AiRecommendedAction.REBOOT_ROUTER -> onSubmitAiRebootRouter()
+                    AiRecommendedAction.REFRESH_ROUTER -> onRefreshWifiDevicesClick()
+                    AiRecommendedAction.ENABLE_GAMING_MODE -> onToggleGamingMode(true)
+                    AiRecommendedAction.RAISE_TECH_TICKET -> onBookFiberTechnicianClick(opticalPower)
+                    AiRecommendedAction.RENEW_PLAN -> onRenewPlanClick()
+                    AiRecommendedAction.NONE -> Unit
+                  }
+                },
+              )
+
+              TurboGamingModeCard(
+                isGamingModeEnabled = isGamingModeEnabled,
+                isSubmittingToggle = isSubmittingGamingMode,
+                latestGamingCommand = latestGamingModeCommand,
+                toggleError = gamingModeError,
+                pingResult = pingResult,
+                isMeasuringPing = isMeasuringPing,
+                onToggleGamingMode = onToggleGamingMode,
+                onMeasurePingClick = onMeasurePingClick,
+              )
+
+              SmartCctvHubCard(
+                cameras = cctvCameras,
+                isSavingCamera = isSavingCctvCamera,
+                cctvError = cctvError,
+                onAddCamera = onAddCctvCamera,
+                onDeleteCamera = onDeleteCctvCamera,
+                onClearCctvError = onClearCctvError,
               )
             }
 

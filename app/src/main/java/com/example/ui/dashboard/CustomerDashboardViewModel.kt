@@ -8,12 +8,18 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.auth.SessionStorage
 import com.example.auth.VerifiedCustomerSession
+import com.example.data.AiEngineerUiState
+import com.example.data.AiFiberEngineerRepository
 import com.example.data.BookingRepository
+import com.example.data.CctvCamera
+import com.example.data.CctvCameraRepository
 import com.example.data.ConnectedWifiDevice
 import com.example.data.CustomerAccountRepository
 import com.example.data.CustomerAccountSummary
 import com.example.data.CustomerKycDraft
 import com.example.data.CustomerKycRepository
+import com.example.data.FiberEngineerTelemetrySnapshot
+import com.example.data.FiberSymptomPreset
 import com.example.data.GenieAcsDeviceRecord
 import com.example.data.GenieAcsDevicesRepository
 import com.example.data.GenieAcsDevicesState
@@ -25,6 +31,8 @@ import com.example.data.OltOutageAlertState
 import com.example.data.OnuRouterStatus
 import com.example.data.OnuStatusRepository
 import com.example.data.OpticalPowerReading
+import com.example.data.PingLatencyTester
+import com.example.data.PingMeasurementResult
 import com.example.data.PlanHealthStatus
 import com.example.data.PlansAndPaymentsRepository
 import com.example.data.PonOutageEntry
@@ -35,6 +43,7 @@ import com.example.data.WifiRouterCommandStatus
 import com.example.firebase.FirebaseProvider
 import com.example.notifications.NotificationHelper
 import com.example.widget.ExpiryWidgetStorage
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -68,6 +77,19 @@ data class CustomerDashboardUiState(
   val isUploadingKyc: Boolean = false,
   val kycUploadError: String? = null,
   val kycUploadSuccess: Boolean = false,
+  val aiEngineerState: AiEngineerUiState = AiEngineerUiState.Idle,
+  val latestRebootCommand: WifiRouterCommandStatus? = null,
+  val isSubmittingAiAutoFix: Boolean = false,
+  val aiAutoFixError: String? = null,
+  val latestGamingModeCommand: WifiRouterCommandStatus? = null,
+  val isSubmittingGamingMode: Boolean = false,
+  val gamingModeError: String? = null,
+  val gamingModeOptimisticEnabled: Boolean? = null,
+  val pingResult: PingMeasurementResult = PingMeasurementResult(),
+  val isMeasuringPing: Boolean = false,
+  val cctvCameras: List<CctvCamera> = emptyList(),
+  val isSavingCctvCamera: Boolean = false,
+  val cctvError: String? = null,
 ) {
   val baseOpticalPower: OpticalPowerReading
     get() =
@@ -119,6 +141,21 @@ data class CustomerDashboardUiState(
           summary.customerDocId.isNotBlank() ||
           kycDraft.hasAnySelection ||
           kycUploadSuccess)
+
+  val isGamingModeEnabled: Boolean
+    get() = gamingModeOptimisticEnabled ?: (latestGamingModeCommand?.enabled == true)
+
+  val telemetrySnapshot: FiberEngineerTelemetrySnapshot
+    get() =
+      FiberEngineerTelemetrySnapshot.fromDashboard(
+        summary = summary,
+        liveOpticalPower = liveOpticalPower,
+        connectedDevices = connectedWifiDevices,
+        connectedDeviceCount = connectedWifiDeviceCount,
+        activeAreaOutage = activeAreaOutage,
+        gamingModeEnabled = isGamingModeEnabled,
+        livePingMs = pingResult.avgMs,
+      )
 }
 
 class CustomerDashboardViewModel(application: Application) : AndroidViewModel(application) {
@@ -133,6 +170,9 @@ class CustomerDashboardViewModel(application: Application) : AndroidViewModel(ap
   private val outageAlertRepository = OltOutageAlertRepository(firestore = firestoreDb)
   private val genieAcsDevicesRepository = GenieAcsDevicesRepository(firestore = firestoreDb)
   private val onuStatusRepository = OnuStatusRepository()
+  private val aiFiberEngineerRepository = AiFiberEngineerRepository()
+  private val pingLatencyTester = PingLatencyTester()
+  private val cctvCameraRepository = CctvCameraRepository(firestore = firestoreDb)
   private val accountRepository =
     CustomerAccountRepository(
       firestore = firestoreDb,
@@ -143,7 +183,17 @@ class CustomerDashboardViewModel(application: Application) : AndroidViewModel(ap
     runCatching { application.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE) }.getOrNull()
   private val safeHandler = CoroutineExceptionHandler { _, throwable ->
     Log.w("DashboardVM", "Recovered dashboard coroutine error: ${throwable.message}")
-    _uiState.update { it.copy(isLoadingSummary = false, isLoadingOltOnu = false, isUploadingKyc = false) }
+    _uiState.update {
+      it.copy(
+        isLoadingSummary = false,
+        isLoadingOltOnu = false,
+        isUploadingKyc = false,
+        isSubmittingAiAutoFix = false,
+        isSubmittingGamingMode = false,
+        isMeasuringPing = false,
+        isSavingCctvCamera = false,
+      )
+    }
   }
 
   private val _uiState = MutableStateFlow(CustomerDashboardUiState())
@@ -153,12 +203,18 @@ class CustomerDashboardViewModel(application: Application) : AndroidViewModel(ap
   private var technicianJobsListener: Job? = null
   private var routerCommandListener: Job? = null
   private var refreshCommandListener: Job? = null
+  private var rebootCommandListener: Job? = null
+  private var gamingModeCommandListener: Job? = null
+  private var cctvListener: Job? = null
+  private var aiDiagnosisJob: Job? = null
+  private var pingMeasurementJob: Job? = null
   private var oltOnuListener: Job? = null
   private var outageAlertsListener: Job? = null
   private var genieAcsListener: Job? = null
   private var onuStatusJob: Job? = null
   private var boundOltOnuKey: String? = null
   private var boundRouterCommandUserId: String? = null
+  private var boundCctvUserId: String? = null
   private var boundSession: VerifiedCustomerSession? = null
   private var boundKey: String? = null
 
@@ -175,6 +231,7 @@ class CustomerDashboardViewModel(application: Application) : AndroidViewModel(ap
     technicianJobsListener?.cancel()
     _uiState.update { it.copy(isLoadingSummary = true) }
     ensureRouterCommandListener(session.customerId.orEmpty())
+    ensureCctvListener(session.customerId.orEmpty())
     ensureOutageAlertsListener()
     ensureGenieAcsListener()
 
@@ -210,6 +267,7 @@ class CustomerDashboardViewModel(application: Application) : AndroidViewModel(ap
             }
             if (resolvedUserId.isNotBlank()) {
               ensureRouterCommandListener(resolvedUserId)
+              ensureCctvListener(resolvedUserId)
             }
             ensureOltOnuListener(
               ontSerial = summary.opticalPower.ontSerial,
@@ -303,13 +361,17 @@ class CustomerDashboardViewModel(application: Application) : AndroidViewModel(ap
     if (
       boundRouterCommandUserId.equals(cleanUserId, ignoreCase = true) &&
         routerCommandListener?.isActive == true &&
-        refreshCommandListener?.isActive == true
+        refreshCommandListener?.isActive == true &&
+        rebootCommandListener?.isActive == true &&
+        gamingModeCommandListener?.isActive == true
     ) {
       return
     }
     boundRouterCommandUserId = cleanUserId
     routerCommandListener?.cancel()
     refreshCommandListener?.cancel()
+    rebootCommandListener?.cancel()
+    gamingModeCommandListener?.cancel()
     routerCommandListener =
       viewModelScope.launch(safeHandler) {
         routerCommandRepository
@@ -332,6 +394,64 @@ class CustomerDashboardViewModel(application: Application) : AndroidViewModel(ap
           }
           .collect { latestRefresh ->
             _uiState.update { state -> state.copy(latestRefreshCommand = latestRefresh) }
+          }
+      }
+    rebootCommandListener =
+      viewModelScope.launch(safeHandler) {
+        routerCommandRepository
+          .observeLatestRebootCommand(cleanUserId)
+          .catch { error ->
+            Log.w("DashboardVM", "Reboot router command sync error: ${error.message}")
+            emit(null)
+          }
+          .collect { latestReboot ->
+            _uiState.update { state -> state.copy(latestRebootCommand = latestReboot) }
+          }
+      }
+    gamingModeCommandListener =
+      viewModelScope.launch(safeHandler) {
+        routerCommandRepository
+          .observeLatestGamingModeCommand(cleanUserId)
+          .catch { error ->
+            Log.w("DashboardVM", "Gaming mode command sync error: ${error.message}")
+            emit(null)
+          }
+          .collect { latestGaming ->
+            _uiState.update { state ->
+              val shouldKeepOptimistic =
+                state.isSubmittingGamingMode ||
+                  (state.gamingModeOptimisticEnabled != null &&
+                    latestGaming != null &&
+                    latestGaming.enabled != state.gamingModeOptimisticEnabled &&
+                    (System.currentTimeMillis() - latestGaming.sortTimestampMillis) > 15_000L)
+              state.copy(
+                latestGamingModeCommand = latestGaming,
+                gamingModeOptimisticEnabled =
+                  if (shouldKeepOptimistic) state.gamingModeOptimisticEnabled else null,
+              )
+            }
+          }
+      }
+  }
+
+  private fun ensureCctvListener(rawUserId: String) {
+    val cleanUserId = rawUserId.trim()
+    if (cleanUserId.isBlank()) return
+    if (boundCctvUserId.equals(cleanUserId, ignoreCase = true) && cctvListener?.isActive == true) {
+      return
+    }
+    boundCctvUserId = cleanUserId
+    cctvListener?.cancel()
+    cctvListener =
+      viewModelScope.launch(safeHandler) {
+        cctvCameraRepository
+          .observeCustomerCameras(cleanUserId)
+          .catch { error ->
+            Log.w("DashboardVM", "CCTV camera sync error: ${error.message}")
+            emit(emptyList())
+          }
+          .collect { cameras ->
+            _uiState.update { state -> state.copy(cctvCameras = cameras) }
           }
       }
   }
@@ -627,6 +747,232 @@ class CustomerDashboardViewModel(application: Application) : AndroidViewModel(ap
     }
   }
 
+  fun diagnoseSymptom(preset: FiberSymptomPreset) {
+    askAiFiberEngineer("${preset.label}: ${preset.promptHint}")
+  }
+
+  fun askAiFiberEngineer(question: String) {
+    val cleanQuestion = question.trim()
+    if (cleanQuestion.isBlank()) return
+    aiDiagnosisJob?.cancel()
+    val snapshot = _uiState.value.telemetrySnapshot
+    _uiState.update {
+      it.copy(
+        aiEngineerState = AiEngineerUiState.Loading(cleanQuestion),
+        aiAutoFixError = null,
+      )
+    }
+    aiDiagnosisJob =
+      viewModelScope.launch(safeHandler) {
+        try {
+          val diagnosis =
+            aiFiberEngineerRepository.diagnoseConnection(
+              question = cleanQuestion,
+              snapshot = snapshot,
+              onStreamingChars = { charCount ->
+                _uiState.update { state ->
+                  state.copy(
+                    aiEngineerState = AiEngineerUiState.Streaming(cleanQuestion, charCount),
+                  )
+                }
+              },
+            )
+          _uiState.update { state ->
+            state.copy(
+              aiEngineerState = AiEngineerUiState.Success(cleanQuestion, diagnosis),
+            )
+          }
+        } catch (e: CancellationException) {
+          throw e
+        } catch (e: Exception) {
+          Log.w("DashboardVM", "AI Fiber Engineer diagnosis failed", e)
+          val msg =
+            e.localizedMessage
+              ?.takeIf { it.isNotBlank() }
+              ?: "Unable to run AI Fiber Diagnostics right now. Please check your internet and retry."
+          _uiState.update { state ->
+            state.copy(aiEngineerState = AiEngineerUiState.Error(cleanQuestion, msg))
+          }
+        }
+      }
+  }
+
+  fun submitAiRebootRouter() {
+    if (_uiState.value.isSubmittingAiAutoFix) return
+    val currentState = _uiState.value
+    val userId =
+      currentState.summary.userId
+        .ifBlank { boundSession?.customerId.orEmpty() }
+        .trim()
+    val ontSerial =
+      currentState.liveOpticalPower.ontSerial
+        .ifBlank { currentState.matchedGenieAcsDevice?.ontSerial.orEmpty() }
+        .trim()
+    _uiState.update { it.copy(isSubmittingAiAutoFix = true, aiAutoFixError = null) }
+    viewModelScope.launch(safeHandler) {
+      routerCommandRepository
+        .submitRebootRouterCommand(userId = userId, ontSerial = ontSerial)
+        .onSuccess { created ->
+          ensureRouterCommandListener(userId)
+          _uiState.update { state ->
+            state.copy(
+              isSubmittingAiAutoFix = false,
+              latestRebootCommand = created,
+              aiAutoFixError = null,
+            )
+          }
+        }
+        .onFailure { error ->
+          _uiState.update { state ->
+            state.copy(
+              isSubmittingAiAutoFix = false,
+              aiAutoFixError =
+                error.localizedMessage ?: "Unable to queue router reboot right now.",
+            )
+          }
+        }
+    }
+  }
+
+  fun toggleGamingMode(enabled: Boolean) {
+    if (_uiState.value.isSubmittingGamingMode) return
+    val currentState = _uiState.value
+    val userId =
+      currentState.summary.userId
+        .ifBlank { boundSession?.customerId.orEmpty() }
+        .trim()
+    val ontSerial =
+      currentState.liveOpticalPower.ontSerial
+        .ifBlank { currentState.matchedGenieAcsDevice?.ontSerial.orEmpty() }
+        .trim()
+    _uiState.update {
+      it.copy(
+        isSubmittingGamingMode = true,
+        gamingModeOptimisticEnabled = enabled,
+        gamingModeError = null,
+      )
+    }
+    viewModelScope.launch(safeHandler) {
+      routerCommandRepository
+        .submitGamingModeCommand(
+          userId = userId,
+          ontSerial = ontSerial,
+          enabled = enabled,
+        )
+        .onSuccess { created ->
+          ensureRouterCommandListener(userId)
+          _uiState.update { state ->
+            state.copy(
+              isSubmittingGamingMode = false,
+              latestGamingModeCommand = created,
+              gamingModeOptimisticEnabled = enabled,
+              gamingModeError = null,
+            )
+          }
+        }
+        .onFailure { error ->
+          _uiState.update { state ->
+            state.copy(
+              isSubmittingGamingMode = false,
+              gamingModeOptimisticEnabled = null,
+              gamingModeError =
+                error.localizedMessage ?: "Unable to update Turbo Gaming Mode right now.",
+            )
+          }
+        }
+    }
+  }
+
+  fun measureLivePing() {
+    pingMeasurementJob?.cancel()
+    _uiState.update { it.copy(isMeasuringPing = true) }
+    pingMeasurementJob =
+      viewModelScope.launch(safeHandler) {
+        val result = pingLatencyTester.measurePing()
+        _uiState.update { state ->
+          state.copy(
+            pingResult = result,
+            isMeasuringPing = false,
+          )
+        }
+      }
+  }
+
+  fun addCctvCamera(
+    cameraName: String,
+    location: String,
+    streamUrl: String,
+  ) {
+    if (_uiState.value.isSavingCctvCamera) return
+    val currentState = _uiState.value
+    val userId =
+      currentState.summary.userId
+        .ifBlank { boundSession?.customerId.orEmpty() }
+        .trim()
+    _uiState.update { it.copy(isSavingCctvCamera = true, cctvError = null) }
+    viewModelScope.launch(safeHandler) {
+      cctvCameraRepository
+        .addCamera(
+          userId = userId,
+          cameraName = cameraName,
+          location = location,
+          streamUrl = streamUrl,
+        )
+        .onSuccess { created ->
+          ensureCctvListener(userId)
+          _uiState.update { state ->
+            val merged =
+              (listOf(created) + state.cctvCameras.filterNot { it.id == created.id })
+                .sortedByDescending { it.createdAt?.time ?: 0L }
+            state.copy(
+              isSavingCctvCamera = false,
+              cctvError = null,
+              cctvCameras = merged,
+            )
+          }
+        }
+        .onFailure { error ->
+          _uiState.update { state ->
+            state.copy(
+              isSavingCctvCamera = false,
+              cctvError = error.localizedMessage ?: "Unable to save CCTV camera right now.",
+            )
+          }
+        }
+    }
+  }
+
+  fun deleteCctvCamera(cameraId: String) {
+    val currentState = _uiState.value
+    val userId =
+      currentState.summary.userId
+        .ifBlank { boundSession?.customerId.orEmpty() }
+        .trim()
+    viewModelScope.launch(safeHandler) {
+      cctvCameraRepository
+        .deleteCamera(userId = userId, cameraId = cameraId)
+        .onSuccess {
+          _uiState.update { state ->
+            state.copy(
+              cctvCameras = state.cctvCameras.filterNot { it.id == cameraId },
+              cctvError = null,
+            )
+          }
+        }
+        .onFailure { error ->
+          _uiState.update { state ->
+            state.copy(
+              cctvError = error.localizedMessage ?: "Unable to delete CCTV camera.",
+            )
+          }
+        }
+    }
+  }
+
+  fun clearCctvError() {
+    _uiState.update { it.copy(cctvError = null) }
+  }
+
   fun clearSession() {
     summaryJob?.cancel()
     summaryJob = null
@@ -636,6 +982,16 @@ class CustomerDashboardViewModel(application: Application) : AndroidViewModel(ap
     routerCommandListener = null
     refreshCommandListener?.cancel()
     refreshCommandListener = null
+    rebootCommandListener?.cancel()
+    rebootCommandListener = null
+    gamingModeCommandListener?.cancel()
+    gamingModeCommandListener = null
+    cctvListener?.cancel()
+    cctvListener = null
+    aiDiagnosisJob?.cancel()
+    aiDiagnosisJob = null
+    pingMeasurementJob?.cancel()
+    pingMeasurementJob = null
     oltOnuListener?.cancel()
     oltOnuListener = null
     outageAlertsListener?.cancel()
@@ -646,6 +1002,7 @@ class CustomerDashboardViewModel(application: Application) : AndroidViewModel(ap
     onuStatusJob = null
     boundOltOnuKey = null
     boundRouterCommandUserId = null
+    boundCctvUserId = null
     boundSession = null
     boundKey = null
     _uiState.value = CustomerDashboardUiState()

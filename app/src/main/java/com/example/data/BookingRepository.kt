@@ -3,6 +3,7 @@ package com.example.data
 import android.net.Uri
 import com.example.auth.OtpChannel
 import com.example.auth.VerifiedCustomerSession
+import com.example.wifi.RoomWifiScanResult
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
@@ -20,6 +21,12 @@ import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.tasks.await
 import java.util.Locale
 import kotlin.random.Random
+
+data class MeshExtenderRequestResult(
+  val bookingId: String,
+  val trackId: String,
+  val weakRooms: List<String>,
+)
 
 class BookingRepository(
   private val db: FirebaseFirestore?,
@@ -310,6 +317,62 @@ class BookingRepository(
           utr = "",
           paymentMethod = "PayU UPI",
           referralCode = cleanReferralCode,
+        )
+      )
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      handleFirestoreError(e, OperationType.CREATE, bookingRef.path)
+      Result.failure(e)
+    }
+  }
+
+  /**
+   * Writes a 1-tap Dual-Band Mesh Extender installation request to Firestore `bookings`
+   * when weak rooms (RSSI < -72 dBm or < 50%) are detected in the Dead-Zone Detector.
+   */
+  suspend fun requestMeshExtenderInstallation(
+    userId: String,
+    customerName: String,
+    mobile: String,
+    weakRoomScans: List<RoomWifiScanResult>,
+    connectedSsid: String? = null,
+  ): Result<MeshExtenderRequestResult> {
+    val cleanUserId = userId.trim()
+    val cleanName = customerName.trim()
+    val cleanMobile = mobile.filter(Char::isDigit).takeLast(10)
+    if (weakRoomScans.isEmpty()) {
+      return Result.failure(IllegalArgumentException("Scan at least one weak room first."))
+    }
+    if (cleanName.length < 2 && cleanUserId.isBlank()) {
+      return Result.failure(IllegalArgumentException("Please enter your full name."))
+    }
+    if (cleanMobile.length != 10 && cleanUserId.isBlank()) {
+      return Result.failure(IllegalArgumentException("Please enter a valid 10-digit mobile number."))
+    }
+    val firestore =
+      db ?: return Result.failure(IllegalStateException("Firestore service is unavailable."))
+
+    val bookingRef = firestore.collection(COLLECTION_BOOKINGS).document()
+    val trackId = TrackingAndInvoiceHelper.generateTrackId("MESH")
+    val payload =
+      buildMeshExtenderPayload(
+        userId = cleanUserId,
+        customerName = cleanName.ifBlank { cleanUserId },
+        mobile = cleanMobile,
+        weakRoomScans = weakRoomScans,
+        connectedSsid = connectedSsid,
+        trackId = trackId,
+      )
+    val weakRoomLabels = weakRoomScans.map { it.reportDetailText }
+
+    return try {
+      bookingRef.set(payload).await()
+      Result.success(
+        MeshExtenderRequestResult(
+          bookingId = bookingRef.id,
+          trackId = trackId,
+          weakRooms = weakRoomLabels,
         )
       )
     } catch (e: CancellationException) {
@@ -977,6 +1040,49 @@ class BookingRepository(
               data[key]?.toString()?.filter(Char::isDigit)?.takeLast(10)?.takeIf { it.length == 10 }
             }
         return docMobiles.any { it == sessionMobile }
+      }
+    }
+
+    fun buildMeshExtenderPayload(
+      userId: String,
+      customerName: String,
+      mobile: String,
+      weakRoomScans: List<RoomWifiScanResult>,
+      connectedSsid: String? = null,
+      trackId: String = "",
+    ): Map<String, Any> {
+      val cleanUserId = userId.trim()
+      val cleanName = customerName.trim()
+      val cleanMobile = mobile.filter(Char::isDigit).takeLast(10)
+      val weakRoomsSummary = weakRoomScans.map { it.reportDetailText }
+      val weakRoomDetails =
+        weakRoomScans.map { scan ->
+          mapOf(
+            "room" to scan.room.displayName,
+            "rssiDbm" to scan.rssiDbm,
+            "signalPercent" to scan.signalPercent,
+            "linkSpeedMbps" to scan.linkSpeedMbps,
+            "bandLabel" to scan.shortBand,
+            "frequencyMhz" to scan.frequencyMhz,
+          )
+        }
+      return hashMapOf<String, Any>(
+        "type" to "mesh_extender",
+        "userId" to cleanUserId,
+        "customerName" to cleanName,
+        "fullName" to cleanName,
+        "mobile" to cleanMobile,
+        "weakRooms" to weakRoomsSummary,
+        "weakRoomDetails" to weakRoomDetails,
+        "status" to "pending",
+        "planPackage" to "OneClick Dual-Band Mesh Extender",
+        "technicianStatus" to ConnectionBooking.STATUS_AWAITING_TECHNICIAN,
+        "source" to KycDocumentTypes.APP_SOURCE,
+        "createdAt" to FieldValue.serverTimestamp(),
+        "updatedAt" to FieldValue.serverTimestamp(),
+      ).apply {
+        if (trackId.isNotBlank()) put("trackId", trackId)
+        if (!connectedSsid.isNullOrBlank()) put("ssid", connectedSsid.trim())
       }
     }
   }

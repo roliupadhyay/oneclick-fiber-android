@@ -34,6 +34,7 @@ import androidx.compose.material.icons.rounded.SupportAgent
 import androidx.compose.material.icons.rounded.TrackChanges
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material.icons.rounded.Widgets
+import androidx.compose.material.icons.rounded.WifiFind
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -68,11 +69,14 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.auth.OtpChannel
 import com.example.auth.VerifiedCustomerSession
+import com.example.data.AiRecommendedAction
 import com.example.data.CustomerAccountSummary
+import com.example.data.FiberSymptomPreset
 import com.example.data.KycDocumentSlot
 import com.example.data.OnuRouterStatus
 import com.example.data.OpticalPowerReading
 import com.example.data.PlanHealthStatus
+import com.example.ui.components.AiFiberEngineerCard
 import com.example.ui.components.AreaFiberMaintenanceCard
 import com.example.ui.components.BroadbandKycCard
 import com.example.ui.components.ChangeWifiSettingsDialog
@@ -81,6 +85,8 @@ import com.example.ui.components.LiveOpticalPowerCard
 import com.example.ui.components.LiveTechnicianTrackerCard
 import com.example.ui.components.NeighborRewardsSectionCard
 import com.example.ui.components.OneClickBackButton
+import com.example.ui.components.SmartCctvHubCard
+import com.example.ui.components.TurboGamingModeCard
 import com.example.ui.dashboard.CustomerDashboardUiState
 import com.example.ui.theme.VerificationErrorRed
 import com.example.ui.theme.VerificationSuccessEmerald
@@ -114,6 +120,15 @@ fun CustomerDashboardScreen(
   onClearKycImage: (KycDocumentSlot) -> Unit = {},
   onSubmitKycClick: () -> Unit = {},
   onRefreshWifiDevicesClick: () -> Unit = {},
+  onAskAiEngineer: (String) -> Unit = {},
+  onSelectAiSymptom: (FiberSymptomPreset) -> Unit = {},
+  onSubmitAiRebootRouter: () -> Unit = {},
+  onToggleGamingMode: (Boolean) -> Unit = {},
+  onMeasurePingClick: () -> Unit = {},
+  onAddCctvCamera: (cameraName: String, location: String, streamUrl: String) -> Unit = { _, _, _ -> },
+  onDeleteCctvCamera: (cameraId: String) -> Unit = {},
+  onClearCctvError: () -> Unit = {},
+  onOpenWifiRadarClick: () -> Unit = {},
   onLogoutClick: () -> Unit,
   onBackClick: () -> Unit = {},
   modifier: Modifier = Modifier,
@@ -277,6 +292,52 @@ fun CustomerDashboardScreen(
             onClearWifiCommandFeedback()
             isWifiDialogOpen = true
           },
+        )
+
+        AiFiberEngineerCard(
+          telemetry = dashboardState.telemetrySnapshot,
+          aiState = dashboardState.aiEngineerState,
+          latestRebootCommand = dashboardState.latestRebootCommand,
+          isSubmittingAutoFix =
+            dashboardState.isSubmittingAiAutoFix ||
+              dashboardState.isSubmittingRefreshCommand ||
+              dashboardState.isSubmittingGamingMode,
+          autoFixError = dashboardState.aiAutoFixError,
+          onAskQuestion = onAskAiEngineer,
+          onSelectSymptom = onSelectAiSymptom,
+          onTriggerAutoFix = { action ->
+            when (action) {
+              AiRecommendedAction.REBOOT_ROUTER -> onSubmitAiRebootRouter()
+              AiRecommendedAction.REFRESH_ROUTER -> onRefreshWifiDevicesClick()
+              AiRecommendedAction.ENABLE_GAMING_MODE -> onToggleGamingMode(true)
+              AiRecommendedAction.RAISE_TECH_TICKET ->
+                onBookFiberTechnicianClick(dashboardState.liveOpticalPower)
+              AiRecommendedAction.RENEW_PLAN -> onRenewPlanClick()
+              AiRecommendedAction.NONE -> Unit
+            }
+          },
+        )
+
+        TurboGamingModeCard(
+          isGamingModeEnabled = dashboardState.isGamingModeEnabled,
+          isSubmittingToggle = dashboardState.isSubmittingGamingMode,
+          latestGamingCommand = dashboardState.latestGamingModeCommand,
+          toggleError = dashboardState.gamingModeError,
+          pingResult = dashboardState.pingResult,
+          isMeasuringPing = dashboardState.isMeasuringPing,
+          onToggleGamingMode = onToggleGamingMode,
+          onMeasurePingClick = onMeasurePingClick,
+        )
+
+        DashboardWifiDeadZoneCard(onOpenWifiRadarClick = onOpenWifiRadarClick)
+
+        SmartCctvHubCard(
+          cameras = dashboardState.cctvCameras,
+          isSavingCamera = dashboardState.isSavingCctvCamera,
+          cctvError = dashboardState.cctvError,
+          onAddCamera = onAddCctvCamera,
+          onDeleteCamera = onDeleteCctvCamera,
+          onClearCctvError = onClearCctvError,
         )
 
         // Live Technician Assignment Tracker + 4-Digit Safe Completion OTP (only real Firestore records)
@@ -837,6 +898,79 @@ private fun ActivePlanHealthCard(
             }
           }
         }
+      }
+    }
+  }
+}
+
+@Composable
+private fun DashboardWifiDeadZoneCard(
+  onOpenWifiRadarClick: () -> Unit,
+) {
+  val colorScheme = MaterialTheme.colorScheme
+  Surface(
+    shape = RoundedCornerShape(22.dp),
+    color = colorScheme.surface,
+    border = BorderStroke(1.25.dp, colorScheme.primary.copy(alpha = 0.28f)),
+    tonalElevation = 2.dp,
+    modifier = Modifier.fillMaxWidth().testTag("dashboard_wifi_dead_zone_card"),
+  ) {
+    Column(
+      modifier = Modifier.fillMaxWidth().padding(18.dp),
+      verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+      ) {
+        Surface(
+          shape = RoundedCornerShape(14.dp),
+          color = colorScheme.primaryContainer,
+          modifier = Modifier.size(44.dp),
+        ) {
+          Box(contentAlignment = Alignment.Center) {
+            Icon(
+              imageVector = Icons.Rounded.WifiFind,
+              contentDescription = null,
+              tint = colorScheme.primary,
+              modifier = Modifier.size(24.dp),
+            )
+          }
+        }
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+          Text(
+            text = stringResource(id = R.string.home_wifi_radar_title),
+            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+            color = colorScheme.onSurface,
+          )
+          Text(
+            text = stringResource(id = R.string.home_wifi_radar_subtitle),
+            style = MaterialTheme.typography.bodySmall,
+            color = colorScheme.onSurfaceVariant,
+          )
+        }
+      }
+
+      Button(
+        onClick = onOpenWifiRadarClick,
+        shape = RoundedCornerShape(14.dp),
+        colors =
+          ButtonDefaults.buttonColors(
+            containerColor = colorScheme.primary,
+            contentColor = colorScheme.onPrimary,
+          ),
+        modifier = Modifier.fillMaxWidth().height(48.dp).testTag("dashboard_wifi_dead_zone_button"),
+      ) {
+        Icon(
+          imageVector = Icons.Rounded.WifiFind,
+          contentDescription = null,
+          modifier = Modifier.size(18.dp),
+        )
+        Spacer(modifier = Modifier.size(8.dp))
+        Text(
+          text = stringResource(id = R.string.home_wifi_radar_button),
+          style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+        )
       }
     }
   }

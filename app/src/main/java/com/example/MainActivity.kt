@@ -148,6 +148,7 @@ class MainActivity : ComponentActivity() {
 
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
+    com.example.firebase.configureAppCheck(this, intent)
     runCatching { FirebaseProvider.ensureInitialized(applicationContext) }
     runCatching { NotificationHelper.ensureHighPriorityChannel(this) }
     if (NotificationHelper.shouldOpenNotices(intent)) {
@@ -1262,11 +1263,32 @@ class MainActivity : ComponentActivity() {
                 }
 
                 "WIFI_RADAR" -> {
+                  val summary = dashboardUiState.summary
+                  val session = activeSession
+                  val resolvedUserId =
+                    summary.userId.ifBlank { session?.customerId.orEmpty() }.trim()
+                  val resolvedCustomerName = summary.customerName.trim()
+                  val resolvedMobile =
+                    summary.mobile
+                      .ifBlank {
+                        if (session != null && session.channel != OtpChannel.EMAIL) {
+                          session.identifier
+                        } else {
+                          ""
+                        }
+                      }
+                      .trim()
                   WifiRadarScreen(
                     uiState = wifiRadarUiState,
+                    customerUserId = resolvedUserId,
+                    customerName = resolvedCustomerName,
+                    customerMobile = resolvedMobile,
                     onStartMonitoring = wifiRadarViewModel::startMonitoring,
                     onStopMonitoring = wifiRadarViewModel::stopMonitoring,
                     onRefreshNow = wifiRadarViewModel::refreshImmediately,
+                    onScanRoomClick = wifiRadarViewModel::scanRoom,
+                    onClearRoomScansClick = wifiRadarViewModel::clearRoomScans,
+                    onRequestMeshExtenderClick = wifiRadarViewModel::requestMeshExtenderInstallation,
                     onBackClick = ::navigateBack,
                   )
                 }
@@ -1516,6 +1538,18 @@ class MainActivity : ComponentActivity() {
                       onClearKycImage = dashboardViewModel::clearKycImage,
                       onSubmitKycClick = dashboardViewModel::submitBroadbandKyc,
                       onRefreshWifiDevicesClick = dashboardViewModel::refreshConnectedDevices,
+                      onAskAiEngineer = dashboardViewModel::askAiFiberEngineer,
+                      onSelectAiSymptom = dashboardViewModel::diagnoseSymptom,
+                      onSubmitAiRebootRouter = dashboardViewModel::submitAiRebootRouter,
+                      onToggleGamingMode = dashboardViewModel::toggleGamingMode,
+                      onMeasurePingClick = dashboardViewModel::measureLivePing,
+                      onAddCctvCamera = dashboardViewModel::addCctvCamera,
+                      onDeleteCctvCamera = dashboardViewModel::deleteCctvCamera,
+                      onClearCctvError = dashboardViewModel::clearCctvError,
+                      onOpenWifiRadarClick = {
+                        setPreviousScreen(AppScreen.DASHBOARD)
+                        setCurrentScreen(AppScreen.WIFI_RADAR)
+                      },
                       onLogoutClick = {
                         performFullLogout(
                           departingSession = activeSession,
@@ -1812,6 +1846,28 @@ class MainActivity : ComponentActivity() {
                     isSubmittingRefreshCommand = dashboardUiState.isSubmittingRefreshCommand,
                     refreshCommandError = dashboardUiState.refreshCommandError,
                     onRefreshWifiDevicesClick = dashboardViewModel::refreshConnectedDevices,
+                    telemetrySnapshot = dashboardUiState.telemetrySnapshot,
+                    aiEngineerState = dashboardUiState.aiEngineerState,
+                    latestRebootCommand = dashboardUiState.latestRebootCommand,
+                    isSubmittingAiAutoFix = dashboardUiState.isSubmittingAiAutoFix,
+                    aiAutoFixError = dashboardUiState.aiAutoFixError,
+                    onAskAiEngineer = dashboardViewModel::askAiFiberEngineer,
+                    onSelectAiSymptom = dashboardViewModel::diagnoseSymptom,
+                    onSubmitAiRebootRouter = dashboardViewModel::submitAiRebootRouter,
+                    isGamingModeEnabled = dashboardUiState.isGamingModeEnabled,
+                    isSubmittingGamingMode = dashboardUiState.isSubmittingGamingMode,
+                    latestGamingModeCommand = dashboardUiState.latestGamingModeCommand,
+                    gamingModeError = dashboardUiState.gamingModeError,
+                    pingResult = dashboardUiState.pingResult,
+                    isMeasuringPing = dashboardUiState.isMeasuringPing,
+                    onToggleGamingMode = dashboardViewModel::toggleGamingMode,
+                    onMeasurePingClick = dashboardViewModel::measureLivePing,
+                    cctvCameras = dashboardUiState.cctvCameras,
+                    isSavingCctvCamera = dashboardUiState.isSavingCctvCamera,
+                    cctvError = dashboardUiState.cctvError,
+                    onAddCctvCamera = dashboardViewModel::addCctvCamera,
+                    onDeleteCctvCamera = dashboardViewModel::deleteCctvCamera,
+                    onClearCctvError = dashboardViewModel::clearCctvError,
                   )
                 }
               }

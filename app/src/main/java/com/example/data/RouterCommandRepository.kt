@@ -10,14 +10,30 @@ import kotlinx.coroutines.tasks.await
 import java.util.Date
 
 /**
- * Customer-scoped Firestore bridge for remote Wi-Fi SSID/password updates via `router_commands`.
+ * Customer-scoped Firestore bridge for remote ONT/router actions via `router_commands`
+ * (`update_wifi`, `refresh_router`, `reboot_router`, `set_gaming_mode`).
  * Strictly uses `whereEqualTo("userId", currentUserId)` with zero OLT/ACS IP or credential exposure.
  */
 class RouterCommandRepository(
   private val firestore: FirebaseFirestore?,
 ) {
 
-  fun observeLatestWifiCommand(userId: String): Flow<WifiRouterCommandStatus?> = callbackFlow {
+  fun observeLatestWifiCommand(userId: String): Flow<WifiRouterCommandStatus?> =
+    observeLatestCommandByAction(userId, WifiRouterCommandStatus.ACTION_UPDATE_WIFI)
+
+  fun observeLatestRefreshCommand(userId: String): Flow<WifiRouterCommandStatus?> =
+    observeLatestCommandByAction(userId, WifiRouterCommandStatus.ACTION_REFRESH_ROUTER)
+
+  fun observeLatestRebootCommand(userId: String): Flow<WifiRouterCommandStatus?> =
+    observeLatestCommandByAction(userId, WifiRouterCommandStatus.ACTION_REBOOT_ROUTER)
+
+  fun observeLatestGamingModeCommand(userId: String): Flow<WifiRouterCommandStatus?> =
+    observeLatestCommandByAction(userId, WifiRouterCommandStatus.ACTION_SET_GAMING_MODE)
+
+  fun observeLatestCommandByAction(
+    userId: String,
+    expectedAction: String,
+  ): Flow<WifiRouterCommandStatus?> = callbackFlow {
     val cleanUserId = userId.trim()
     val db = firestore
     if (db == null || cleanUserId.isBlank()) {
@@ -29,43 +45,7 @@ class RouterCommandRepository(
     val registration =
       db.collection(WifiRouterCommandStatus.COLLECTION_ROUTER_COMMANDS)
         .whereEqualTo("userId", cleanUserId)
-        .limit(20)
-        .addSnapshotListener { snapshot, error ->
-          if (error != null) {
-            handleFirestoreError(
-              error,
-              OperationType.LIST,
-              WifiRouterCommandStatus.COLLECTION_ROUTER_COMMANDS,
-            )
-            return@addSnapshotListener
-          }
-
-          val latest =
-            snapshot?.documents
-              ?.mapNotNull { doc ->
-                WifiRouterCommandStatus.fromFirestoreDoc(doc.id, doc.data)
-              }
-              ?.filter { it.userId.equals(cleanUserId, ignoreCase = true) }
-              ?.maxByOrNull { it.sortTimestampMillis }
-          trySend(latest)
-        }
-
-    awaitClose { registration.remove() }
-  }
-
-  fun observeLatestRefreshCommand(userId: String): Flow<WifiRouterCommandStatus?> = callbackFlow {
-    val cleanUserId = userId.trim()
-    val db = firestore
-    if (db == null || cleanUserId.isBlank()) {
-      trySend(null)
-      awaitClose {}
-      return@callbackFlow
-    }
-
-    val registration =
-      db.collection(WifiRouterCommandStatus.COLLECTION_ROUTER_COMMANDS)
-        .whereEqualTo("userId", cleanUserId)
-        .limit(20)
+        .limit(30)
         .addSnapshotListener { snapshot, error ->
           if (error != null) {
             handleFirestoreError(
@@ -82,7 +62,7 @@ class RouterCommandRepository(
                 WifiRouterCommandStatus.fromFirestoreDoc(
                   id = doc.id,
                   data = doc.data,
-                  expectedAction = WifiRouterCommandStatus.ACTION_REFRESH_ROUTER,
+                  expectedAction = expectedAction,
                 )
               }
               ?.filter { it.userId.equals(cleanUserId, ignoreCase = true) }
@@ -96,6 +76,40 @@ class RouterCommandRepository(
   suspend fun submitRefreshRouterCommand(
     userId: String,
     ontSerial: String,
+  ): Result<WifiRouterCommandStatus> =
+    submitSimpleActionCommand(
+      userId = userId,
+      ontSerial = ontSerial,
+      action = WifiRouterCommandStatus.ACTION_REFRESH_ROUTER,
+    )
+
+  suspend fun submitRebootRouterCommand(
+    userId: String,
+    ontSerial: String,
+  ): Result<WifiRouterCommandStatus> =
+    submitSimpleActionCommand(
+      userId = userId,
+      ontSerial = ontSerial,
+      action = WifiRouterCommandStatus.ACTION_REBOOT_ROUTER,
+    )
+
+  suspend fun submitGamingModeCommand(
+    userId: String,
+    ontSerial: String,
+    enabled: Boolean,
+  ): Result<WifiRouterCommandStatus> =
+    submitSimpleActionCommand(
+      userId = userId,
+      ontSerial = ontSerial,
+      action = WifiRouterCommandStatus.ACTION_SET_GAMING_MODE,
+      enabled = enabled,
+    )
+
+  private suspend fun submitSimpleActionCommand(
+    userId: String,
+    ontSerial: String,
+    action: String,
+    enabled: Boolean? = null,
   ): Result<WifiRouterCommandStatus> {
     val cleanUserId = userId.trim()
     if (cleanUserId.isBlank()) {
@@ -113,10 +127,14 @@ class RouterCommandRepository(
       hashMapOf<String, Any>(
         "userId" to cleanUserId,
         "ontSerial" to cleanOntSerial,
-        "action" to WifiRouterCommandStatus.ACTION_REFRESH_ROUTER,
+        "action" to action,
         "status" to WifiRouterCommandStatus.STATUS_PENDING,
         "createdAt" to FieldValue.serverTimestamp(),
-      )
+      ).apply {
+        if (enabled != null) {
+          put("enabled", enabled)
+        }
+      }
 
     return try {
       val docRef =
@@ -128,7 +146,8 @@ class RouterCommandRepository(
           id = docRef.id,
           userId = cleanUserId,
           ontSerial = cleanOntSerial,
-          action = WifiRouterCommandStatus.ACTION_REFRESH_ROUTER,
+          action = action,
+          enabled = enabled,
           status = WifiRouterCommandStatus.STATUS_PENDING,
           createdAt = Date(),
         ),

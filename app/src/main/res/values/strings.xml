@@ -329,27 +329,38 @@
     <string name="router_guide_heading">Offline Router Troubleshooting Guide</string>
     <string name="router_guide_raise_ticket">Still Facing Issue? Raise Support Ticket</string>
 
-    <!-- Live Wi-Fi Signal Strength Radar & Best Router Spot Finder -->
-    <string name="home_wifi_radar_title">📡 Wi-Fi Signal Radar</string>
-    <string name="home_wifi_radar_subtitle">Check room signal (dBm), 5 GHz vs 2.4 GHz band &amp; best router spot</string>
-    <string name="home_wifi_radar_button">Open Signal Radar</string>
-    <string name="wifi_radar_screen_title">Wi-Fi Signal Radar</string>
-    <string name="wifi_radar_screen_subtitle">Live 1s room analyzer &amp; router spot finder</string>
+    <!-- Live Wi-Fi Dead-Zone Detector & Mesh Finder -->
+    <string name="home_wifi_radar_title">📡 Smart Wi-Fi Dead-Zone Detector</string>
+    <string name="home_wifi_radar_subtitle">Scan rooms for weak RSSI (&lt; -72 dBm), 2.4/5 GHz band &amp; Mesh Finder</string>
+    <string name="home_wifi_radar_button">Open Dead-Zone Detector</string>
+    <string name="wifi_radar_screen_title">Smart Wi-Fi Dead-Zone Detector</string>
+    <string name="wifi_radar_screen_subtitle">Live RSSI (dBm), 2.4/5 GHz Analyzer &amp; Mesh Finder</string>
     <string name="wifi_radar_ssid_label">Connected Wi-Fi (SSID)</string>
     <string name="wifi_radar_band_label">Frequency Band</string>
     <string name="wifi_radar_speed_label">Link Speed</string>
     <string name="wifi_radar_signal_label">Signal Strength</string>
-    <string name="wifi_radar_ssid_permission_needed">Location needed to read SSID</string>
+    <string name="wifi_radar_ssid_permission_needed">Location needed for SSID &amp; Wi-Fi scan</string>
     <string name="wifi_radar_ssid_location_off">Enable GPS/Location for SSID</string>
     <string name="wifi_radar_ssid_unavailable">Not Connected</string>
-    <string name="wifi_radar_grant_location_title">Show Connected Wi-Fi Name (SSID)</string>
-    <string name="wifi_radar_grant_location_body">Android requires Location permission to read the connected Wi-Fi network name. Signal strength (dBm) and link speed still update live below.</string>
-    <string name="wifi_radar_grant_location_button">Allow Location for SSID</string>
+    <string name="wifi_radar_grant_location_title">Enable Precise Wi-Fi Dead-Zone Reading</string>
+    <string name="wifi_radar_grant_location_body">Android requires Fine Location permission so OneClick Fiber can read your connected Wi-Fi name (SSID), frequency band, and room RSSI accurately.</string>
+    <string name="wifi_radar_grant_location_button">Allow Location Permission</string>
     <string name="wifi_radar_open_wifi_settings">Open Wi-Fi Settings</string>
     <string name="wifi_radar_tips_heading">Best Router Placement Tips</string>
     <string name="wifi_radar_tip_1">Place dual-band router centrally at waist/chest height away from thick concrete walls or microwaves.</string>
     <string name="wifi_radar_tip_2">Use 5 GHz Ultra-Fast in the same room (-30 to -55 dBm) for 4K streaming and low-latency gaming.</string>
-    <string name="wifi_radar_tip_3">Switch to 2.4 GHz Long-Range in far bedrooms when signal drops below -71 dBm.</string>
+    <string name="wifi_radar_tip_3">Switch to 2.4 GHz Long-Range or add a Mesh Extender when room signal drops below -72 dBm (&lt; 50%).</string>
+    <string name="wifi_deadzone_scanner_title">Room-by-Room Wi-Fi Coverage Report</string>
+    <string name="wifi_deadzone_scanner_subtitle">Walk to each room and tap 📍 Scan Room to find weak zones (&lt; -72 dBm or &lt; 50%)</string>
+    <string name="wifi_deadzone_scan_room_cta">📍 Scan Room</string>
+    <string name="wifi_deadzone_rescan_room_cta">🔄 Re-scan</string>
+    <string name="wifi_deadzone_clear_scans">Reset Scans</string>
+    <string name="wifi_mesh_rec_title">🚀 Fix Dead-Zone with OneClick Dual-Band Mesh Extender</string>
+    <string name="wifi_mesh_rec_subtitle">Weak Wi-Fi detected in %1$d room(s). Add a OneClick Dual-Band Mesh node for seamless full-home 5 GHz &amp; 2.4 GHz roaming.</string>
+    <string name="wifi_mesh_request_button">Request Mesh Extender Installation</string>
+    <string name="wifi_mesh_requesting_button">Submitting Request…</string>
+    <string name="wifi_mesh_requested_title">Mesh Extender Installation Requested!</string>
+    <string name="wifi_mesh_requested_body">Tracking ID: %1$s • Our technician will call you shortly to install your Dual-Band Mesh Extender.</string>
 
     <!-- Home Screen Expiry Countdown Widget -->
     <string name="widget_expiry_title">OneClick Fiber Plan Countdown</string>
@@ -399,7 +410,6 @@
     <string name="project_id">oneclick-internet</string>
     <string name="gcm_defaultSenderId">946474977733</string>
     <string name="google_storage_bucket">oneclick-internet.firebasestorage.app</string>
-    <string name="firestore_database_id">(default)</string>
 
     <!-- Website-Synced Home Sections: Google Reviews, Neighbor Rewards & Red LOS Self-Check -->
     <string name="google_reviews_rating_text">4.8 ★ out of 5</string>
@@ -523,4 +533,40 @@
     <string name="broadband_kyc_submitted_body">Our verification team is reviewing your Live Photo and ID Proof. Your status will update to Verified shortly.</string>
     <string name="broadband_kyc_reupload_button">Update / Re-upload Documents</string>
     <string name="broadband_kyc_clear_photo_desc">Remove %1$s</string>
+
+    <!-- AI Fiber Engineer (Auto-Diagnose & Self-Heal Assistant) -->
+    <string name="ai_engineer_title">🤖 AI Fiber Engineer</string>
+    <string name="ai_engineer_subtitle">Auto-diagnose live OLT signal, Wi-Fi devices &amp; plan status in English + Hindi</string>
+    <string name="ai_engineer_badge">GEMINI AI</string>
+    <string name="ai_engineer_input_hint">Ask anything (e.g. Why is ping high in BGMI?)</string>
+    <string name="ai_engineer_ask_button">Ask AI</string>
+    <string name="ai_engineer_analyzing">Analyzing live OLT signal &amp; Wi-Fi telemetry…</string>
+    <string name="ai_engineer_autofix_running">Applying 1-Tap Auto-Fix…</string>
+    <string name="ai_engineer_open_sheet_button">Open Full AI Assistant</string>
+
+    <!-- Turbo Gaming & WFH Low-Ping Priority Mode -->
+    <string name="gaming_mode_title">🎮 Turbo Gaming &amp; WFH Mode</string>
+    <string name="gaming_mode_subtitle">QoS low-latency priority for online gaming &amp; video calls</string>
+    <string name="gaming_mode_ping_label">Live Ping</string>
+    <string name="gaming_mode_test_ping">Test Ping</string>
+    <string name="gaming_mode_testing_ping">Testing…</string>
+    <string name="gaming_mode_toggle_on">Turbo Priority ON</string>
+    <string name="gaming_mode_toggle_off">Standard Mode</string>
+
+    <!-- My Home & Shop CCTV Live Hub -->
+    <string name="cctv_hub_title">📹 Smart CCTV Cameras</string>
+    <string name="cctv_hub_subtitle">Save &amp; watch your Home &amp; Shop IP cameras live inside the app</string>
+    <string name="cctv_add_button">Add Camera</string>
+    <string name="cctv_empty_title">No CCTV cameras saved yet</string>
+    <string name="cctv_empty_subtitle">Add your Home or Shop camera stream URL (HLS, MJPEG, RTSP, or camera web feed) to view live in a clean grid.</string>
+    <string name="cctv_dialog_add_title">Add Smart CCTV Camera</string>
+    <string name="cctv_field_name">Camera Name</string>
+    <string name="cctv_field_name_hint">e.g. Main Gate / Cash Counter</string>
+    <string name="cctv_field_location">Location</string>
+    <string name="cctv_field_location_hint">e.g. Home Entrance / Shop</string>
+    <string name="cctv_field_url">Stream URL</string>
+    <string name="cctv_field_url_hint">https://, http://, or rtsp:// stream URL</string>
+    <string name="cctv_save_button">Save Camera</string>
+    <string name="cctv_watch_live_button">Watch Live</string>
+    <string name="cctv_delete_desc">Remove camera</string>
 </resources>

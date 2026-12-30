@@ -28,10 +28,69 @@ enum class WifiSignalTier {
   DISCONNECTED,
 }
 
+enum class WifiScanRoom(val displayName: String) {
+  LIVING_ROOM("Living Room"),
+  MASTER_BEDROOM("Master Bedroom"),
+  BEDROOM_2("Bedroom 2"),
+  KITCHEN("Kitchen"),
+  BALCONY("Balcony"),
+}
+
+enum class RoomSignalStatus(val label: String) {
+  STRONG("Strong"),
+  FAIR("Fair"),
+  WEAK_DEAD_ZONE("Dead-Zone"),
+}
+
+data class RoomWifiScanResult(
+  val room: WifiScanRoom,
+  val rssiDbm: Int,
+  val signalPercent: Int,
+  val linkSpeedMbps: Int,
+  val bandLabel: String,
+  val frequencyMhz: Int,
+  val scannedAtMillis: Long = System.currentTimeMillis(),
+) {
+  val isWeakOrDeadZone: Boolean
+    get() = isDeadZoneSignal(rssiDbm = rssiDbm, signalPercent = signalPercent)
+
+  val status: RoomSignalStatus
+    get() =
+      when {
+        isWeakOrDeadZone -> RoomSignalStatus.WEAK_DEAD_ZONE
+        rssiDbm >= -58 && signalPercent >= 75 -> RoomSignalStatus.STRONG
+        else -> RoomSignalStatus.FAIR
+      }
+
+  val shortBand: String
+    get() =
+      when {
+        frequencyMhz >= 5925 -> "6 GHz"
+        frequencyMhz in 4900..5924 -> "5 GHz"
+        frequencyMhz in 2400..2500 -> "2.4 GHz"
+        bandLabel.contains("5 GHz") -> "5 GHz"
+        bandLabel.contains("2.4 GHz") -> "2.4 GHz"
+        else -> bandLabel
+      }
+
+  val reportDetailText: String
+    get() = "${room.displayName} ($rssiDbm dBm, $signalPercent%, $shortBand)"
+
+  companion object {
+    const val WEAK_RSSI_THRESHOLD_DBM = -72
+    const val WEAK_PERCENT_THRESHOLD = 50
+
+    fun isDeadZoneSignal(rssiDbm: Int, signalPercent: Int): Boolean {
+      return rssiDbm < WEAK_RSSI_THRESHOLD_DBM || signalPercent < WEAK_PERCENT_THRESHOLD
+    }
+  }
+}
+
 data class WifiSignalReading(
   val isWifiEnabled: Boolean = false,
   val isConnected: Boolean = false,
   val ssid: String? = null,
+  val hasLocationPermission: Boolean = false,
   val needsLocationPermissionForSsid: Boolean = false,
   val isLocationServiceDisabled: Boolean = false,
   val frequencyMhz: Int = 0,
@@ -42,7 +101,17 @@ data class WifiSignalReading(
   val qualityTier: WifiSignalTier = WifiSignalTier.DISCONNECTED,
   val adviceText: String = "Turn on Wi-Fi and connect to your OneClick Fiber router for live readings.",
   val updatedAtMillis: Long = System.currentTimeMillis(),
-)
+) {
+  val shortBandLabel: String
+    get() =
+      when {
+        !isConnected -> "Offline"
+        frequencyMhz >= 5925 -> "6 GHz"
+        frequencyMhz in 4900..5924 -> "5 GHz"
+        frequencyMhz in 2400..2500 -> "2.4 GHz"
+        else -> "Detecting"
+      }
+}
 
 object WifiRadarHelper {
   private const val TAG = "WifiRadarHelper"
@@ -184,6 +253,7 @@ object WifiRadarHelper {
         isWifiEnabled = isWifiEnabled,
         isConnected = false,
         ssid = null,
+        hasLocationPermission = hasLocPerm,
         needsLocationPermissionForSsid = !hasLocPerm,
         isLocationServiceDisabled = hasLocPerm && !locEnabled,
         frequencyMhz = 0,
@@ -206,6 +276,7 @@ object WifiRadarHelper {
       isWifiEnabled = isWifiEnabled || hasWifiTransport,
       isConnected = true,
       ssid = parsedSsid,
+      hasLocationPermission = hasLocPerm,
       needsLocationPermissionForSsid = missingSsidDueToPermission,
       isLocationServiceDisabled = missingSsidDueToLocationOff,
       frequencyMhz = freq,
