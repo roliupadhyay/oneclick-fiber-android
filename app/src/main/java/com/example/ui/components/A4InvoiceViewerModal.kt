@@ -467,7 +467,7 @@ fun A4InvoiceViewerModal(
                 )
                 Text("Plan / Service: ${payment.displayItemDescription}", style = MaterialTheme.typography.bodyMedium)
                 Text(
-                  "Amount: ${payment.displayAmountFormatted} (No Extra GST)",
+                  "Amount: ${payment.displayAmountFormatted} (All-Inclusive)",
                   style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                 )
                 Text("Gateway: ${payment.displayPaymentMode}", style = MaterialTheme.typography.bodySmall)

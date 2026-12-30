@@ -183,9 +183,13 @@ class OnuStatusRepository(
         return@withContext Result.failure(IllegalArgumentException("ONU MAC address is missing."))
       }
 
+      val cleanBase = baseUrl.trim().trimEnd('/')
+      if (cleanBase.isBlank()) {
+        return@withContext Result.failure(IllegalStateException("Live router telemetry endpoint is disabled."))
+      }
+
       val url =
-        baseUrl
-          .trimEnd('/')
+        cleanBase
           .toHttpUrlOrNull()
           ?.newBuilder()
           ?.addPathSegment("api")
@@ -231,7 +235,7 @@ class OnuStatusRepository(
     }
 
   companion object {
-    const val DEFAULT_VPS_BASE_URL = "http://45.195.129.231:8000"
+    const val DEFAULT_VPS_BASE_URL = ""
 
     private val defaultClient: OkHttpClient by lazy {
       OkHttpClient.Builder()

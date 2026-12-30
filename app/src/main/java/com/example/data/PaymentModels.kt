@@ -283,7 +283,7 @@ data class PaymentRecord(
       when {
         isGatewayTest -> "Gateway Test"
         isExtraBill && billType.isNotBlank() -> billType.trim()
-        isExtraBill -> "Operator-Issued Extra Bill"
+        isExtraBill -> "Operator-Issued Add-on Bill"
         billType.isNotBlank() -> billType.trim()
         else -> "Fiber Broadband Plan"
       }

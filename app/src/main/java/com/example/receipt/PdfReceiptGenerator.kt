@@ -530,7 +530,7 @@ object PdfReceiptGenerator {
     val col3 = margin + contentWidth * 0.485f // Duration (60pt)
     val col4 = margin + contentWidth * 0.605f // Plan Rate (66pt)
     val col5 = margin + contentWidth * 0.715f // Discount (60pt)
-    val col6 = margin + contentWidth * 0.865f // Extra GST (82pt)
+    val col6 = margin + contentWidth * 0.865f // GST (82pt)
     val col7 = rightX // Total Amount (74pt)
 
     val thHeight = 32f
@@ -566,7 +566,7 @@ object PdfReceiptGenerator {
     canvas.drawText("(₹)", (col3 + col4) / 2f, cursorY + 23.5f, thPaint)
     canvas.drawText("Discount", (col4 + col5) / 2f, cursorY + 13.5f, thPaint)
     canvas.drawText("(₹)", (col4 + col5) / 2f, cursorY + 23.5f, thPaint)
-    canvas.drawText("Extra GST", (col5 + col6) / 2f, cursorY + 19f, thPaint)
+    canvas.drawText("GST", (col5 + col6) / 2f, cursorY + 19f, thPaint)
     canvas.drawText("Total Amount", (col6 + col7) / 2f, cursorY + 13.5f, thPaint)
     canvas.drawText("(₹)", (col6 + col7) / 2f, cursorY + 23.5f, thPaint)
 
@@ -654,9 +654,9 @@ object PdfReceiptGenerator {
       tdCenter,
     )
 
-    // Extra GST
+    // Inclusive Tax
     canvas.drawText(
-      "No Extra GST",
+      "All-Inclusive",
       (col5 + col6) / 2f,
       rowMidY - 4.2f,
       Paint(tdCenter).apply {
@@ -771,7 +771,7 @@ object PdfReceiptGenerator {
     canvas.drawRoundRect(verifyRect, 5f, 5f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = COLOR_BG_LAVENDER })
     canvas.drawRoundRect(verifyRect, 5f, 5f, softBorderPaint)
 
-    val verifyLine1 = "Payment Status: $statusText  •  Final All-Inclusive Price (No Extra GST)"
+    val verifyLine1 = "Payment Status: $statusText  •  Final All-Inclusive Price"
     val verifyLine2 = "Txn ID: ${payment.displayTxnId}  •  Mode: ${payment.displayPaymentMode}"
     val vPaint1 =
       Paint(Paint.ANTI_ALIAS_FLAG).apply {

@@ -35,6 +35,9 @@ data class OtpSendResult(
   val channel: OtpChannel,
   val identifier: String,
   val message: String,
+  val customerName: String = "",
+  val maskedMobile: String = "",
+  val resolvedUserId: String = "",
 )
 
 data class VerifiedCustomerSession(
@@ -67,6 +70,15 @@ object OtpAuthClient {
 
   fun clearPendingState() {
     lastVerificationId = null
+  }
+
+  fun maskMobile(mobile: String): String {
+    val digits = mobile.filter(Char::isDigit).takeLast(10)
+    return if (digits.length >= 4) {
+      "+91 ••••••${digits.takeLast(4)}"
+    } else {
+      "your registered mobile"
+    }
   }
 
   suspend fun lookupCustomer(context: Context, identifierInput: String): Result<FoundCustomerRecord> {
@@ -262,13 +274,19 @@ object OtpAuthClient {
       }
 
       val serverResult = postJson(CUSTOMER_OTP_ENDPOINT, payload)
+      val masked = maskMobile(customer.mobile)
       if (serverResult.isSuccess || db != null) {
+        val serverMessage =
+          serverResult.getOrNull()?.optString("message")?.takeIf { it.isNotBlank() }
         Result.success(
           OtpSendResult(
             requestId = cleanIdentifier,
             channel = channel,
             identifier = cleanIdentifier,
-            message = "6-digit OTP sent successfully via Firebase Phone Auth & Email OTP.",
+            message = serverMessage ?: "6-digit OTP sent to $masked.",
+            customerName = customer.customerName,
+            maskedMobile = masked,
+            resolvedUserId = customer.userId,
           )
         )
       } else {
@@ -295,13 +313,47 @@ object OtpAuthClient {
 
       var verifiedUserId: String? = null
 
-      if (db != null) {
-        val targets = listOf(
-          cleanIdentifier,
-          cleanIdentifier.filter(Char::isDigit).takeLast(10),
-          "+91${cleanIdentifier.filter(Char::isDigit).takeLast(10)}",
-          cleanIdentifier.lowercase(Locale.US)
-        ).filter(String::isNotBlank).distinct()
+      // 1. Verify strictly via /api/customer-otp first
+      val verifyPayload = JSONObject().apply {
+        put("action", "verify")
+        put("identifier", cleanIdentifier)
+        put("otp", cleanOtp)
+      }
+      val serverResult = postJson(CUSTOMER_OTP_ENDPOINT, verifyPayload)
+      if (serverResult.isSuccess) {
+        val json = serverResult.getOrThrow()
+        val explicitReject =
+          (json.has("verified") && !json.optBoolean("verified", true)) ||
+            (json.has("success") && !json.optBoolean("success", true))
+        if (explicitReject) {
+          val msg = json.optString("message").ifBlank { json.optString("error") }
+            .ifBlank { "Incorrect or expired OTP. Please try again." }
+          return@withContext Result.failure(IllegalStateException(msg))
+        }
+        verifiedUserId = json.optString("userId").ifBlank { null }
+      } else {
+        val errMsg = serverResult.exceptionOrNull()?.message.orEmpty()
+        if (errMsg.contains("HTTP 400") || errMsg.contains("HTTP 401") || errMsg.contains("HTTP 403") ||
+          errMsg.contains("invalid", ignoreCase = true) ||
+          errMsg.contains("incorrect", ignoreCase = true) ||
+          errMsg.contains("expired", ignoreCase = true)
+        ) {
+          return@withContext Result.failure(
+            serverResult.exceptionOrNull()
+              ?: IllegalStateException("Incorrect or expired OTP. Please try again.")
+          )
+        }
+      }
+
+      // 2. Check Firestore otp_sessions only if server endpoint was unreachable or omitted userId
+      if (verifiedUserId == null && db != null) {
+        val digitsOnly = cleanIdentifier.filter(Char::isDigit).takeLast(10)
+        val targets = listOfNotNull(
+          cleanIdentifier.takeIf(String::isNotBlank),
+          digitsOnly.takeIf { it.length == 10 },
+          digitsOnly.takeIf { it.length == 10 }?.let { "+91$it" },
+          cleanIdentifier.lowercase(Locale.US).takeIf(String::isNotBlank),
+        ).distinct()
 
         for (target in targets) {
           val docSnap = runCatching {
@@ -316,23 +368,11 @@ object OtpAuthClient {
               return@withContext Result.failure(IllegalStateException("OTP has expired. Please request a new OTP."))
             }
             if (storedOtp == cleanOtp) {
-              verifiedUserId = docSnap.getString("userId") ?: cleanIdentifier
+              verifiedUserId = docSnap.getString("userId")?.takeIf(String::isNotBlank) ?: cleanIdentifier
+              runCatching { docSnap.reference.delete() }
               break
             }
           }
-        }
-      }
-
-      if (verifiedUserId == null) {
-        val payload = JSONObject().apply {
-          put("action", "verify")
-          put("identifier", cleanIdentifier)
-          put("otp", cleanOtp)
-        }
-        val serverResult = postJson(CUSTOMER_OTP_ENDPOINT, payload)
-        if (serverResult.isSuccess) {
-          val json = serverResult.getOrThrow()
-          verifiedUserId = json.optString("userId").ifBlank { cleanIdentifier }
         }
       }
 

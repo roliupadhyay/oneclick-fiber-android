@@ -10,8 +10,6 @@ import com.example.data.BookingRepository
 import com.example.data.CustomerLogTracker
 import com.example.ui.components.VerificationBadgeState
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -19,8 +17,14 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
+enum class CustomerLoginMode(val label: String) {
+  MOBILE("Mobile Number"),
+  USER_ID("User ID"),
+}
+
 data class CustomerLoginUiState(
-  val selectedChannel: OtpChannel = OtpChannel.WHATSAPP,
+  val loginMode: CustomerLoginMode = CustomerLoginMode.MOBILE,
+  val selectedChannel: OtpChannel = OtpChannel.SMS,
   val identifier: String = "",
   val identifierFocused: Boolean = false,
   val identifierBadge: VerificationBadgeState = VerificationBadgeState.IDLE,
@@ -36,6 +40,9 @@ data class CustomerLoginUiState(
   val isVerifyingOtp: Boolean = false,
   val verifyingSecondsLeft: Int = 0,
   val resendSecondsLeft: Int = 0,
+  val resolvedCustomerName: String = "",
+  val resolvedMaskedMobile: String = "",
+  val resolvedUserId: String = "",
   val verifiedSession: VerifiedCustomerSession? = null,
 ) {
   val overallBadge: VerificationBadgeState
@@ -69,18 +76,39 @@ class CustomerLoginViewModel(
   private var verifyCountdownJob: Job? = null
   private var successNavigationJob: Job? = null
 
+  fun selectLoginMode(mode: CustomerLoginMode) {
+    if (_uiState.value.loginMode == mode) return
+    countdownJob?.cancel()
+    verifyCountdownJob?.cancel()
+    _uiState.update { state ->
+      state.copy(
+        loginMode = mode,
+        identifier = "",
+        identifierBadge = VerificationBadgeState.IDLE,
+        identifierError = null,
+        otpSent = false,
+        requestId = null,
+        otp = "",
+        otpBadge = VerificationBadgeState.IDLE,
+        otpError = null,
+        statusMessage = null,
+        isVerifyingOtp = false,
+        verifyingSecondsLeft = 0,
+        resendSecondsLeft = 0,
+        resolvedCustomerName = "",
+        resolvedMaskedMobile = "",
+        resolvedUserId = "",
+      )
+    }
+  }
+
   fun selectChannel(channel: OtpChannel) {
     if (_uiState.value.selectedChannel == channel) return
     countdownJob?.cancel()
     verifyCountdownJob?.cancel()
     _uiState.update { state ->
-      val keepIdentifier =
-        (channel == OtpChannel.EMAIL) == (state.selectedChannel == OtpChannel.EMAIL)
       state.copy(
         selectedChannel = channel,
-        identifier = if (keepIdentifier) state.identifier else "",
-        identifierBadge = VerificationBadgeState.IDLE,
-        identifierError = null,
         otpSent = false,
         requestId = null,
         otp = "",
@@ -108,12 +136,21 @@ class CustomerLoginViewModel(
   }
 
   fun onIdentifierChange(value: String) {
-    val sanitized = value.trimStart()
+    val currentMode = _uiState.value.loginMode
+    val sanitized =
+      if (currentMode == CustomerLoginMode.MOBILE) {
+        value.filter(Char::isDigit).take(10)
+      } else {
+        value.trimStart()
+      }
     _uiState.update { state ->
+      val isReady =
+        if (currentMode == CustomerLoginMode.MOBILE) sanitized.length == 10
+        else sanitized.length >= 2
       val nextBadge =
         when {
           sanitized.isEmpty() && !state.identifierFocused -> VerificationBadgeState.IDLE
-          sanitized.length >= 2 -> VerificationBadgeState.SUCCESS
+          isReady -> VerificationBadgeState.SUCCESS
           else -> VerificationBadgeState.SCANNING
         }
 
@@ -172,11 +209,21 @@ class CustomerLoginViewModel(
     if (state.isSendingOtp) return
 
     val cleanIdentifier = state.identifier.trim()
-    if (cleanIdentifier.length < 2) {
+    val validationError =
+      when (state.loginMode) {
+        CustomerLoginMode.MOBILE -> {
+          val digits = cleanIdentifier.filter(Char::isDigit)
+          if (digits.length != 10) "Please enter a valid 10-digit registered mobile number." else null
+        }
+        CustomerLoginMode.USER_ID -> {
+          if (cleanIdentifier.length < 2) "Please enter your Customer User ID." else null
+        }
+      }
+    if (validationError != null) {
       _uiState.update {
         it.copy(
           identifierBadge = VerificationBadgeState.ERROR,
-          identifierError = "Please enter your User ID, Registered Mobile Number, or Email.",
+          identifierError = validationError,
         )
       }
       return
@@ -193,7 +240,7 @@ class CustomerLoginViewModel(
 
     viewModelScope.launch {
       logTracker?.logAction(
-        intent = "Requested Login OTP (${state.selectedChannel.apiKey})",
+        intent = "Requested Login OTP (${state.loginMode.name})",
         screenName = "Customer Login",
         typedText = cleanIdentifier,
         userIdOverride = cleanIdentifier.takeIf { it.isNotBlank() },
@@ -210,6 +257,9 @@ class CustomerLoginViewModel(
               otpError = null,
               otpBadge = VerificationBadgeState.SCANNING,
               identifierBadge = VerificationBadgeState.SUCCESS,
+              resolvedCustomerName = sent.customerName,
+              resolvedMaskedMobile = sent.maskedMobile,
+              resolvedUserId = sent.resolvedUserId,
               statusMessage = sent.message,
             )
           }
@@ -252,7 +302,7 @@ class CustomerLoginViewModel(
     _uiState.update {
       it.copy(
         isVerifyingOtp = true,
-        verifyingSecondsLeft = 10,
+        verifyingSecondsLeft = 0,
         otpBadge = VerificationBadgeState.SCANNING,
         otpError = null,
         statusMessage = null,
@@ -263,27 +313,23 @@ class CustomerLoginViewModel(
     verifyCountdownJob =
       viewModelScope.launch {
         val result =
-          coroutineScope {
-            val authDeferred = async {
-              OtpAuthClient.verifyOtp(
-                context = getApplication(),
-                channel = state.selectedChannel,
-                rawIdentifier = state.identifier,
-                otp = state.otp,
-                requestId = state.requestId,
-              )
-            }
-            for (sec in 10 downTo 1) {
-              _uiState.update { it.copy(verifyingSecondsLeft = sec) }
-              delay(1_000L)
-            }
-            authDeferred.await()
-          }
+          OtpAuthClient.verifyOtp(
+            context = getApplication(),
+            channel = state.selectedChannel,
+            rawIdentifier = state.identifier,
+            otp = state.otp,
+            requestId = state.requestId,
+          )
 
         result
           .onSuccess { rawSession ->
+            val resolvedId =
+              state.resolvedUserId.takeIf { it.isNotBlank() } ?: rawSession.customerId
             val session =
-              rawSession.copy(sessionId = com.example.auth.SessionStorage.generateNewSessionId())
+              rawSession.copy(
+                customerId = resolvedId,
+                sessionId = com.example.auth.SessionStorage.generateNewSessionId(),
+              )
             logTracker?.updateIdentity(
               userId = session.customerId?.takeIf { it.isNotBlank() } ?: session.identifier,
             )
@@ -306,7 +352,7 @@ class CustomerLoginViewModel(
             successNavigationJob?.cancel()
             successNavigationJob =
               viewModelScope.launch {
-                delay(1_500L)
+                delay(650L)
                 onVerifiedNavigate(session)
               }
           }

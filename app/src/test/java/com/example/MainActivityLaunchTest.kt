@@ -84,7 +84,9 @@ class MainActivityLaunchTest {
   fun `fresh unauthenticated launch opens clean customer login screen`() {
     ActivityScenario.launch(MainActivity::class.java).use {
       composeTestRule.waitForIdle()
-      composeTestRule.onNodeWithTag("otp_channel_selector").assertIsDisplayed()
+      composeTestRule.onNodeWithTag("login_mode_selector").assertIsDisplayed()
+      composeTestRule.onNodeWithTag("login_mode_mobile").assertIsDisplayed()
+      composeTestRule.onNodeWithTag("login_mode_userid").assertIsDisplayed()
       composeTestRule.onNodeWithTag("login_form_card").assertIsDisplayed()
       composeTestRule.onNodeWithTag("login_back_button").assertDoesNotExist()
       composeTestRule.onNodeWithTag("brand_header").assertDoesNotExist()

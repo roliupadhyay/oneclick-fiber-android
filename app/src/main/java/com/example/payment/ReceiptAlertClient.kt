@@ -93,7 +93,7 @@ object ReceiptAlertClient {
         appendLine("• *Mobile:* $cleanMobile")
       }
       appendLine("• *Plan:* ${payment.displayItemDescription}")
-      appendLine("• *Amount:* ${payment.displayAmountFormatted} (No Extra GST)")
+      appendLine("• *Amount:* ${payment.displayAmountFormatted} (All-Inclusive)")
       appendLine("• *Invoice No:* $invoiceNo")
       appendLine("• *Bank UTR:* ${payment.displayUtr}")
       appendLine("• *Track ID:* ${payment.displayTrackId}")

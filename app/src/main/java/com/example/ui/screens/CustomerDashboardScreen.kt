@@ -49,8 +49,11 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
@@ -67,8 +70,10 @@ import com.example.auth.OtpChannel
 import com.example.auth.VerifiedCustomerSession
 import com.example.data.CustomerAccountSummary
 import com.example.data.OnuRouterStatus
+import com.example.data.OpticalPowerReading
 import com.example.data.PlanHealthStatus
-import com.example.ui.components.LiveOnuRouterStatusCard
+import com.example.ui.components.ChangeWifiSettingsDialog
+import com.example.ui.components.LiveOpticalPowerCard
 import com.example.ui.components.LiveTechnicianTrackerCard
 import com.example.ui.components.NeighborRewardsSectionCard
 import com.example.ui.components.OneClickBackButton
@@ -98,6 +103,9 @@ fun CustomerDashboardScreen(
   onShareReferralWhatsApp: (channel: String) -> Unit = {},
   onRefreshOnuStatusClick: () -> Unit = {},
   onBookOnuTechnicianClick: (OnuRouterStatus) -> Unit = { onSupportClick() },
+  onBookFiberTechnicianClick: (OpticalPowerReading) -> Unit = { onSupportClick() },
+  onSubmitWifiChange: (newSsid: String, newPassword: String) -> Unit = { _, _ -> },
+  onClearWifiCommandFeedback: () -> Unit = {},
   onLogoutClick: () -> Unit,
   onBackClick: () -> Unit = {},
   modifier: Modifier = Modifier,
@@ -107,6 +115,7 @@ fun CustomerDashboardScreen(
   val context = LocalContext.current
   val snackbarHostState = remember { SnackbarHostState() }
   val scope = rememberCoroutineScope()
+  var isWifiDialogOpen by remember { mutableStateOf(false) }
   val widgetPinRequestedMsg = stringResource(id = R.string.dashboard_widget_pin_requested)
   val widgetPinManualMsg = stringResource(id = R.string.dashboard_widget_pin_manual)
 
@@ -214,17 +223,17 @@ fun CustomerDashboardScreen(
           onBrowsePlansClick = onFiberPlansClick,
         )
 
-        // Live Fiber & Router Status (HTTP GET http://45.195.129.231:8000/api/onu/{onuMac})
-        if (dashboardState.summary.onuMac.isNotBlank()) {
-          LiveOnuRouterStatusCard(
-            onuMac = dashboardState.summary.onuMac,
-            onuStatus = dashboardState.onuStatus,
-            isLoading = dashboardState.isLoadingOnuStatus,
-            errorMessage = dashboardState.onuStatusError,
-            onRefreshClick = onRefreshOnuStatusClick,
-            onBookTechnicianClick = onBookOnuTechnicianClick,
-          )
-        }
+        // Live Fiber Power & Wi-Fi Control (Firestore olt_onus_v2 — Zero OLT IP Exposure)
+        LiveOpticalPowerCard(
+          reading = dashboardState.liveOpticalPower,
+          isSyncing = dashboardState.isLoadingSummary || dashboardState.isLoadingOltOnu,
+          onBookTechnicianClick = onBookFiberTechnicianClick,
+          latestWifiCommand = dashboardState.latestWifiCommand,
+          onChangeWifiClick = {
+            onClearWifiCommandFeedback()
+            isWifiDialogOpen = true
+          },
+        )
 
         // Live Technician Assignment Tracker + 4-Digit Safe Completion OTP (only real Firestore records)
         if (dashboardState.technicianJobs.isNotEmpty()) {
@@ -570,6 +579,23 @@ fun CustomerDashboardScreen(
         }
       }
     }
+  }
+
+  if (isWifiDialogOpen) {
+    val livePower = dashboardState.liveOpticalPower
+    ChangeWifiSettingsDialog(
+      currentSsid = livePower.wifiSsid,
+      ontSerial = livePower.ontSerial,
+      latestCommand = dashboardState.latestWifiCommand,
+      isSubmitting = dashboardState.isSubmittingWifiCommand,
+      submitError = dashboardState.wifiCommandError,
+      submittedCommandId = dashboardState.wifiCommandSubmittedId,
+      onSubmit = onSubmitWifiChange,
+      onDismiss = {
+        isWifiDialogOpen = false
+        onClearWifiCommandFeedback()
+      },
+    )
   }
 }
 

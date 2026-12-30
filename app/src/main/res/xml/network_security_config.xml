@@ -3,9 +3,8 @@
     <!-- Strictly enforce HTTPS for all external APIs, Firebase, payments, and Speedtest -->
     <base-config cleartextTrafficPermitted="false" />
 
-    <!-- Permit HTTP exclusively for standard local RFC1918 Wi-Fi router admin pages and the OLT/ONU VPS telemetry API -->
+    <!-- Permit HTTP exclusively for standard local RFC1918 Wi-Fi router admin pages -->
     <domain-config cleartextTrafficPermitted="true">
-        <domain includeSubdomains="false">45.195.129.231</domain>
         <domain includeSubdomains="false">192.168.1.1</domain>
         <domain includeSubdomains="false">192.168.0.1</domain>
         <domain includeSubdomains="false">192.168.1.254</domain>

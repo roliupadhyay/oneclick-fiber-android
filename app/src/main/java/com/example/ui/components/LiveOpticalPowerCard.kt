@@ -323,7 +323,7 @@ fun LiveOpticalPowerCard(
         indicatorColor = palette.accent,
       )
 
-      // 2x2 Telemetry Details Grid
+      // Telemetry Details Grid (zero OLT/ACS IP exposure)
       Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(
           modifier = Modifier.fillMaxWidth(),
@@ -347,8 +347,23 @@ fun LiveOpticalPowerCard(
           horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
           TelemetryTile(
-            label = stringResource(id = R.string.optical_power_serial_label),
-            value = reading.ontSerial.ifBlank { "--" },
+            label = "PON Port",
+            value = reading.pon.ifBlank { "--" },
+            modifier = Modifier.weight(1f).testTag("optical_power_pon_port_value"),
+          )
+          TelemetryTile(
+            label = "ONU ID",
+            value = reading.onuId.ifBlank { "--" },
+            modifier = Modifier.weight(1f).testTag("optical_power_onu_id_value"),
+          )
+        }
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          TelemetryTile(
+            label = if (reading.ontSerial.isNotBlank()) stringResource(id = R.string.optical_power_serial_label) else "ONT Serial / MAC",
+            value = reading.ontSerial.ifBlank { reading.onuMac.ifBlank { "--" } },
             leadingIcon = Icons.Rounded.Router,
             modifier = Modifier.weight(1f).testTag("optical_power_serial_value"),
           )

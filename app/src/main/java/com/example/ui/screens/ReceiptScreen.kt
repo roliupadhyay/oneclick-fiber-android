@@ -824,7 +824,7 @@ private fun BillCard(
               color = colorScheme.primary.copy(alpha = 0.18f),
             ) {
               Text(
-                text = "EXTRA BILL",
+                text = "ADD-ON BILL",
                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                 color = colorScheme.primary,
                 modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),

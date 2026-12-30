@@ -25,8 +25,12 @@ data class OpticalPowerReading(
   val txPower: Double? = null,
   val ponStatus: String = "",
   val ontSerial: String = "",
+  val onuMac: String = "",
+  val pon: String = "",
+  val onuId: String = "",
   val wifiSsid: String = "",
   val powerUpdatedAt: Date? = null,
+  val sourceCollection: String = "",
 ) {
   val hasTelemetry: Boolean
     get() =
@@ -34,6 +38,9 @@ data class OpticalPowerReading(
         txPower != null ||
         ponStatus.isNotBlank() ||
         ontSerial.isNotBlank() ||
+        onuMac.isNotBlank() ||
+        pon.isNotBlank() ||
+        onuId.isNotBlank() ||
         wifiSsid.isNotBlank() ||
         powerUpdatedAt != null
 
@@ -110,13 +117,32 @@ data class OpticalPowerReading(
   val ticketPriority: String
     get() = if (isLos || health == OpticalSignalHealth.CRITICAL) "Urgent" else "High"
 
+  fun mergeOltOnu(oltReading: OpticalPowerReading?): OpticalPowerReading {
+    if (oltReading == null || !oltReading.hasTelemetry) return this
+    return copy(
+      rxPower = oltReading.rxPower ?: rxPower,
+      txPower = oltReading.txPower ?: txPower,
+      ponStatus = oltReading.ponStatus.ifBlank { ponStatus },
+      ontSerial = ontSerial.ifBlank { oltReading.ontSerial },
+      onuMac = onuMac.ifBlank { oltReading.onuMac },
+      pon = oltReading.pon.ifBlank { pon },
+      onuId = oltReading.onuId.ifBlank { onuId },
+      wifiSsid = wifiSsid.ifBlank { oltReading.wifiSsid },
+      powerUpdatedAt = oltReading.powerUpdatedAt ?: powerUpdatedAt,
+      sourceCollection = oltReading.sourceCollection.ifBlank { sourceCollection },
+    )
+  }
+
   fun buildTechnicianTicketDescription(): String {
     val parts = buildList {
       add("Live Fiber Power alert from Home Screen.")
       add("Rx Power: $formattedRxPower")
       if (txPower != null) add("Tx Power: $formattedTxPower")
       add("PON Status: $displayPonStatus")
+      if (pon.isNotBlank()) add("PON Port: ${pon.trim()}")
+      if (onuId.isNotBlank()) add("ONU ID: ${onuId.trim()}")
       if (ontSerial.isNotBlank()) add("ONT Serial: ${ontSerial.trim()}")
+      if (onuMac.isNotBlank()) add("ONU MAC: ${onuMac.trim()}")
       if (wifiSsid.isNotBlank()) add("Wi-Fi SSID: ${wifiSsid.trim()}")
       powerUpdatedAt?.let { add("Last Telemetry: ${formatUpdatedTimestamp(it)}") }
     }
@@ -224,28 +250,97 @@ data class OpticalPowerReading(
       }
     }
 
-    fun fromFirestoreMap(data: Map<String, Any?>?): OpticalPowerReading {
+    fun stripIpAddresses(raw: String): String {
+      if (raw.isBlank()) return ""
+      return raw.replace(Regex("\\b(?:\\d{1,3}\\.){3}\\d{1,3}(?::\\d+)?\\b"), "")
+        .replace(Regex("\\s{2,}"), " ")
+        .trim(' ', '-', '|', '/', '•')
+    }
+
+    fun normalizeMacVariants(rawMac: String): List<String> {
+      val clean = rawMac.trim()
+      if (clean.isBlank()) return emptyList()
+      val hexOnly = clean.filter { it.isLetterOrDigit() }
+      val withColons =
+        if (hexOnly.length == 12) {
+          hexOnly.chunked(2).joinToString(":")
+        } else {
+          clean
+        }
+      return listOf(
+        clean,
+        clean.uppercase(Locale.US),
+        clean.lowercase(Locale.US),
+        withColons.uppercase(Locale.US),
+        withColons.lowercase(Locale.US),
+        hexOnly.uppercase(Locale.US),
+        hexOnly.lowercase(Locale.US),
+      ).filter { it.length >= 6 }.distinct()
+    }
+
+    fun normalizeSerialVariants(rawSerial: String): List<String> {
+      val clean = rawSerial.trim()
+      if (clean.length < 4) return emptyList()
+      return listOf(
+        clean,
+        clean.uppercase(Locale.US),
+        clean.lowercase(Locale.US),
+      ).distinct()
+    }
+
+    private fun readAnyString(data: Map<String, Any?>, vararg keys: String): String {
+      for (key in keys) {
+        val value = data[key]
+        val text =
+          when (value) {
+            is String -> value.trim()
+            is Number -> value.toString()
+            else -> ""
+          }
+        if (text.isNotBlank()) return stripIpAddresses(text)
+      }
+      return ""
+    }
+
+    fun fromFirestoreMap(
+      data: Map<String, Any?>?,
+      sourceCollection: String = "",
+    ): OpticalPowerReading {
       if (data == null) return OpticalPowerReading()
-      val rx = parseDbm(data["rxPower"] ?: data["rx_power"])
-      val tx = parseDbm(data["txPower"] ?: data["tx_power"])
+      val rx = parseDbm(data["rxPower"] ?: data["rx_power"] ?: data["rx"])
+      val tx = parseDbm(data["txPower"] ?: data["tx_power"] ?: data["tx"])
       val ponStatus =
-        ((data["ponStatus"] as? String) ?: (data["pon_status"] as? String))?.trim().orEmpty()
+        readAnyString(data, "ponStatus", "pon_status", "status", "onuStatus", "onu_status")
       val ontSerial =
-        ((data["ontSerial"] as? String) ?: (data["ont_serial"] as? String))?.trim().orEmpty()
+        readAnyString(data, "ontSerial", "ont_serial", "serial", "sn", "serialNumber", "serial_number")
+      val onuMac =
+        readAnyString(data, "onuMac", "onu_mac", "mac", "macAddress", "mac_address")
+      val pon =
+        readAnyString(data, "pon", "ponPort", "pon_port")
+      val onuId =
+        readAnyString(data, "onuId", "onu_id", "ontId", "ont_id")
       val wifiSsid =
-        ((data["wifiSsid"] as? String)
-          ?: (data["wifi_ssid"] as? String)
-          ?: (data["ssid"] as? String))
-          ?.trim()
-          .orEmpty()
-      val updatedAt = parseDate(data["powerUpdatedAt"] ?: data["power_updated_at"])
+        readAnyString(data, "wifiSsid", "wifi_ssid", "ssid")
+      val updatedAt =
+        parseDate(
+          data["powerUpdatedAt"]
+            ?: data["power_updated_at"]
+            ?: data["updatedAt"]
+            ?: data["updated_at"]
+            ?: data["lastSeen"]
+            ?: data["last_seen"]
+        )
       return OpticalPowerReading(
         rxPower = rx,
         txPower = tx,
         ponStatus = ponStatus,
         ontSerial = ontSerial,
+        onuMac = onuMac,
+        pon = pon,
+        onuId = onuId,
         wifiSsid = wifiSsid,
         powerUpdatedAt = updatedAt,
+        sourceCollection = sourceCollection,
       )
     }
   }

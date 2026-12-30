@@ -11,8 +11,10 @@ import com.example.data.BookingRepository
 import com.example.data.CustomerAccountRepository
 import com.example.data.CustomerAccountSummary
 import com.example.data.LiveTechnicianJob
+import com.example.data.OltOnuRepository
 import com.example.data.OnuRouterStatus
 import com.example.data.OnuStatusRepository
+import com.example.data.OpticalPowerReading
 import com.example.data.PlanHealthStatus
 import com.example.data.PlansAndPaymentsRepository
 import com.example.data.RouterCommandRepository
@@ -35,6 +37,8 @@ import kotlinx.coroutines.launch
 data class CustomerDashboardUiState(
   val isLoadingSummary: Boolean = false,
   val summary: CustomerAccountSummary = CustomerAccountSummary(),
+  val oltOnuReading: OpticalPowerReading? = null,
+  val isLoadingOltOnu: Boolean = false,
   val technicianJobs: List<LiveTechnicianJob> = emptyList(),
   val latestWifiCommand: WifiRouterCommandStatus? = null,
   val isSubmittingWifiCommand: Boolean = false,
@@ -43,7 +47,16 @@ data class CustomerDashboardUiState(
   val onuStatus: OnuRouterStatus? = null,
   val isLoadingOnuStatus: Boolean = false,
   val onuStatusError: String? = null,
-)
+) {
+  val liveOpticalPower: OpticalPowerReading
+    get() =
+      summary.opticalPower
+        .let { base ->
+          if (base.onuMac.isBlank() && summary.onuMac.isNotBlank()) base.copy(onuMac = summary.onuMac)
+          else base
+        }
+        .mergeOltOnu(oltOnuReading)
+}
 
 class CustomerDashboardViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -51,6 +64,7 @@ class CustomerDashboardViewModel(application: Application) : AndroidViewModel(ap
   private val bookingRepository = BookingRepository(db = firestoreDb)
   private val supportRepository = SupportRepository(firestore = firestoreDb)
   private val routerCommandRepository = RouterCommandRepository(firestore = firestoreDb)
+  private val oltOnuRepository = OltOnuRepository(firestore = firestoreDb)
   private val onuStatusRepository = OnuStatusRepository()
   private val accountRepository =
     CustomerAccountRepository(
@@ -62,7 +76,7 @@ class CustomerDashboardViewModel(application: Application) : AndroidViewModel(ap
     runCatching { application.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE) }.getOrNull()
   private val safeHandler = CoroutineExceptionHandler { _, throwable ->
     Log.w("DashboardVM", "Recovered dashboard coroutine error: ${throwable.message}")
-    _uiState.update { it.copy(isLoadingSummary = false) }
+    _uiState.update { it.copy(isLoadingSummary = false, isLoadingOltOnu = false) }
   }
 
   private val _uiState = MutableStateFlow(CustomerDashboardUiState())
@@ -71,8 +85,9 @@ class CustomerDashboardViewModel(application: Application) : AndroidViewModel(ap
   private var summaryJob: Job? = null
   private var technicianJobsListener: Job? = null
   private var routerCommandListener: Job? = null
+  private var oltOnuListener: Job? = null
   private var onuStatusJob: Job? = null
-  private var lastFetchedOnuMac: String? = null
+  private var boundOltOnuKey: String? = null
   private var boundRouterCommandUserId: String? = null
   private var boundSession: VerifiedCustomerSession? = null
   private var boundKey: String? = null
@@ -124,17 +139,10 @@ class CustomerDashboardViewModel(application: Application) : AndroidViewModel(ap
             if (resolvedUserId.isNotBlank()) {
               ensureRouterCommandListener(resolvedUserId)
             }
-            if (summary.onuMac.isNotBlank() &&
-              !summary.onuMac.equals(lastFetchedOnuMac, ignoreCase = true)
-            ) {
-              fetchOnuStatus(summary.onuMac)
-            } else if (summary.onuMac.isBlank() && lastFetchedOnuMac != null) {
-              lastFetchedOnuMac = null
-              onuStatusJob?.cancel()
-              _uiState.update {
-                it.copy(onuStatus = null, isLoadingOnuStatus = false, onuStatusError = null)
-              }
-            }
+            ensureOltOnuListener(
+              ontSerial = summary.opticalPower.ontSerial,
+              onuMac = summary.onuMac.ifBlank { summary.opticalPower.onuMac },
+            )
             if (summary.status == PlanHealthStatus.NONE) {
               runCatching { prefs?.edit()?.remove(KEY_LAST_EXPIRY_ALERT)?.apply() }
             }
@@ -242,6 +250,42 @@ class CustomerDashboardViewModel(application: Application) : AndroidViewModel(ap
       }
   }
 
+  private fun ensureOltOnuListener(ontSerial: String, onuMac: String) {
+    val cleanSerial = ontSerial.trim()
+    val cleanMac = onuMac.trim()
+    if (cleanSerial.isBlank() && cleanMac.isBlank()) {
+      if (boundOltOnuKey != null) {
+        boundOltOnuKey = null
+        oltOnuListener?.cancel()
+        oltOnuListener = null
+        _uiState.update { it.copy(oltOnuReading = null, isLoadingOltOnu = false) }
+      }
+      return
+    }
+    val key = "${cleanSerial.uppercase()}|${cleanMac.uppercase()}"
+    if (boundOltOnuKey == key && oltOnuListener?.isActive == true) return
+    boundOltOnuKey = key
+    oltOnuListener?.cancel()
+    _uiState.update { it.copy(isLoadingOltOnu = true) }
+    oltOnuListener =
+      viewModelScope.launch(safeHandler) {
+        oltOnuRepository
+          .observeLiveOnu(ontSerial = cleanSerial, onuMac = cleanMac)
+          .catch { error ->
+            Log.w("DashboardVM", "olt_onus_v2 sync error: ${error.message}")
+            _uiState.update { it.copy(isLoadingOltOnu = false) }
+          }
+          .collect { onuReading ->
+            _uiState.update { state ->
+              state.copy(
+                oltOnuReading = onuReading,
+                isLoadingOltOnu = false,
+              )
+            }
+          }
+      }
+  }
+
   fun submitWifiChange(newSsid: String, newPassword: String) {
     if (_uiState.value.isSubmittingWifiCommand) return
     val currentState = _uiState.value
@@ -297,7 +341,6 @@ class CustomerDashboardViewModel(application: Application) : AndroidViewModel(ap
   private fun fetchOnuStatus(onuMac: String) {
     val cleanMac = onuMac.trim()
     if (cleanMac.isBlank()) return
-    lastFetchedOnuMac = cleanMac
     onuStatusJob?.cancel()
     _uiState.update { it.copy(isLoadingOnuStatus = true, onuStatusError = null) }
     onuStatusJob =
@@ -335,9 +378,11 @@ class CustomerDashboardViewModel(application: Application) : AndroidViewModel(ap
     technicianJobsListener = null
     routerCommandListener?.cancel()
     routerCommandListener = null
+    oltOnuListener?.cancel()
+    oltOnuListener = null
     onuStatusJob?.cancel()
     onuStatusJob = null
-    lastFetchedOnuMac = null
+    boundOltOnuKey = null
     boundRouterCommandUserId = null
     boundSession = null
     boundKey = null

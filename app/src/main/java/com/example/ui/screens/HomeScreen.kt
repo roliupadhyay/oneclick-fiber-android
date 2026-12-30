@@ -115,7 +115,6 @@ import com.example.ui.components.GoogleReviewsSectionCard
 import com.example.ui.components.INSTANT_CAT_NO_INTERNET
 import com.example.ui.components.INSTANT_CAT_RED_LOS
 import com.example.ui.components.InstantComplaintTicketDialog
-import com.example.ui.components.LiveOnuRouterStatusCard
 import com.example.ui.components.LiveOpticalPowerCard
 import com.example.ui.components.NeighborRewardsSectionCard
 import com.example.ui.components.QuickPlanRechargeHomeCard
@@ -319,26 +318,7 @@ fun OneClickHomeScreen(
               )
             }
 
-            // Live Fiber & Router Status (HTTP GET http://45.195.129.231:8000/api/onu/{onuMac})
-            if (activeSession != null && customerSummary.onuMac.isNotBlank()) {
-              LiveOnuRouterStatusCard(
-                onuMac = customerSummary.onuMac,
-                onuStatus = onuStatus,
-                isLoading = isLoadingOnuStatus,
-                errorMessage = onuStatusError,
-                isBookingTechnician = submittingComplaintCategory == "Critical / Fiber Break",
-                onRefreshClick = onRefreshOnuStatusClick,
-                onBookTechnicianClick = { status ->
-                  onInstantComplaintClick(
-                    "Critical / Fiber Break",
-                    "Urgent",
-                    status.buildTechnicianTicketDescription(),
-                  )
-                },
-              )
-            }
-
-            // Separate Card B — Live Fiber Power & Wi-Fi Control (Zero OLT/ACS IP Exposure)
+            // Separate Card B — Live Fiber Power & Wi-Fi Control (olt_onus_v2, Zero OLT IP Exposure)
             if (activeSession != null) {
               LiveOpticalPowerCard(
                 reading = opticalPower,
@@ -941,7 +921,7 @@ private fun RoyalBlueOfferBanner(
           )
         }
         Text(
-          text = "Zero Extra GST",
+          text = "All-Inclusive Price",
           style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
           color = GoldAmber,
           maxLines = 1,

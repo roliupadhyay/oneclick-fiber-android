@@ -108,7 +108,7 @@ private val KALYAN_EAST_REVIEWS =
       initials = "PN",
       avatarColor = Color(0xFF7C3AED),
       quote =
-        "Honest pricing with zero extra GST surprises. Local engineer fixed my loose cable in under an hour.",
+        "Honest, transparent all-inclusive pricing. Local engineer fixed my loose cable in under an hour.",
     ),
   )
 

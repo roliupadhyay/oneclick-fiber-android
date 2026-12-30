@@ -1503,6 +1503,15 @@ class MainActivity : ComponentActivity() {
                           description = onuStatus.buildTechnicianTicketDescription(),
                         )
                       },
+                      onBookFiberTechnicianClick = { reading ->
+                        submitInstantComplaint(
+                          category = reading.ticketCategory,
+                          priority = reading.ticketPriority,
+                          description = reading.buildTechnicianTicketDescription(),
+                        )
+                      },
+                      onSubmitWifiChange = dashboardViewModel::submitWifiChange,
+                      onClearWifiCommandFeedback = dashboardViewModel::clearWifiCommandFeedback,
                       onLogoutClick = {
                         performFullLogout(
                           departingSession = activeSession,
@@ -1518,6 +1527,7 @@ class MainActivity : ComponentActivity() {
                     uiState = loginUiState,
                     showBackButton = navStack.size > 1,
                     onBackClick = ::navigateBack,
+                    onLoginModeSelect = loginViewModel::selectLoginMode,
                     onChannelSelect = loginViewModel::selectChannel,
                     onIdentifierChange = loginViewModel::onIdentifierChange,
                     onIdentifierFocusChange = loginViewModel::onIdentifierFocusChange,
@@ -1562,6 +1572,10 @@ class MainActivity : ComponentActivity() {
                       }
                     },
                     onEditIdentifier = loginViewModel::resetAll,
+                    onBookNewConnectionClick = {
+                      bookingViewModel.resetForm()
+                      setCurrentScreen(AppScreen.BOOKING)
+                    },
                   )
                 }
 
@@ -1753,8 +1767,9 @@ class MainActivity : ComponentActivity() {
                     onInstantComplaintClick = ::submitInstantComplaint,
                     onDismissInstantTicketDialog = { instantTicketResult = null },
                     onConsumeInstantTicketError = { instantTicketError = null },
-                    opticalPower = dashboardUiState.summary.opticalPower,
-                    isLoadingOpticalPower = dashboardUiState.isLoadingSummary,
+                    opticalPower = dashboardUiState.liveOpticalPower,
+                    isLoadingOpticalPower =
+                      dashboardUiState.isLoadingSummary || dashboardUiState.isLoadingOltOnu,
                     onBookFiberTechnicianClick = { reading ->
                       submitInstantComplaint(
                         category = reading.ticketCategory,

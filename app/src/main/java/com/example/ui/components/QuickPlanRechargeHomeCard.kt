@@ -168,70 +168,150 @@ fun QuickPlanRechargeHomeCard(
         }
       }
 
-      // Verified Customer Snapshot (zero placeholder/mock values)
-      if (summary.userId.isNotBlank() || summary.customerName.isNotBlank() || summary.mobile.isNotBlank()) {
+      // Current Speed Plan, Expiry Date & Remaining Days Snapshot
+      if (summary.userId.isNotBlank() || summary.customerName.isNotBlank() || summary.mobile.isNotBlank() || summary.hasActiveOrPastPlan) {
+        val daysLeft = summary.daysRemaining
+        val remainingText =
+          when {
+            daysLeft == null -> "--"
+            daysLeft < 0 -> "Expired ${-daysLeft}d ago"
+            daysLeft == 0 -> "Expires today"
+            daysLeft == 1 -> "1 day left"
+            else -> "$daysLeft days left"
+          }
+        val remainingBg =
+          when {
+            daysLeft == null -> colorScheme.surfaceVariant
+            daysLeft < 0 -> Color(0xFFFEF2F2)
+            daysLeft <= 3 -> Color(0xFFFFFBEB)
+            else -> RechargeGatewayBg
+          }
+        val remainingBorder =
+          when {
+            daysLeft == null -> colorScheme.outline.copy(alpha = 0.7f)
+            daysLeft < 0 -> Color(0xFFFECACA)
+            daysLeft <= 3 -> Color(0xFFFDE68A)
+            else -> RechargeGatewayBorder
+          }
+        val remainingInk =
+          when {
+            daysLeft == null -> colorScheme.onSurfaceVariant
+            daysLeft < 0 -> Color(0xFF991B1B)
+            daysLeft <= 3 -> Color(0xFF92400E)
+            else -> RechargeGatewayInk
+          }
+        val currentPlanLabel =
+          summary.activePlanName.ifBlank {
+            if (summary.speedMbps > 0) "${summary.speedMbps} Mbps Unlimited" else "Not active yet"
+          }
+
         Surface(
           modifier = Modifier.fillMaxWidth().testTag("quick_recharge_verified_summary"),
           shape = RoundedCornerShape(14.dp),
           color = colorScheme.surfaceVariant,
           border = BorderStroke(1.dp, colorScheme.outline.copy(alpha = 0.8f)),
         ) {
-          Row(
+          Column(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
           ) {
-            Icon(
-              imageVector = Icons.Rounded.VerifiedUser,
-              contentDescription = null,
-              tint = RechargeGatewayDot,
-              modifier = Modifier.size(18.dp),
-            )
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-              Text(
-                text =
-                  summary.customerName.ifBlank {
-                    summary.userId.ifBlank { summary.mobile }
-                  },
-                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                color = colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+              Icon(
+                imageVector = Icons.Rounded.VerifiedUser,
+                contentDescription = null,
+                tint = RechargeGatewayDot,
+                modifier = Modifier.size(18.dp),
               )
-              val subLine =
-                listOfNotNull(
-                  summary.userId.takeIf { it.isNotBlank() }?.let { "ID: $it" },
-                  summary.mobile.takeIf { it.isNotBlank() },
-                ).joinToString(" • ")
-              if (subLine.isNotBlank()) {
+              Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                  text = subLine,
-                  style =
-                    MaterialTheme.typography.labelSmall.copy(
-                      fontFamily = FontFamily.Monospace,
-                    ),
-                  color = colorScheme.onSurfaceVariant,
+                  text =
+                    summary.customerName.ifBlank {
+                      summary.userId.ifBlank { summary.mobile }
+                    },
+                  style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                  color = colorScheme.onSurface,
                   maxLines = 1,
                   overflow = TextOverflow.Ellipsis,
                 )
+                val subLine =
+                  listOfNotNull(
+                    summary.userId.takeIf { it.isNotBlank() }?.let { "ID: $it" },
+                    summary.mobile.takeIf { it.isNotBlank() },
+                  ).joinToString(" • ")
+                if (subLine.isNotBlank()) {
+                  Text(
+                    text = subLine,
+                    style =
+                      MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = FontFamily.Monospace,
+                      ),
+                    color = colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                  )
+                }
+              }
+              Surface(
+                modifier = Modifier.testTag("quick_recharge_days_remaining_badge"),
+                shape = RoundedCornerShape(999.dp),
+                color = remainingBg,
+                border = BorderStroke(1.dp, remainingBorder),
+              ) {
+                Text(
+                  text = remainingText,
+                  style =
+                    MaterialTheme.typography.labelSmall.copy(
+                      fontSize = 10.sp,
+                      fontWeight = FontWeight.ExtraBold,
+                    ),
+                  color = remainingInk,
+                  maxLines = 1,
+                  modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                )
               }
             }
-            Column(horizontalAlignment = Alignment.End) {
-              Text(
-                text = stringResource(id = R.string.home_recharge_expiry_label),
-                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
-                color = colorScheme.onSurfaceVariant,
-              )
-              Text(
-                text = expiryLabel,
-                style =
-                  MaterialTheme.typography.labelSmall.copy(
-                    fontWeight = FontWeight.ExtraBold,
-                    fontFamily = FontFamily.Monospace,
-                  ),
-                color = colorScheme.onSurface,
-                maxLines = 1,
-              )
+
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+              Column(modifier = Modifier.weight(1f)) {
+                Text(
+                  text = "CURRENT PLAN",
+                  style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
+                  color = colorScheme.onSurfaceVariant,
+                )
+                Text(
+                  text = currentPlanLabel,
+                  style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                  color = colorScheme.onSurface,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                  modifier = Modifier.testTag("quick_recharge_current_plan_text"),
+                )
+              }
+              Column(horizontalAlignment = Alignment.End) {
+                Text(
+                  text = stringResource(id = R.string.home_recharge_expiry_label),
+                  style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
+                  color = colorScheme.onSurfaceVariant,
+                )
+                Text(
+                  text = expiryLabel,
+                  style =
+                    MaterialTheme.typography.labelSmall.copy(
+                      fontWeight = FontWeight.ExtraBold,
+                      fontFamily = FontFamily.Monospace,
+                    ),
+                  color = colorScheme.onSurface,
+                  maxLines = 1,
+                  modifier = Modifier.testTag("quick_recharge_expiry_date_text"),
+                )
+              }
             }
           }
         }
