@@ -406,6 +406,7 @@ data class WifiRouterCommandStatus(
   companion object {
     const val COLLECTION_ROUTER_COMMANDS = "router_commands"
     const val ACTION_UPDATE_WIFI = "update_wifi"
+    const val ACTION_REFRESH_ROUTER = "refresh_router"
     const val STATUS_PENDING = "pending"
     const val MIN_SSID_LENGTH = 1
     const val MAX_SSID_LENGTH = 32
@@ -429,10 +430,14 @@ data class WifiRouterCommandStatus(
       return null
     }
 
-    fun fromFirestoreDoc(id: String, data: Map<String, Any?>?): WifiRouterCommandStatus? {
+    fun fromFirestoreDoc(
+      id: String,
+      data: Map<String, Any?>?,
+      expectedAction: String = ACTION_UPDATE_WIFI,
+    ): WifiRouterCommandStatus? {
       if (data == null) return null
       val action = (data["action"] as? String)?.trim().orEmpty()
-      if (!action.equals(ACTION_UPDATE_WIFI, ignoreCase = true)) return null
+      if (!action.equals(expectedAction, ignoreCase = true)) return null
       val userId = (data["userId"] as? String)?.trim().orEmpty()
       val ontSerial = (data["ontSerial"] as? String)?.trim().orEmpty()
       val newSsid = (data["newSsid"] as? String)?.trim().orEmpty()

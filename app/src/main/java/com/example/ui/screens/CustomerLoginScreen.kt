@@ -548,7 +548,7 @@ fun CustomerLoginScreen(
               color = colorScheme.onSurface,
             )
             Text(
-              text = "Don't have a User ID yet? Book a new high-speed FTTH fiber connection in Kalyan East.",
+              text = "Don't have a User ID yet? Book a new high-speed FTTH fiber connection in Ulhasnagar, Dombivli, and Kalyan.",
               style = MaterialTheme.typography.bodySmall,
               color = colorScheme.onSurfaceVariant,
               textAlign = TextAlign.Center,

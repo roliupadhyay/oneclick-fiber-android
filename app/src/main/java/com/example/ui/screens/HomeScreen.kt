@@ -101,6 +101,7 @@ import com.example.auth.OtpChannel
 import com.example.auth.VerifiedCustomerSession
 import com.example.data.AppNotice
 import com.example.data.AppUpdateConfig
+import com.example.data.ConnectedWifiDevice
 import com.example.data.CustomerAccountSummary
 import com.example.data.CustomerKycDraft
 import com.example.data.KycDocumentSlot
@@ -116,6 +117,7 @@ import com.example.ui.components.AnimatedFlagshipOfferHeroCard
 import com.example.ui.components.AreaFiberMaintenanceCard
 import com.example.ui.components.BroadbandKycCard
 import com.example.ui.components.ChangeWifiSettingsDialog
+import com.example.ui.components.ConnectedWifiDevicesCard
 import com.example.ui.components.GoogleReviewsSectionCard
 import com.example.ui.components.INSTANT_CAT_NO_INTERNET
 import com.example.ui.components.INSTANT_CAT_RED_LOS
@@ -193,6 +195,14 @@ fun OneClickHomeScreen(
   onSelectKycImage: (KycDocumentSlot, Uri) -> Unit = { _, _ -> },
   onClearKycImage: (KycDocumentSlot) -> Unit = {},
   onSubmitKycClick: () -> Unit = {},
+  connectedWifiDevices: List<ConnectedWifiDevice> = emptyList(),
+  connectedWifiDeviceCount: Int = 0,
+  hasMatchedGenieAcsRouter: Boolean = false,
+  genieAcsLastUpdatedAt: java.util.Date? = null,
+  latestRefreshCommand: WifiRouterCommandStatus? = null,
+  isSubmittingRefreshCommand: Boolean = false,
+  refreshCommandError: String? = null,
+  onRefreshWifiDevicesClick: () -> Unit = {},
   modifier: Modifier = Modifier,
 ) {
   val context = LocalContext.current
@@ -361,6 +371,21 @@ fun OneClickHomeScreen(
                     submittingComplaintCategory == opticalPower.ticketCategory,
                 onBookTechnicianClick = onBookFiberTechnicianClick,
                 latestWifiCommand = latestWifiCommand,
+                onChangeWifiClick = {
+                  onClearWifiCommandFeedback()
+                  isWifiDialogOpen = true
+                },
+              )
+
+              ConnectedWifiDevicesCard(
+                devices = connectedWifiDevices,
+                totalDeviceCount = connectedWifiDeviceCount,
+                hasMatchedRouter = hasMatchedGenieAcsRouter,
+                lastUpdatedAt = genieAcsLastUpdatedAt,
+                latestRefreshCommand = latestRefreshCommand,
+                isSubmittingRefresh = isSubmittingRefreshCommand,
+                refreshError = refreshCommandError,
+                onRefreshDevicesClick = onRefreshWifiDevicesClick,
                 onChangeWifiClick = {
                   onClearWifiCommandFeedback()
                   isWifiDialogOpen = true

@@ -9,10 +9,14 @@ import androidx.lifecycle.viewModelScope
 import com.example.auth.SessionStorage
 import com.example.auth.VerifiedCustomerSession
 import com.example.data.BookingRepository
+import com.example.data.ConnectedWifiDevice
 import com.example.data.CustomerAccountRepository
 import com.example.data.CustomerAccountSummary
 import com.example.data.CustomerKycDraft
 import com.example.data.CustomerKycRepository
+import com.example.data.GenieAcsDeviceRecord
+import com.example.data.GenieAcsDevicesRepository
+import com.example.data.GenieAcsDevicesState
 import com.example.data.KycDocumentSlot
 import com.example.data.LiveTechnicianJob
 import com.example.data.OltOnuRepository
@@ -55,12 +59,17 @@ data class CustomerDashboardUiState(
   val onuStatus: OnuRouterStatus? = null,
   val isLoadingOnuStatus: Boolean = false,
   val onuStatusError: String? = null,
+  val genieAcsDevicesState: GenieAcsDevicesState = GenieAcsDevicesState(),
+  val latestRefreshCommand: WifiRouterCommandStatus? = null,
+  val isSubmittingRefreshCommand: Boolean = false,
+  val refreshCommandError: String? = null,
+  val refreshCommandSubmittedId: String? = null,
   val kycDraft: CustomerKycDraft = CustomerKycDraft(),
   val isUploadingKyc: Boolean = false,
   val kycUploadError: String? = null,
   val kycUploadSuccess: Boolean = false,
 ) {
-  val liveOpticalPower: OpticalPowerReading
+  val baseOpticalPower: OpticalPowerReading
     get() =
       summary.opticalPower
         .let { base ->
@@ -68,6 +77,32 @@ data class CustomerDashboardUiState(
           else base
         }
         .mergeOltOnu(oltOnuReading)
+
+  val matchedGenieAcsDevice: GenieAcsDeviceRecord?
+    get() {
+      val power = baseOpticalPower
+      return genieAcsDevicesState.findMatchedDevice(
+        ontSerial = power.ontSerial,
+        onuMac = power.onuMac.ifBlank { summary.onuMac },
+      )
+    }
+
+  val liveOpticalPower: OpticalPowerReading
+    get() {
+      val base = baseOpticalPower
+      val genieSsid = matchedGenieAcsDevice?.wifiSsid.orEmpty()
+      return if (base.wifiSsid.isBlank() && genieSsid.isNotBlank()) {
+        base.copy(wifiSsid = genieSsid)
+      } else {
+        base
+      }
+    }
+
+  val connectedWifiDevices: List<ConnectedWifiDevice>
+    get() = matchedGenieAcsDevice?.connectedDevices.orEmpty()
+
+  val connectedWifiDeviceCount: Int
+    get() = matchedGenieAcsDevice?.totalDeviceCount ?: 0
 
   val activeAreaOutage: PonOutageEntry?
     get() =
@@ -96,6 +131,7 @@ class CustomerDashboardViewModel(application: Application) : AndroidViewModel(ap
   private val routerCommandRepository = RouterCommandRepository(firestore = firestoreDb)
   private val oltOnuRepository = OltOnuRepository(firestore = firestoreDb)
   private val outageAlertRepository = OltOutageAlertRepository(firestore = firestoreDb)
+  private val genieAcsDevicesRepository = GenieAcsDevicesRepository(firestore = firestoreDb)
   private val onuStatusRepository = OnuStatusRepository()
   private val accountRepository =
     CustomerAccountRepository(
@@ -116,8 +152,10 @@ class CustomerDashboardViewModel(application: Application) : AndroidViewModel(ap
   private var summaryJob: Job? = null
   private var technicianJobsListener: Job? = null
   private var routerCommandListener: Job? = null
+  private var refreshCommandListener: Job? = null
   private var oltOnuListener: Job? = null
   private var outageAlertsListener: Job? = null
+  private var genieAcsListener: Job? = null
   private var onuStatusJob: Job? = null
   private var boundOltOnuKey: String? = null
   private var boundRouterCommandUserId: String? = null
@@ -138,6 +176,7 @@ class CustomerDashboardViewModel(application: Application) : AndroidViewModel(ap
     _uiState.update { it.copy(isLoadingSummary = true) }
     ensureRouterCommandListener(session.customerId.orEmpty())
     ensureOutageAlertsListener()
+    ensureGenieAcsListener()
 
     summaryJob =
       viewModelScope.launch(safeHandler) {
@@ -263,12 +302,14 @@ class CustomerDashboardViewModel(application: Application) : AndroidViewModel(ap
     if (cleanUserId.isBlank()) return
     if (
       boundRouterCommandUserId.equals(cleanUserId, ignoreCase = true) &&
-        routerCommandListener?.isActive == true
+        routerCommandListener?.isActive == true &&
+        refreshCommandListener?.isActive == true
     ) {
       return
     }
     boundRouterCommandUserId = cleanUserId
     routerCommandListener?.cancel()
+    refreshCommandListener?.cancel()
     routerCommandListener =
       viewModelScope.launch(safeHandler) {
         routerCommandRepository
@@ -279,6 +320,18 @@ class CustomerDashboardViewModel(application: Application) : AndroidViewModel(ap
           }
           .collect { latestCommand ->
             _uiState.update { state -> state.copy(latestWifiCommand = latestCommand) }
+          }
+      }
+    refreshCommandListener =
+      viewModelScope.launch(safeHandler) {
+        routerCommandRepository
+          .observeLatestRefreshCommand(cleanUserId)
+          .catch { error ->
+            Log.w("DashboardVM", "Refresh router command sync error: ${error.message}")
+            emit(null)
+          }
+          .collect { latestRefresh ->
+            _uiState.update { state -> state.copy(latestRefreshCommand = latestRefresh) }
           }
       }
   }
@@ -334,6 +387,21 @@ class CustomerDashboardViewModel(application: Application) : AndroidViewModel(ap
       }
   }
 
+  private fun ensureGenieAcsListener() {
+    if (genieAcsListener?.isActive == true) return
+    genieAcsListener =
+      viewModelScope.launch(safeHandler) {
+        genieAcsDevicesRepository
+          .observeDevices()
+          .catch { error ->
+            Log.w("DashboardVM", "GENIEACS_DEVICES sync error: ${error.message}")
+          }
+          .collect { devicesState ->
+            _uiState.update { state -> state.copy(genieAcsDevicesState = devicesState) }
+          }
+      }
+  }
+
   fun submitWifiChange(newSsid: String, newPassword: String) {
     if (_uiState.value.isSubmittingWifiCommand) return
     val currentState = _uiState.value
@@ -341,7 +409,10 @@ class CustomerDashboardViewModel(application: Application) : AndroidViewModel(ap
       currentState.summary.userId
         .ifBlank { boundSession?.customerId.orEmpty() }
         .trim()
-    val ontSerial = currentState.summary.opticalPower.ontSerial.trim()
+    val ontSerial =
+      currentState.liveOpticalPower.ontSerial
+        .ifBlank { currentState.matchedGenieAcsDevice?.ontSerial.orEmpty() }
+        .trim()
     _uiState.update {
       it.copy(
         isSubmittingWifiCommand = true,
@@ -417,6 +488,53 @@ class CustomerDashboardViewModel(application: Application) : AndroidViewModel(ap
 
   fun clearWifiCommandFeedback() {
     _uiState.update { it.copy(wifiCommandError = null, wifiCommandSubmittedId = null) }
+  }
+
+  fun refreshConnectedDevices() {
+    if (_uiState.value.isSubmittingRefreshCommand) return
+    val currentState = _uiState.value
+    val userId =
+      currentState.summary.userId
+        .ifBlank { boundSession?.customerId.orEmpty() }
+        .trim()
+    val ontSerial =
+      currentState.liveOpticalPower.ontSerial
+        .ifBlank { currentState.matchedGenieAcsDevice?.ontSerial.orEmpty() }
+        .trim()
+    _uiState.update {
+      it.copy(
+        isSubmittingRefreshCommand = true,
+        refreshCommandError = null,
+        refreshCommandSubmittedId = null,
+      )
+    }
+    viewModelScope.launch(safeHandler) {
+      routerCommandRepository
+        .submitRefreshRouterCommand(
+          userId = userId,
+          ontSerial = ontSerial,
+        )
+        .onSuccess { created ->
+          ensureRouterCommandListener(userId)
+          _uiState.update { state ->
+            state.copy(
+              isSubmittingRefreshCommand = false,
+              latestRefreshCommand = created,
+              refreshCommandSubmittedId = created.id,
+              refreshCommandError = null,
+            )
+          }
+        }
+        .onFailure { error ->
+          _uiState.update { state ->
+            state.copy(
+              isSubmittingRefreshCommand = false,
+              refreshCommandError =
+                error.localizedMessage ?: "Unable to queue router refresh right now.",
+            )
+          }
+        }
+    }
   }
 
   fun selectKycImage(slot: KycDocumentSlot, uri: Uri) {
@@ -516,10 +634,14 @@ class CustomerDashboardViewModel(application: Application) : AndroidViewModel(ap
     technicianJobsListener = null
     routerCommandListener?.cancel()
     routerCommandListener = null
+    refreshCommandListener?.cancel()
+    refreshCommandListener = null
     oltOnuListener?.cancel()
     oltOnuListener = null
     outageAlertsListener?.cancel()
     outageAlertsListener = null
+    genieAcsListener?.cancel()
+    genieAcsListener = null
     onuStatusJob?.cancel()
     onuStatusJob = null
     boundOltOnuKey = null

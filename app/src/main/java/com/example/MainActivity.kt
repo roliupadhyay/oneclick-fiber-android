@@ -1515,6 +1515,7 @@ class MainActivity : ComponentActivity() {
                       onSelectKycImage = dashboardViewModel::selectKycImage,
                       onClearKycImage = dashboardViewModel::clearKycImage,
                       onSubmitKycClick = dashboardViewModel::submitBroadbandKyc,
+                      onRefreshWifiDevicesClick = dashboardViewModel::refreshConnectedDevices,
                       onLogoutClick = {
                         performFullLogout(
                           departingSession = activeSession,
@@ -1801,6 +1802,16 @@ class MainActivity : ComponentActivity() {
                     onSelectKycImage = dashboardViewModel::selectKycImage,
                     onClearKycImage = dashboardViewModel::clearKycImage,
                     onSubmitKycClick = dashboardViewModel::submitBroadbandKyc,
+                    connectedWifiDevices = dashboardUiState.connectedWifiDevices,
+                    connectedWifiDeviceCount = dashboardUiState.connectedWifiDeviceCount,
+                    hasMatchedGenieAcsRouter = dashboardUiState.matchedGenieAcsDevice != null,
+                    genieAcsLastUpdatedAt =
+                      dashboardUiState.matchedGenieAcsDevice?.updatedAt
+                        ?: dashboardUiState.genieAcsDevicesState.docUpdatedAt,
+                    latestRefreshCommand = dashboardUiState.latestRefreshCommand,
+                    isSubmittingRefreshCommand = dashboardUiState.isSubmittingRefreshCommand,
+                    refreshCommandError = dashboardUiState.refreshCommandError,
+                    onRefreshWifiDevicesClick = dashboardViewModel::refreshConnectedDevices,
                   )
                 }
               }

@@ -125,7 +125,7 @@ class AreaFiberMaintenanceTest {
     composeTestRule.onNodeWithTag("area_fiber_maintenance_card").assertIsDisplayed()
     composeTestRule
       .onNodeWithText(
-        "⚠️ Area Fiber Maintenance in Progress — Our field team is already working to restore your connection."
+        "⚠️ Area Fiber Maintenance in Progress — Our field team is already restoring connectivity on your line."
       )
       .assertIsDisplayed()
     composeTestRule.onNodeWithText("Affected Line: PON 0/1/2").assertIsDisplayed()

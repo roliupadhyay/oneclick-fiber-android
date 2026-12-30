@@ -76,6 +76,7 @@ import com.example.data.PlanHealthStatus
 import com.example.ui.components.AreaFiberMaintenanceCard
 import com.example.ui.components.BroadbandKycCard
 import com.example.ui.components.ChangeWifiSettingsDialog
+import com.example.ui.components.ConnectedWifiDevicesCard
 import com.example.ui.components.LiveOpticalPowerCard
 import com.example.ui.components.LiveTechnicianTrackerCard
 import com.example.ui.components.NeighborRewardsSectionCard
@@ -112,6 +113,7 @@ fun CustomerDashboardScreen(
   onSelectKycImage: (KycDocumentSlot, android.net.Uri) -> Unit = { _, _ -> },
   onClearKycImage: (KycDocumentSlot) -> Unit = {},
   onSubmitKycClick: () -> Unit = {},
+  onRefreshWifiDevicesClick: () -> Unit = {},
   onLogoutClick: () -> Unit,
   onBackClick: () -> Unit = {},
   modifier: Modifier = Modifier,
@@ -254,6 +256,23 @@ fun CustomerDashboardScreen(
           isSyncing = dashboardState.isLoadingSummary || dashboardState.isLoadingOltOnu,
           onBookTechnicianClick = onBookFiberTechnicianClick,
           latestWifiCommand = dashboardState.latestWifiCommand,
+          onChangeWifiClick = {
+            onClearWifiCommandFeedback()
+            isWifiDialogOpen = true
+          },
+        )
+
+        ConnectedWifiDevicesCard(
+          devices = dashboardState.connectedWifiDevices,
+          totalDeviceCount = dashboardState.connectedWifiDeviceCount,
+          hasMatchedRouter = dashboardState.matchedGenieAcsDevice != null,
+          lastUpdatedAt =
+            dashboardState.matchedGenieAcsDevice?.updatedAt
+              ?: dashboardState.genieAcsDevicesState.docUpdatedAt,
+          latestRefreshCommand = dashboardState.latestRefreshCommand,
+          isSubmittingRefresh = dashboardState.isSubmittingRefreshCommand,
+          refreshError = dashboardState.refreshCommandError,
+          onRefreshDevicesClick = onRefreshWifiDevicesClick,
           onChangeWifiClick = {
             onClearWifiCommandFeedback()
             isWifiDialogOpen = true

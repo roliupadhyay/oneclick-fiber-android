@@ -488,8 +488,20 @@
     <string name="onu_status_checking">Fetching live optical signal from OLT…</string>
 
     <string name="area_maintenance_badge">LIVE NETWORK NOTICE</string>
-    <string name="area_maintenance_message">⚠️ Area Fiber Maintenance in Progress — Our field team is already working to restore your connection.</string>
+    <string name="area_maintenance_message">⚠️ Area Fiber Maintenance in Progress — Our field team is already restoring connectivity on your line.</string>
     <string name="area_maintenance_affected_pon">Affected Line: %1$s</string>
+
+    <string name="whos_on_wifi_title">📱 Who\'s On My Wi-Fi?</string>
+    <string name="whos_on_wifi_subtitle">Live devices connected to your OneClick Wi-Fi router</string>
+    <string name="whos_on_wifi_count_badge">%1$d Connected</string>
+    <string name="whos_on_wifi_refresh_button">🔄 Refresh Devices</string>
+    <string name="whos_on_wifi_refreshing">Requesting Router Refresh…</string>
+    <string name="whos_on_wifi_change_password_button">🔒 Change Wi-Fi Name &amp; Password</string>
+    <string name="whos_on_wifi_empty_synced">No active Wi-Fi devices reported yet. Tap Refresh Devices to scan again.</string>
+    <string name="whos_on_wifi_empty_pending">Router device sync is awaiting telemetry for your ONT serial or MAC.</string>
+    <string name="whos_on_wifi_refresh_pending">Router refresh queued — waiting for live device list update…</string>
+    <string name="whos_on_wifi_refresh_completed">Device list refreshed from router.</string>
+    <string name="whos_on_wifi_refresh_failed">Router refresh failed. Please try again shortly.</string>
 
     <string name="broadband_kyc_card_title">🪪 Complete Your Broadband KYC</string>
     <string name="broadband_kyc_card_subtitle">Capture or upload your Live Photo along with front and back images of a valid government ID.</string>

@@ -53,6 +53,98 @@ class RouterCommandRepository(
     awaitClose { registration.remove() }
   }
 
+  fun observeLatestRefreshCommand(userId: String): Flow<WifiRouterCommandStatus?> = callbackFlow {
+    val cleanUserId = userId.trim()
+    val db = firestore
+    if (db == null || cleanUserId.isBlank()) {
+      trySend(null)
+      awaitClose {}
+      return@callbackFlow
+    }
+
+    val registration =
+      db.collection(WifiRouterCommandStatus.COLLECTION_ROUTER_COMMANDS)
+        .whereEqualTo("userId", cleanUserId)
+        .limit(20)
+        .addSnapshotListener { snapshot, error ->
+          if (error != null) {
+            handleFirestoreError(
+              error,
+              OperationType.LIST,
+              WifiRouterCommandStatus.COLLECTION_ROUTER_COMMANDS,
+            )
+            return@addSnapshotListener
+          }
+
+          val latest =
+            snapshot?.documents
+              ?.mapNotNull { doc ->
+                WifiRouterCommandStatus.fromFirestoreDoc(
+                  id = doc.id,
+                  data = doc.data,
+                  expectedAction = WifiRouterCommandStatus.ACTION_REFRESH_ROUTER,
+                )
+              }
+              ?.filter { it.userId.equals(cleanUserId, ignoreCase = true) }
+              ?.maxByOrNull { it.sortTimestampMillis }
+          trySend(latest)
+        }
+
+    awaitClose { registration.remove() }
+  }
+
+  suspend fun submitRefreshRouterCommand(
+    userId: String,
+    ontSerial: String,
+  ): Result<WifiRouterCommandStatus> {
+    val cleanUserId = userId.trim()
+    if (cleanUserId.isBlank()) {
+      return Result.failure(
+        IllegalStateException("Customer User ID is not synced yet. Please try again in a moment."),
+      )
+    }
+
+    val db =
+      firestore
+        ?: return Result.failure(IllegalStateException("Firestore service is unavailable."))
+
+    val cleanOntSerial = ontSerial.trim()
+    val payload =
+      hashMapOf<String, Any>(
+        "userId" to cleanUserId,
+        "ontSerial" to cleanOntSerial,
+        "action" to WifiRouterCommandStatus.ACTION_REFRESH_ROUTER,
+        "status" to WifiRouterCommandStatus.STATUS_PENDING,
+        "createdAt" to FieldValue.serverTimestamp(),
+      )
+
+    return try {
+      val docRef =
+        db.collection(WifiRouterCommandStatus.COLLECTION_ROUTER_COMMANDS)
+          .add(payload)
+          .await()
+      Result.success(
+        WifiRouterCommandStatus(
+          id = docRef.id,
+          userId = cleanUserId,
+          ontSerial = cleanOntSerial,
+          action = WifiRouterCommandStatus.ACTION_REFRESH_ROUTER,
+          status = WifiRouterCommandStatus.STATUS_PENDING,
+          createdAt = Date(),
+        ),
+      )
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      handleFirestoreError(
+        e,
+        OperationType.CREATE,
+        WifiRouterCommandStatus.COLLECTION_ROUTER_COMMANDS,
+      )
+      Result.failure(e)
+    }
+  }
+
   suspend fun submitUpdateWifiCommand(
     userId: String,
     ontSerial: String,
