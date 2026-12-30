@@ -170,6 +170,12 @@ class CustomerAccountRepository(
       matchingPlanId = matchingPlanId,
       opticalPower = customer?.opticalPower ?: OpticalPowerReading(),
       onuMac = customer?.onuMac.orEmpty(),
+      customerDocId = customer?.docId.orEmpty(),
+      kycStatus = customer?.kycStatus.orEmpty(),
+      kycLivePhotoUrl = customer?.kycLivePhotoUrl.orEmpty(),
+      kycIdFrontUrl = customer?.kycIdFrontUrl.orEmpty(),
+      kycIdBackUrl = customer?.kycIdBackUrl.orEmpty(),
+      kycSubmittedAt = customer?.kycSubmittedAt,
     )
   }
 
@@ -206,7 +212,33 @@ class CustomerAccountRepository(
     val onuMac =
       ((data["onuMac"] as? String) ?: (data["onu_mac"] as? String))?.trim().orEmpty()
 
+    val kycMap = data["kycDocuments"] as? Map<*, *>
+    val kycStatus =
+      ((data["kycStatus"] as? String) ?: (data["kyc_status"] as? String))?.trim().orEmpty()
+    val kycLivePhotoUrl =
+      ((data["kycLivePhotoUrl"] as? String)
+        ?: (data["livePhotoUrl"] as? String)
+        ?: (kycMap?.get("livePhotoUrl") as? String))
+        ?.trim()
+        .orEmpty()
+    val kycIdFrontUrl =
+      ((data["kycIdFrontUrl"] as? String)
+        ?: (data["idFrontUrl"] as? String)
+        ?: (kycMap?.get("idFrontUrl") as? String))
+        ?.trim()
+        .orEmpty()
+    val kycIdBackUrl =
+      ((data["kycIdBackUrl"] as? String)
+        ?: (data["idBackUrl"] as? String)
+        ?: (kycMap?.get("idBackUrl") as? String))
+        ?.trim()
+        .orEmpty()
+    val kycSubmittedAt =
+      (get("kycSubmittedAt") as? Timestamp)?.toDate()
+        ?: (get("kycSubmittedAt") as? Date)
+
     return CustomerDocInfo(
+      docId = id,
       name = name,
       userId = userId,
       mobile = mobile,
@@ -218,10 +250,16 @@ class CustomerAccountRepository(
       expiryDate = expiryTs?.toDate(),
       opticalPower = OpticalPowerReading.fromFirestoreMap(data),
       onuMac = onuMac,
+      kycStatus = kycStatus,
+      kycLivePhotoUrl = kycLivePhotoUrl,
+      kycIdFrontUrl = kycIdFrontUrl,
+      kycIdBackUrl = kycIdBackUrl,
+      kycSubmittedAt = kycSubmittedAt,
     )
   }
 
   private data class CustomerDocInfo(
+    val docId: String = "",
     val name: String,
     val userId: String,
     val mobile: String,
@@ -233,5 +271,10 @@ class CustomerAccountRepository(
     val expiryDate: Date?,
     val opticalPower: OpticalPowerReading = OpticalPowerReading(),
     val onuMac: String = "",
+    val kycStatus: String = "",
+    val kycLivePhotoUrl: String = "",
+    val kycIdFrontUrl: String = "",
+    val kycIdBackUrl: String = "",
+    val kycSubmittedAt: Date? = null,
   )
 }

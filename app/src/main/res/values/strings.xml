@@ -486,4 +486,29 @@
     <string name="onu_status_refreshing">Refreshing Signal…</string>
     <string name="onu_status_book_technician">Book Technician</string>
     <string name="onu_status_checking">Fetching live optical signal from OLT…</string>
+
+    <string name="area_maintenance_badge">LIVE NETWORK NOTICE</string>
+    <string name="area_maintenance_message">⚠️ Area Fiber Maintenance in Progress — Our field team is already working to restore your connection.</string>
+    <string name="area_maintenance_affected_pon">Affected Line: %1$s</string>
+
+    <string name="broadband_kyc_card_title">🪪 Complete Your Broadband KYC</string>
+    <string name="broadband_kyc_card_subtitle">Capture or upload your Live Photo along with front and back images of a valid government ID.</string>
+    <string name="broadband_kyc_badge_pending">KYC PENDING</string>
+    <string name="broadband_kyc_badge_submitted">SUBMITTED • UNDER REVIEW</string>
+    <string name="broadband_kyc_badge_rejected">RE-UPLOAD NEEDED</string>
+    <string name="broadband_kyc_live_photo_title">Live Photo</string>
+    <string name="broadband_kyc_live_photo_hint">Clear front-facing selfie</string>
+    <string name="broadband_kyc_id_front_title">ID Proof Front</string>
+    <string name="broadband_kyc_id_front_hint">Aadhaar, PAN, or Voter ID front</string>
+    <string name="broadband_kyc_id_back_title">ID Proof Back</string>
+    <string name="broadband_kyc_id_back_hint">Address / back side of ID proof</string>
+    <string name="broadband_kyc_camera_button">Camera</string>
+    <string name="broadband_kyc_gallery_button">Upload</string>
+    <string name="broadband_kyc_ready_label">Photo ready</string>
+    <string name="broadband_kyc_submit_button">Submit KYC Documents (%1$d/3)</string>
+    <string name="broadband_kyc_submitting_button">Uploading KYC Documents…</string>
+    <string name="broadband_kyc_submitted_title">KYC Submitted for Verification</string>
+    <string name="broadband_kyc_submitted_body">Our verification team is reviewing your Live Photo and ID Proof. Your status will update to Verified shortly.</string>
+    <string name="broadband_kyc_reupload_button">Update / Re-upload Documents</string>
+    <string name="broadband_kyc_clear_photo_desc">Remove %1$s</string>
 </resources>

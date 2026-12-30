@@ -102,6 +102,8 @@ import com.example.auth.VerifiedCustomerSession
 import com.example.data.AppNotice
 import com.example.data.AppUpdateConfig
 import com.example.data.CustomerAccountSummary
+import com.example.data.CustomerKycDraft
+import com.example.data.KycDocumentSlot
 import com.example.data.OneClickLinks
 import com.example.data.OnuRouterStatus
 import com.example.data.OpticalPowerReading
@@ -109,7 +111,10 @@ import com.example.data.PromoBannerConfig
 import com.example.data.SupportTicketCreatedResult
 import com.example.data.WifiRouterCommandStatus
 import com.example.payment.PaymentGateway
+import com.example.data.PonOutageEntry
 import com.example.ui.components.AnimatedFlagshipOfferHeroCard
+import com.example.ui.components.AreaFiberMaintenanceCard
+import com.example.ui.components.BroadbandKycCard
 import com.example.ui.components.ChangeWifiSettingsDialog
 import com.example.ui.components.GoogleReviewsSectionCard
 import com.example.ui.components.INSTANT_CAT_NO_INTERNET
@@ -179,6 +184,15 @@ fun OneClickHomeScreen(
   isLoadingOnuStatus: Boolean = false,
   onuStatusError: String? = null,
   onRefreshOnuStatusClick: () -> Unit = {},
+  activeAreaOutage: PonOutageEntry? = null,
+  shouldShowKycCard: Boolean = false,
+  kycDraft: CustomerKycDraft = CustomerKycDraft(),
+  isUploadingKyc: Boolean = false,
+  kycUploadError: String? = null,
+  kycUploadSuccess: Boolean = false,
+  onSelectKycImage: (KycDocumentSlot, Uri) -> Unit = { _, _ -> },
+  onClearKycImage: (KycDocumentSlot) -> Unit = {},
+  onSubmitKycClick: () -> Unit = {},
   modifier: Modifier = Modifier,
 ) {
   val context = LocalContext.current
@@ -315,6 +329,25 @@ fun OneClickHomeScreen(
                 summary = customerSummary,
                 enabledGateways = enabledGateways,
                 onStartRechargeClick = onRenewPlanClick,
+              )
+            }
+
+            // Area Fiber Maintenance Notice (olt_status_v2/OUTAGE_ALERTS matched to linked ONU)
+            if (activeSession != null && activeAreaOutage != null) {
+              AreaFiberMaintenanceCard(outage = activeAreaOutage)
+            }
+
+            // Broadband KYC Verification Card (shown whenever kycStatus != "verified")
+            if (activeSession != null && shouldShowKycCard) {
+              BroadbandKycCard(
+                summary = customerSummary,
+                draft = kycDraft,
+                isUploading = isUploadingKyc,
+                uploadError = kycUploadError,
+                uploadSuccess = kycUploadSuccess,
+                onSelectImage = onSelectKycImage,
+                onClearImage = onClearKycImage,
+                onSubmitKyc = onSubmitKycClick,
               )
             }
 

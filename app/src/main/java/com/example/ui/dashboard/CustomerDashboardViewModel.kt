@@ -2,6 +2,7 @@ package com.example.ui.dashboard
 
 import android.app.Application
 import android.content.Context
+import android.net.Uri
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -10,13 +11,19 @@ import com.example.auth.VerifiedCustomerSession
 import com.example.data.BookingRepository
 import com.example.data.CustomerAccountRepository
 import com.example.data.CustomerAccountSummary
+import com.example.data.CustomerKycDraft
+import com.example.data.CustomerKycRepository
+import com.example.data.KycDocumentSlot
 import com.example.data.LiveTechnicianJob
 import com.example.data.OltOnuRepository
+import com.example.data.OltOutageAlertRepository
+import com.example.data.OltOutageAlertState
 import com.example.data.OnuRouterStatus
 import com.example.data.OnuStatusRepository
 import com.example.data.OpticalPowerReading
 import com.example.data.PlanHealthStatus
 import com.example.data.PlansAndPaymentsRepository
+import com.example.data.PonOutageEntry
 import com.example.data.RouterCommandRepository
 import com.example.data.SupportRepository
 import com.example.data.TechnicianJobType
@@ -39,6 +46,7 @@ data class CustomerDashboardUiState(
   val summary: CustomerAccountSummary = CustomerAccountSummary(),
   val oltOnuReading: OpticalPowerReading? = null,
   val isLoadingOltOnu: Boolean = false,
+  val outageAlerts: OltOutageAlertState = OltOutageAlertState(),
   val technicianJobs: List<LiveTechnicianJob> = emptyList(),
   val latestWifiCommand: WifiRouterCommandStatus? = null,
   val isSubmittingWifiCommand: Boolean = false,
@@ -47,6 +55,10 @@ data class CustomerDashboardUiState(
   val onuStatus: OnuRouterStatus? = null,
   val isLoadingOnuStatus: Boolean = false,
   val onuStatusError: String? = null,
+  val kycDraft: CustomerKycDraft = CustomerKycDraft(),
+  val isUploadingKyc: Boolean = false,
+  val kycUploadError: String? = null,
+  val kycUploadSuccess: Boolean = false,
 ) {
   val liveOpticalPower: OpticalPowerReading
     get() =
@@ -56,15 +68,34 @@ data class CustomerDashboardUiState(
           else base
         }
         .mergeOltOnu(oltOnuReading)
+
+  val activeAreaOutage: PonOutageEntry?
+    get() =
+      outageAlerts.findAffectedOutage(
+        customerOlt = liveOpticalPower.olt,
+        customerPon = liveOpticalPower.pon,
+      )
+
+  val shouldShowKycCard: Boolean
+    get() =
+      !summary.isKycVerified &&
+        (!isLoadingSummary ||
+          summary.userId.isNotBlank() ||
+          summary.customerDocId.isNotBlank() ||
+          kycDraft.hasAnySelection ||
+          kycUploadSuccess)
 }
 
 class CustomerDashboardViewModel(application: Application) : AndroidViewModel(application) {
 
   private val firestoreDb = runCatching { FirebaseProvider.firestoreOrNull(application) }.getOrNull()
-  private val bookingRepository = BookingRepository(db = firestoreDb)
+  private val firebaseStorage = runCatching { FirebaseProvider.storageOrNull(application) }.getOrNull()
+  private val bookingRepository = BookingRepository(db = firestoreDb, storage = firebaseStorage)
+  private val kycRepository = CustomerKycRepository(firestore = firestoreDb, storage = firebaseStorage)
   private val supportRepository = SupportRepository(firestore = firestoreDb)
   private val routerCommandRepository = RouterCommandRepository(firestore = firestoreDb)
   private val oltOnuRepository = OltOnuRepository(firestore = firestoreDb)
+  private val outageAlertRepository = OltOutageAlertRepository(firestore = firestoreDb)
   private val onuStatusRepository = OnuStatusRepository()
   private val accountRepository =
     CustomerAccountRepository(
@@ -76,7 +107,7 @@ class CustomerDashboardViewModel(application: Application) : AndroidViewModel(ap
     runCatching { application.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE) }.getOrNull()
   private val safeHandler = CoroutineExceptionHandler { _, throwable ->
     Log.w("DashboardVM", "Recovered dashboard coroutine error: ${throwable.message}")
-    _uiState.update { it.copy(isLoadingSummary = false, isLoadingOltOnu = false) }
+    _uiState.update { it.copy(isLoadingSummary = false, isLoadingOltOnu = false, isUploadingKyc = false) }
   }
 
   private val _uiState = MutableStateFlow(CustomerDashboardUiState())
@@ -86,6 +117,7 @@ class CustomerDashboardViewModel(application: Application) : AndroidViewModel(ap
   private var technicianJobsListener: Job? = null
   private var routerCommandListener: Job? = null
   private var oltOnuListener: Job? = null
+  private var outageAlertsListener: Job? = null
   private var onuStatusJob: Job? = null
   private var boundOltOnuKey: String? = null
   private var boundRouterCommandUserId: String? = null
@@ -105,6 +137,7 @@ class CustomerDashboardViewModel(application: Application) : AndroidViewModel(ap
     technicianJobsListener?.cancel()
     _uiState.update { it.copy(isLoadingSummary = true) }
     ensureRouterCommandListener(session.customerId.orEmpty())
+    ensureOutageAlertsListener()
 
     summaryJob =
       viewModelScope.launch(safeHandler) {
@@ -286,6 +319,21 @@ class CustomerDashboardViewModel(application: Application) : AndroidViewModel(ap
       }
   }
 
+  private fun ensureOutageAlertsListener() {
+    if (outageAlertsListener?.isActive == true) return
+    outageAlertsListener =
+      viewModelScope.launch(safeHandler) {
+        outageAlertRepository
+          .observeOutageAlerts()
+          .catch { error ->
+            Log.w("DashboardVM", "OUTAGE_ALERTS sync error: ${error.message}")
+          }
+          .collect { alertState ->
+            _uiState.update { state -> state.copy(outageAlerts = alertState) }
+          }
+      }
+  }
+
   fun submitWifiChange(newSsid: String, newPassword: String) {
     if (_uiState.value.isSubmittingWifiCommand) return
     val currentState = _uiState.value
@@ -371,6 +419,96 @@ class CustomerDashboardViewModel(application: Application) : AndroidViewModel(ap
     _uiState.update { it.copy(wifiCommandError = null, wifiCommandSubmittedId = null) }
   }
 
+  fun selectKycImage(slot: KycDocumentSlot, uri: Uri) {
+    _uiState.update { state ->
+      state.copy(
+        kycDraft = state.kycDraft.withUri(slot, uri),
+        kycUploadError = null,
+        kycUploadSuccess = false,
+      )
+    }
+  }
+
+  fun clearKycImage(slot: KycDocumentSlot) {
+    _uiState.update { state ->
+      state.copy(
+        kycDraft = state.kycDraft.withUri(slot, null),
+        kycUploadError = null,
+      )
+    }
+  }
+
+  fun dismissKycFeedback() {
+    _uiState.update { it.copy(kycUploadError = null, kycUploadSuccess = false) }
+  }
+
+  fun submitBroadbandKyc() {
+    val current = _uiState.value
+    if (current.isUploadingKyc) return
+    val session = boundSession
+    if (session == null) {
+      _uiState.update {
+        it.copy(kycUploadError = "Please sign in again to submit your KYC documents.")
+      }
+      return
+    }
+    if (!current.kycDraft.isComplete) {
+      _uiState.update {
+        it.copy(kycUploadError = "Please add your Live Photo, ID Proof Front, and ID Proof Back.")
+      }
+      return
+    }
+
+    _uiState.update {
+      it.copy(
+        isUploadingKyc = true,
+        kycUploadError = null,
+        kycUploadSuccess = false,
+      )
+    }
+
+    viewModelScope.launch(safeHandler) {
+      kycRepository
+        .submitBroadbandKyc(
+          context = getApplication(),
+          session = session,
+          summary = current.summary,
+          draft = current.kycDraft,
+        )
+        .onSuccess { uploaded ->
+          _uiState.update { state ->
+            state.copy(
+              isUploadingKyc = false,
+              kycUploadError = null,
+              kycUploadSuccess = true,
+              kycDraft = CustomerKycDraft(),
+              summary =
+                state.summary.copy(
+                  customerDocId =
+                    state.summary.customerDocId.ifBlank {
+                      uploaded.updatedDocIds.firstOrNull().orEmpty()
+                    },
+                  kycStatus = "submitted",
+                  kycLivePhotoUrl = uploaded.livePhotoUrl,
+                  kycIdFrontUrl = uploaded.idFrontUrl,
+                  kycIdBackUrl = uploaded.idBackUrl,
+                  kycSubmittedAt = java.util.Date(),
+                ),
+            )
+          }
+        }
+        .onFailure { error ->
+          _uiState.update { state ->
+            state.copy(
+              isUploadingKyc = false,
+              kycUploadError =
+                error.localizedMessage ?: "Unable to upload KYC documents. Please try again.",
+            )
+          }
+        }
+    }
+  }
+
   fun clearSession() {
     summaryJob?.cancel()
     summaryJob = null
@@ -380,6 +518,8 @@ class CustomerDashboardViewModel(application: Application) : AndroidViewModel(ap
     routerCommandListener = null
     oltOnuListener?.cancel()
     oltOnuListener = null
+    outageAlertsListener?.cancel()
+    outageAlertsListener = null
     onuStatusJob?.cancel()
     onuStatusJob = null
     boundOltOnuKey = null

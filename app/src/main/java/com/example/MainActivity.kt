@@ -1512,6 +1512,9 @@ class MainActivity : ComponentActivity() {
                       },
                       onSubmitWifiChange = dashboardViewModel::submitWifiChange,
                       onClearWifiCommandFeedback = dashboardViewModel::clearWifiCommandFeedback,
+                      onSelectKycImage = dashboardViewModel::selectKycImage,
+                      onClearKycImage = dashboardViewModel::clearKycImage,
+                      onSubmitKycClick = dashboardViewModel::submitBroadbandKyc,
                       onLogoutClick = {
                         performFullLogout(
                           departingSession = activeSession,
@@ -1789,6 +1792,15 @@ class MainActivity : ComponentActivity() {
                     isLoadingOnuStatus = dashboardUiState.isLoadingOnuStatus,
                     onuStatusError = dashboardUiState.onuStatusError,
                     onRefreshOnuStatusClick = dashboardViewModel::refreshOnuStatus,
+                    activeAreaOutage = dashboardUiState.activeAreaOutage,
+                    shouldShowKycCard = dashboardUiState.shouldShowKycCard,
+                    kycDraft = dashboardUiState.kycDraft,
+                    isUploadingKyc = dashboardUiState.isUploadingKyc,
+                    kycUploadError = dashboardUiState.kycUploadError,
+                    kycUploadSuccess = dashboardUiState.kycUploadSuccess,
+                    onSelectKycImage = dashboardViewModel::selectKycImage,
+                    onClearKycImage = dashboardViewModel::clearKycImage,
+                    onSubmitKycClick = dashboardViewModel::submitBroadbandKyc,
                   )
                 }
               }

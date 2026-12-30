@@ -69,9 +69,12 @@ import com.example.R
 import com.example.auth.OtpChannel
 import com.example.auth.VerifiedCustomerSession
 import com.example.data.CustomerAccountSummary
+import com.example.data.KycDocumentSlot
 import com.example.data.OnuRouterStatus
 import com.example.data.OpticalPowerReading
 import com.example.data.PlanHealthStatus
+import com.example.ui.components.AreaFiberMaintenanceCard
+import com.example.ui.components.BroadbandKycCard
 import com.example.ui.components.ChangeWifiSettingsDialog
 import com.example.ui.components.LiveOpticalPowerCard
 import com.example.ui.components.LiveTechnicianTrackerCard
@@ -106,6 +109,9 @@ fun CustomerDashboardScreen(
   onBookFiberTechnicianClick: (OpticalPowerReading) -> Unit = { onSupportClick() },
   onSubmitWifiChange: (newSsid: String, newPassword: String) -> Unit = { _, _ -> },
   onClearWifiCommandFeedback: () -> Unit = {},
+  onSelectKycImage: (KycDocumentSlot, android.net.Uri) -> Unit = { _, _ -> },
+  onClearKycImage: (KycDocumentSlot) -> Unit = {},
+  onSubmitKycClick: () -> Unit = {},
   onLogoutClick: () -> Unit,
   onBackClick: () -> Unit = {},
   modifier: Modifier = Modifier,
@@ -222,6 +228,25 @@ fun CustomerDashboardScreen(
           onRenewSamePlanClick = onRenewSamePlanClick,
           onBrowsePlansClick = onFiberPlansClick,
         )
+
+        // Area Fiber Maintenance Notice (olt_status_v2/OUTAGE_ALERTS matched to linked ONU)
+        dashboardState.activeAreaOutage?.let { outage ->
+          AreaFiberMaintenanceCard(outage = outage)
+        }
+
+        // Broadband KYC Verification Card (shown whenever kycStatus != "verified")
+        if (dashboardState.shouldShowKycCard) {
+          BroadbandKycCard(
+            summary = dashboardState.summary,
+            draft = dashboardState.kycDraft,
+            isUploading = dashboardState.isUploadingKyc,
+            uploadError = dashboardState.kycUploadError,
+            uploadSuccess = dashboardState.kycUploadSuccess,
+            onSelectImage = onSelectKycImage,
+            onClearImage = onClearKycImage,
+            onSubmitKyc = onSubmitKycClick,
+          )
+        }
 
         // Live Fiber Power & Wi-Fi Control (Firestore olt_onus_v2 — Zero OLT IP Exposure)
         LiveOpticalPowerCard(

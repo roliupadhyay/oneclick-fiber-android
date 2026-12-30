@@ -26,6 +26,7 @@ data class OpticalPowerReading(
   val ponStatus: String = "",
   val ontSerial: String = "",
   val onuMac: String = "",
+  val olt: String = "",
   val pon: String = "",
   val onuId: String = "",
   val wifiSsid: String = "",
@@ -125,6 +126,7 @@ data class OpticalPowerReading(
       ponStatus = oltReading.ponStatus.ifBlank { ponStatus },
       ontSerial = ontSerial.ifBlank { oltReading.ontSerial },
       onuMac = onuMac.ifBlank { oltReading.onuMac },
+      olt = oltReading.olt.ifBlank { olt },
       pon = oltReading.pon.ifBlank { pon },
       onuId = oltReading.onuId.ifBlank { onuId },
       wifiSsid = wifiSsid.ifBlank { oltReading.wifiSsid },
@@ -253,6 +255,7 @@ data class OpticalPowerReading(
     fun stripIpAddresses(raw: String): String {
       if (raw.isBlank()) return ""
       return raw.replace(Regex("\\b(?:\\d{1,3}\\.){3}\\d{1,3}(?::\\d+)?\\b"), "")
+        .replace(Regex("\\(\\s*\\)|\\[\\s*\\]"), "")
         .replace(Regex("\\s{2,}"), " ")
         .trim(' ', '-', '|', '/', '•')
     }
@@ -315,6 +318,8 @@ data class OpticalPowerReading(
         readAnyString(data, "ontSerial", "ont_serial", "serial", "sn", "serialNumber", "serial_number")
       val onuMac =
         readAnyString(data, "onuMac", "onu_mac", "mac", "macAddress", "mac_address")
+      val olt =
+        readAnyString(data, "olt", "oltName", "olt_name")
       val pon =
         readAnyString(data, "pon", "ponPort", "pon_port")
       val onuId =
@@ -336,6 +341,7 @@ data class OpticalPowerReading(
         ponStatus = ponStatus,
         ontSerial = ontSerial,
         onuMac = onuMac,
+        olt = olt,
         pon = pon,
         onuId = onuId,
         wifiSsid = wifiSsid,

@@ -30,9 +30,30 @@ data class CustomerAccountSummary(
   val matchingPlanId: String? = null,
   val opticalPower: OpticalPowerReading = OpticalPowerReading(),
   val onuMac: String = "",
+  val customerDocId: String = "",
+  val kycStatus: String = "",
+  val kycLivePhotoUrl: String = "",
+  val kycIdFrontUrl: String = "",
+  val kycIdBackUrl: String = "",
+  val kycSubmittedAt: Date? = null,
 ) {
   val hasActiveOrPastPlan: Boolean
     get() = activePlanName.isNotBlank() || expiryDate != null || speedMbps > 0
+
+  val normalizedKycStatus: String
+    get() = kycStatus.trim().lowercase(java.util.Locale.US)
+
+  val isKycVerified: Boolean
+    get() = normalizedKycStatus == "verified"
+
+  val isKycSubmitted: Boolean
+    get() = normalizedKycStatus == "submitted" || normalizedKycStatus == "under_review"
+
+  val isKycRejected: Boolean
+    get() =
+      normalizedKycStatus == "rejected" ||
+        normalizedKycStatus == "declined" ||
+        normalizedKycStatus == "reupload_required"
 
   val referralCode: String
     get() =
