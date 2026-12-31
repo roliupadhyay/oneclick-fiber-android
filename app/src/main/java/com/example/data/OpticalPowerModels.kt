@@ -383,6 +383,10 @@ data class WifiRouterCommandStatus(
   val action: String = ACTION_UPDATE_WIFI,
   val newSsid: String = "",
   val enabled: Boolean? = null,
+  val cameraIp: String = "",
+  val extPort: String = "",
+  val intPort: String = "",
+  val cameraName: String = "",
   val status: String = STATUS_PENDING,
   val statusMessage: String = "",
   val createdAt: Date? = null,
@@ -410,6 +414,8 @@ data class WifiRouterCommandStatus(
     const val ACTION_REFRESH_ROUTER = "refresh_router"
     const val ACTION_REBOOT_ROUTER = "reboot_router"
     const val ACTION_SET_GAMING_MODE = "set_gaming_mode"
+    const val ACTION_FORWARD_CAMERA = "forward_camera"
+    const val DEFAULT_CAMERA_INT_PORT = "554"
     const val STATUS_PENDING = "pending"
     const val MIN_SSID_LENGTH = 1
     const val MAX_SSID_LENGTH = 32
@@ -445,6 +451,10 @@ data class WifiRouterCommandStatus(
       val ontSerial = (data["ontSerial"] as? String)?.trim().orEmpty()
       val newSsid = (data["newSsid"] as? String)?.trim().orEmpty()
       val enabled = data["enabled"] as? Boolean
+      val cameraIp = (data["cameraIp"] as? String)?.trim().orEmpty()
+      val extPort = (data["extPort"]?.toString())?.trim().orEmpty()
+      val intPort = (data["intPort"]?.toString())?.trim().orEmpty()
+      val cameraName = (data["cameraName"] as? String)?.trim().orEmpty()
       val status = (data["status"] as? String)?.trim().orEmpty().ifBlank { STATUS_PENDING }
       val rawMessage =
         ((data["statusMessage"] as? String)
@@ -462,6 +472,10 @@ data class WifiRouterCommandStatus(
         action = action,
         newSsid = newSsid,
         enabled = enabled,
+        cameraIp = cameraIp,
+        extPort = extPort,
+        intPort = intPort,
+        cameraName = cameraName,
         status = status,
         statusMessage = safeMessage,
         createdAt = createdAt,

@@ -129,6 +129,7 @@ fun CustomerDashboardScreen(
   onDeleteCctvCamera: (cameraId: String) -> Unit = {},
   onClearCctvError: () -> Unit = {},
   onOpenWifiRadarClick: () -> Unit = {},
+  onOpenCctvScreenClick: () -> Unit = {},
   onLogoutClick: () -> Unit,
   onBackClick: () -> Unit = {},
   modifier: Modifier = Modifier,
@@ -331,13 +332,10 @@ fun CustomerDashboardScreen(
 
         DashboardWifiDeadZoneCard(onOpenWifiRadarClick = onOpenWifiRadarClick)
 
-        SmartCctvHubCard(
-          cameras = dashboardState.cctvCameras,
-          isSavingCamera = dashboardState.isSavingCctvCamera,
-          cctvError = dashboardState.cctvError,
-          onAddCamera = onAddCctvCamera,
-          onDeleteCamera = onDeleteCctvCamera,
-          onClearCctvError = onClearCctvError,
+        SmartCctvEntryCard(
+          cameraCount = dashboardState.cctvCameras.size,
+          remoteReadyCount = dashboardState.cameraForwardCommands.size,
+          onOpenCctvScreenClick = onOpenCctvScreenClick,
         )
 
         // Live Technician Assignment Tracker + 4-Digit Safe Completion OTP (only real Firestore records)

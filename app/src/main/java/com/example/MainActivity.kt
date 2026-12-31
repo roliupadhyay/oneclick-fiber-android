@@ -108,6 +108,7 @@ import com.example.ui.screens.OoklaSpeedTestScreen
 import com.example.ui.screens.ReceiptScreen
 import com.example.ui.screens.RouterHelpAndReferralScreen
 import com.example.ui.screens.RouterPasswordChangerScreen
+import com.example.ui.screens.SmartCctvScreen
 import com.example.ui.screens.SupportTicketScreen
 import com.example.ui.screens.WifiRadarScreen
 import com.example.ui.support.SupportViewModel
@@ -132,6 +133,7 @@ enum class AppScreen {
   TRACKER,
   HELP_REFER,
   WIFI_RADAR,
+  SMART_CCTV,
   DASHBOARD,
   LOGIN,
   PROFILE,
@@ -890,6 +892,7 @@ class MainActivity : ComponentActivity() {
             currentScreen == AppScreen.TRACKER -> "TRACKER"
             currentScreen == AppScreen.HELP_REFER -> "HELP_REFER"
             currentScreen == AppScreen.WIFI_RADAR -> "WIFI_RADAR"
+            currentScreen == AppScreen.SMART_CCTV -> "SMART_CCTV"
             currentScreen == AppScreen.PLANS || currentScreen == AppScreen.RENEW -> "PLANS"
             currentScreen == AppScreen.DASHBOARD && activeSession != null -> "DASHBOARD"
             currentScreen == AppScreen.LOGIN -> "LOGIN"
@@ -928,6 +931,7 @@ class MainActivity : ComponentActivity() {
               )
             "VIEW_BILL" -> customerLogTracker.logScreenView("View Bill", "Viewing View Bill")
             "WIFI_RADAR" -> customerLogTracker.logScreenView("Wi-Fi Radar", "Viewing Wi-Fi Radar")
+            "SMART_CCTV" -> customerLogTracker.logScreenView("Smart CCTV & DVR", "Viewing Smart CCTV Live Wall")
             "SPEED_TEST" -> customerLogTracker.logScreenView("Ookla Speed Test", "Running Ookla Speed Test")
             "ROUTER_PASSWORD" ->
               customerLogTracker.logScreenView("Wi-Fi Password Changer", "Opening Router Admin Page")
@@ -1293,6 +1297,24 @@ class MainActivity : ComponentActivity() {
                   )
                 }
 
+                "SMART_CCTV" -> {
+                  SmartCctvScreen(
+                    cameras = dashboardUiState.cctvCameras,
+                    forwardCommands = dashboardUiState.cameraForwardCommands,
+                    defaultWifiSsid =
+                      dashboardUiState.matchedGenieAcsDevice?.wifiSsid
+                        ?.ifBlank { dashboardUiState.liveOpticalPower.wifiSsid }
+                        .orEmpty(),
+                    connectedRouterHosts = dashboardUiState.connectedWifiDevices,
+                    isSavingCamera = dashboardUiState.isSavingCctvCamera,
+                    cctvError = dashboardUiState.cctvError,
+                    onSaveFromWizard = dashboardViewModel::saveCameraFromWizard,
+                    onDeleteCamera = dashboardViewModel::deleteCctvCamera,
+                    onClearCctvError = dashboardViewModel::clearCctvError,
+                    onBackClick = ::navigateBack,
+                  )
+                }
+
                 "TRACKER" -> {
                   InstallationTrackerScreen(
                     uiState = trackerUiState,
@@ -1549,6 +1571,10 @@ class MainActivity : ComponentActivity() {
                       onOpenWifiRadarClick = {
                         setPreviousScreen(AppScreen.DASHBOARD)
                         setCurrentScreen(AppScreen.WIFI_RADAR)
+                      },
+                      onOpenCctvScreenClick = {
+                        setPreviousScreen(AppScreen.DASHBOARD)
+                        setCurrentScreen(AppScreen.SMART_CCTV)
                       },
                       onLogoutClick = {
                         performFullLogout(
@@ -1868,6 +1894,10 @@ class MainActivity : ComponentActivity() {
                     onAddCctvCamera = dashboardViewModel::addCctvCamera,
                     onDeleteCctvCamera = dashboardViewModel::deleteCctvCamera,
                     onClearCctvError = dashboardViewModel::clearCctvError,
+                    onOpenCctvScreenClick = {
+                      setPreviousScreen(AppScreen.HOME)
+                      setCurrentScreen(AppScreen.SMART_CCTV)
+                    },
                   )
                 }
               }

@@ -234,6 +234,7 @@ fun OneClickHomeScreen(
   onAddCctvCamera: (cameraName: String, location: String, streamUrl: String) -> Unit = { _, _, _ -> },
   onDeleteCctvCamera: (cameraId: String) -> Unit = {},
   onClearCctvError: () -> Unit = {},
+  onOpenCctvScreenClick: () -> Unit = {},
   modifier: Modifier = Modifier,
 ) {
   val context = LocalContext.current
@@ -454,13 +455,10 @@ fun OneClickHomeScreen(
                 onMeasurePingClick = onMeasurePingClick,
               )
 
-              SmartCctvHubCard(
-                cameras = cctvCameras,
-                isSavingCamera = isSavingCctvCamera,
-                cctvError = cctvError,
-                onAddCamera = onAddCctvCamera,
-                onDeleteCamera = onDeleteCctvCamera,
-                onClearCctvError = onClearCctvError,
+              SmartCctvEntryCard(
+                cameraCount = cctvCameras.size,
+                remoteReadyCount = cctvCameras.count { it.remoteAccessEnabled },
+                onOpenCctvScreenClick = onOpenCctvScreenClick,
               )
             }
 

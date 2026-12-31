@@ -42,6 +42,7 @@ import com.example.data.TechnicianJobType
 import com.example.data.WifiRouterCommandStatus
 import com.example.firebase.FirebaseProvider
 import com.example.notifications.NotificationHelper
+import com.example.ui.components.CameraWizardSaveRequest
 import com.example.widget.ExpiryWidgetStorage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineExceptionHandler
@@ -88,6 +89,7 @@ data class CustomerDashboardUiState(
   val pingResult: PingMeasurementResult = PingMeasurementResult(),
   val isMeasuringPing: Boolean = false,
   val cctvCameras: List<CctvCamera> = emptyList(),
+  val cameraForwardCommands: List<WifiRouterCommandStatus> = emptyList(),
   val isSavingCctvCamera: Boolean = false,
   val cctvError: String? = null,
 ) {
@@ -205,6 +207,7 @@ class CustomerDashboardViewModel(application: Application) : AndroidViewModel(ap
   private var refreshCommandListener: Job? = null
   private var rebootCommandListener: Job? = null
   private var gamingModeCommandListener: Job? = null
+  private var forwardCameraCommandListener: Job? = null
   private var cctvListener: Job? = null
   private var aiDiagnosisJob: Job? = null
   private var pingMeasurementJob: Job? = null
@@ -363,7 +366,8 @@ class CustomerDashboardViewModel(application: Application) : AndroidViewModel(ap
         routerCommandListener?.isActive == true &&
         refreshCommandListener?.isActive == true &&
         rebootCommandListener?.isActive == true &&
-        gamingModeCommandListener?.isActive == true
+        gamingModeCommandListener?.isActive == true &&
+        forwardCameraCommandListener?.isActive == true
     ) {
       return
     }
@@ -372,6 +376,19 @@ class CustomerDashboardViewModel(application: Application) : AndroidViewModel(ap
     refreshCommandListener?.cancel()
     rebootCommandListener?.cancel()
     gamingModeCommandListener?.cancel()
+    forwardCameraCommandListener?.cancel()
+    forwardCameraCommandListener =
+      viewModelScope.launch(safeHandler) {
+        routerCommandRepository
+          .observeForwardCameraCommands(cleanUserId)
+          .catch { error ->
+            Log.w("DashboardVM", "Forward camera command sync error: ${error.message}")
+            emit(emptyList())
+          }
+          .collect { cmds ->
+            _uiState.update { state -> state.copy(cameraForwardCommands = cmds) }
+          }
+      }
     routerCommandListener =
       viewModelScope.launch(safeHandler) {
         routerCommandRepository
@@ -898,6 +915,113 @@ class CustomerDashboardViewModel(application: Application) : AndroidViewModel(ap
       }
   }
 
+  fun saveCameraFromWizard(request: CameraWizardSaveRequest) {
+    if (_uiState.value.isSavingCctvCamera) return
+    val currentState = _uiState.value
+    val userId =
+      currentState.summary.userId
+        .ifBlank { boundSession?.customerId.orEmpty() }
+        .trim()
+    val ontSerial =
+      currentState.liveOpticalPower.ontSerial
+        .ifBlank { currentState.summary.onuMac }
+        .trim()
+    val cleanUrls = request.streamUrls.map { it.trim() }.filter { it.isNotBlank() }
+    if (cleanUrls.isEmpty()) {
+      _uiState.update { it.copy(cctvError = "Provide at least one valid camera stream URL.") }
+      return
+    }
+
+    _uiState.update { it.copy(isSavingCctvCamera = true, cctvError = null) }
+    viewModelScope.launch(safeHandler) {
+      val resolvedLanIp =
+        request.cameraIp.trim()
+          .ifBlank { CctvCamera.extractPrivateIpv4FromStreamUrl(cleanUrls.first()).orEmpty() }
+      val existingIps =
+        currentState.cctvCameras.mapNotNull { it.resolvedCameraIp.takeIf(String::isNotBlank) }.toSet()
+      val extPort =
+        if (resolvedLanIp.isNotBlank()) {
+          RouterCommandRepository.computeExternalPort(existingIps, resolvedLanIp)
+        } else {
+          ""
+        }
+
+      val createdList = mutableListOf<CctvCamera>()
+      var lastError: Throwable? = null
+      cleanUrls.forEachIndexed { index, url ->
+        val chNum = index + 1
+        val camTitle =
+          if (cleanUrls.size > 1) "${request.cameraName} • Ch $chNum"
+          else request.cameraName
+        cctvCameraRepository
+          .addCamera(
+            userId = userId,
+            cameraName = camTitle,
+            location = request.location,
+            streamUrl = url,
+            brand = request.brand.displayName,
+            serialNumber = request.serialNumber,
+            verifyCode = request.verifyCode,
+            channelNumber = chNum,
+            totalChannels = cleanUrls.size,
+            cameraIp = resolvedLanIp,
+            extPort = extPort,
+            pairingMethod = request.pairingMethod.storageKey,
+          )
+          .onSuccess { created -> createdList.add(created) }
+          .onFailure { err -> lastError = err }
+      }
+
+      if (createdList.isNotEmpty()) {
+        // Automatically write `router_commands` -> `forward_camera` for 4G/5G anywhere viewing
+        if (resolvedLanIp.isNotBlank()) {
+          val intPort = CctvCamera.extractPortFromStreamUrl(cleanUrls.first())
+          routerCommandRepository
+            .submitForwardCameraCommand(
+              userId = userId,
+              ontSerial = ontSerial,
+              cameraIp = resolvedLanIp,
+              extPort = extPort.ifBlank { RouterCommandRepository.DEFAULT_EXT_PORT_BASE.toString() },
+              intPort = intPort,
+              cameraName = request.cameraName,
+            )
+            .onSuccess { cmd ->
+              ensureRouterCommandListener(userId)
+              _uiState.update { state ->
+                state.copy(
+                  cameraForwardCommands =
+                    (listOf(cmd) + state.cameraForwardCommands.filterNot { it.id == cmd.id })
+                      .sortedByDescending { it.sortTimestampMillis }
+                )
+              }
+            }
+        }
+        ensureCctvListener(userId)
+        _uiState.update { state ->
+          val createdIds = createdList.map { it.id }.toSet()
+          val merged =
+            (createdList + state.cctvCameras.filterNot { it.id in createdIds })
+              .sortedWith(
+                compareByDescending<CctvCamera> { it.createdAt?.time ?: 0L }
+                  .thenBy { it.channelNumber }
+              )
+          state.copy(
+            isSavingCctvCamera = false,
+            cctvError = null,
+            cctvCameras = merged,
+          )
+        }
+      } else {
+        _uiState.update { state ->
+          state.copy(
+            isSavingCctvCamera = false,
+            cctvError = lastError?.localizedMessage ?: "Unable to save CCTV camera right now.",
+          )
+        }
+      }
+    }
+  }
+
   fun addCctvCamera(
     cameraName: String,
     location: String,
@@ -909,6 +1033,19 @@ class CustomerDashboardViewModel(application: Application) : AndroidViewModel(ap
       currentState.summary.userId
         .ifBlank { boundSession?.customerId.orEmpty() }
         .trim()
+    val ontSerial =
+      currentState.liveOpticalPower.ontSerial
+        .ifBlank { currentState.summary.onuMac }
+        .trim()
+    val resolvedLanIp = CctvCamera.extractPrivateIpv4FromStreamUrl(streamUrl).orEmpty()
+    val existingIps =
+      currentState.cctvCameras.mapNotNull { it.resolvedCameraIp.takeIf(String::isNotBlank) }.toSet()
+    val extPort =
+      if (resolvedLanIp.isNotBlank()) {
+        RouterCommandRepository.computeExternalPort(existingIps, resolvedLanIp)
+      } else {
+        ""
+      }
     _uiState.update { it.copy(isSavingCctvCamera = true, cctvError = null) }
     viewModelScope.launch(safeHandler) {
       cctvCameraRepository
@@ -917,8 +1054,22 @@ class CustomerDashboardViewModel(application: Application) : AndroidViewModel(ap
           cameraName = cameraName,
           location = location,
           streamUrl = streamUrl,
+          cameraIp = resolvedLanIp,
+          extPort = extPort,
         )
         .onSuccess { created ->
+          if (resolvedLanIp.isNotBlank()) {
+            val intPort = CctvCamera.extractPortFromStreamUrl(streamUrl)
+            routerCommandRepository.submitForwardCameraCommand(
+              userId = userId,
+              ontSerial = ontSerial,
+              cameraIp = resolvedLanIp,
+              extPort = extPort,
+              intPort = intPort,
+              cameraName = cameraName,
+            )
+            ensureRouterCommandListener(userId)
+          }
           ensureCctvListener(userId)
           _uiState.update { state ->
             val merged =
@@ -986,6 +1137,8 @@ class CustomerDashboardViewModel(application: Application) : AndroidViewModel(ap
     rebootCommandListener = null
     gamingModeCommandListener?.cancel()
     gamingModeCommandListener = null
+    forwardCameraCommandListener?.cancel()
+    forwardCameraCommandListener = null
     cctvListener?.cancel()
     cctvListener = null
     aiDiagnosisJob?.cancel()

@@ -226,4 +226,149 @@ class RouterCommandRepository(
       Result.failure(e)
     }
   }
+
+  fun observeForwardCameraCommands(userId: String): Flow<List<WifiRouterCommandStatus>> = callbackFlow {
+    val cleanUserId = userId.trim()
+    val db = firestore
+    if (db == null || cleanUserId.isBlank()) {
+      trySend(emptyList())
+      awaitClose {}
+      return@callbackFlow
+    }
+
+    val registration =
+      db.collection(WifiRouterCommandStatus.COLLECTION_ROUTER_COMMANDS)
+        .whereEqualTo("userId", cleanUserId)
+        .limit(40)
+        .addSnapshotListener { snapshot, error ->
+          if (error != null) {
+            handleFirestoreError(
+              error,
+              OperationType.LIST,
+              WifiRouterCommandStatus.COLLECTION_ROUTER_COMMANDS,
+            )
+            return@addSnapshotListener
+          }
+
+          val commands =
+            snapshot?.documents
+              ?.mapNotNull { doc ->
+                WifiRouterCommandStatus.fromFirestoreDoc(
+                  id = doc.id,
+                  data = doc.data,
+                  expectedAction = WifiRouterCommandStatus.ACTION_FORWARD_CAMERA,
+                )
+              }
+              ?.filter { it.userId.equals(cleanUserId, ignoreCase = true) }
+              ?.sortedByDescending { it.sortTimestampMillis }
+              .orEmpty()
+          trySend(commands)
+        }
+
+    awaitClose { registration.remove() }
+  }
+
+  suspend fun submitForwardCameraCommand(
+    userId: String,
+    ontSerial: String,
+    cameraIp: String,
+    extPort: String,
+    intPort: String = WifiRouterCommandStatus.DEFAULT_CAMERA_INT_PORT,
+    cameraName: String = "",
+  ): Result<WifiRouterCommandStatus> {
+    val cleanUserId = userId.trim()
+    if (cleanUserId.isBlank()) {
+      return Result.failure(
+        IllegalStateException("Customer User ID is not synced yet. Please try again in a moment."),
+      )
+    }
+    val cleanIp = cameraIp.trim()
+    if (cleanIp.isBlank()) {
+      return Result.failure(IllegalArgumentException("Camera LAN IP is missing."))
+    }
+    val cleanExtPort = extPort.trim().ifBlank { DEFAULT_EXT_PORT_BASE.toString() }
+    val cleanIntPort = intPort.trim().ifBlank { WifiRouterCommandStatus.DEFAULT_CAMERA_INT_PORT }
+    val cleanOntSerial = ontSerial.trim()
+    val cleanCameraName = cameraName.trim()
+
+    val db =
+      firestore
+        ?: return Result.failure(IllegalStateException("Firestore service is unavailable."))
+
+    val payload =
+      buildForwardCameraPayload(
+        userId = cleanUserId,
+        ontSerial = cleanOntSerial,
+        cameraIp = cleanIp,
+        extPort = cleanExtPort,
+        intPort = cleanIntPort,
+        cameraName = cleanCameraName,
+      ).toMutableMap().apply {
+        put("createdAt", FieldValue.serverTimestamp())
+      }
+
+    return try {
+      val docRef =
+        db.collection(WifiRouterCommandStatus.COLLECTION_ROUTER_COMMANDS)
+          .add(payload)
+          .await()
+      Result.success(
+        WifiRouterCommandStatus(
+          id = docRef.id,
+          userId = cleanUserId,
+          ontSerial = cleanOntSerial,
+          action = WifiRouterCommandStatus.ACTION_FORWARD_CAMERA,
+          cameraIp = cleanIp,
+          extPort = cleanExtPort,
+          intPort = cleanIntPort,
+          cameraName = cleanCameraName,
+          status = WifiRouterCommandStatus.STATUS_PENDING,
+          createdAt = Date(),
+        ),
+      )
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      handleFirestoreError(
+        e,
+        OperationType.CREATE,
+        WifiRouterCommandStatus.COLLECTION_ROUTER_COMMANDS,
+      )
+      Result.failure(e)
+    }
+  }
+
+  companion object {
+    const val DEFAULT_EXT_PORT_BASE = 10554
+
+    fun computeExternalPort(existingCameraIps: Set<String>, targetIp: String): String {
+      val cleanIp = targetIp.trim()
+      val lastOctet = cleanIp.substringAfterLast(".").toIntOrNull()
+      if (lastOctet != null && lastOctet in 2..254 && existingCameraIps.none { it == cleanIp }) {
+        return (10000 + lastOctet + 500).toString()
+      }
+      return (DEFAULT_EXT_PORT_BASE + existingCameraIps.size.coerceAtLeast(0)).toString()
+    }
+
+    fun buildForwardCameraPayload(
+      userId: String,
+      ontSerial: String,
+      cameraIp: String,
+      extPort: String,
+      intPort: String = WifiRouterCommandStatus.DEFAULT_CAMERA_INT_PORT,
+      cameraName: String = "",
+    ): Map<String, Any> {
+      return hashMapOf<String, Any>(
+        "action" to WifiRouterCommandStatus.ACTION_FORWARD_CAMERA,
+        "userId" to userId.trim(),
+        "ontSerial" to ontSerial.trim(),
+        "cameraIp" to cameraIp.trim(),
+        "extPort" to extPort.trim(),
+        "intPort" to intPort.trim().ifBlank { WifiRouterCommandStatus.DEFAULT_CAMERA_INT_PORT },
+        "status" to WifiRouterCommandStatus.STATUS_PENDING,
+      ).apply {
+        if (cameraName.isNotBlank()) put("cameraName", cameraName.trim())
+      }
+    }
+  }
 }
