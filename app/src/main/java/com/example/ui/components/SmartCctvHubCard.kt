@@ -2,6 +2,7 @@ package com.example.ui.components
 
 import android.annotation.SuppressLint
 import android.net.Uri
+import java.util.Locale
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -680,6 +681,13 @@ private fun EmbeddedCctvStreamPlayer(
           WebView(ctx).apply {
             webViewRef = this
             settings.javaScriptEnabled = true
+            settings.allowFileAccess = false
+            settings.allowContentAccess = false
+            @Suppress("DEPRECATION")
+            settings.allowFileAccessFromFileURLs = false
+            @Suppress("DEPRECATION")
+            settings.allowUniversalAccessFromFileURLs = false
+            settings.setSupportMultipleWindows(false)
             settings.mediaPlaybackRequiresUserGesture = false
             settings.loadWithOverviewMode = true
             settings.useWideViewPort = true
@@ -691,7 +699,10 @@ private fun EmbeddedCctvStreamPlayer(
                   view: WebView?,
                   request: WebResourceRequest?,
                 ): Boolean {
-                  val targetHost = request?.url?.host
+                  val targetUri = request?.url ?: return true
+                  val scheme = targetUri.scheme?.lowercase(Locale.US).orEmpty()
+                  if (scheme != "http" && scheme != "https") return true
+                  val targetHost = targetUri.host
                   return allowedHost != null && targetHost != null && !targetHost.equals(allowedHost, ignoreCase = true)
                 }
 

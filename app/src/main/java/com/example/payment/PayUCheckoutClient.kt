@@ -29,6 +29,7 @@ data class PayUInitResult(
 object PayUCheckoutClient {
   const val PRIMARY_PAYU_HASH_ENDPOINT = "https://oneclickinternetbroadbandservices.com/api/payu-hash"
   const val CREATE_HASH_ENDPOINT = "https://oneclickinternetbroadbandservices.com/api/payu/create-hash"
+  const val VERIFY_PAYMENT_ENDPOINT = "https://oneclickinternetbroadbandservices.com/api/payu/verify"
   const val PAYU_PAYMENT_URL = "https://secure.payu.in/_payment"
   private const val SUCCESS_URL = "https://oneclickinternetbroadbandservices.com/api/payu/success"
   private const val FAILURE_URL = "https://oneclickinternetbroadbandservices.com/api/payu/failure"
@@ -440,4 +441,77 @@ object PayUCheckoutClient {
       </html>
     """.trimIndent()
   }
+
+  /**
+   * Verifies a PayU return callback directly with the OneClick backend server before trusting
+   * any status or UTR returned through an Android deep link.
+   */
+  suspend fun verifyPaymentWithServer(
+    payload: PayUReturnPayload,
+    verifyEndpoint: String = VERIFY_PAYMENT_ENDPOINT,
+  ): Result<Boolean> =
+    withContext(Dispatchers.IO) {
+      if (!verifyEndpoint.startsWith("https://")) {
+        return@withContext Result.failure(
+          IllegalArgumentException("PayU verify endpoint must use HTTPS.")
+        )
+      }
+      if (payload.txnId.isBlank() && payload.mihpayid.isBlank()) {
+        return@withContext Result.failure(
+          IllegalArgumentException("Missing PayU transaction reference.")
+        )
+      }
+      val requestJson =
+        JSONObject().apply {
+          put("txnid", payload.txnId)
+          put("mihpayid", payload.mihpayid)
+          put("bank_ref_num", payload.bankRefNum)
+          put("utr", payload.utr)
+          put("status", payload.status)
+          put("amount", payload.amount)
+          put("invoiceNo", payload.invoiceNo)
+          put("trackId", payload.trackId)
+        }
+      var connection: HttpURLConnection? = null
+      try {
+        connection =
+          (URL(verifyEndpoint).openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"
+            connectTimeout = 10_000
+            readTimeout = 12_000
+            doOutput = true
+            setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+            setRequestProperty("Accept", "application/json")
+          }
+        OutputStreamWriter(connection.outputStream, Charsets.UTF_8).use { writer ->
+          writer.write(requestJson.toString())
+          writer.flush()
+        }
+        val statusCode = connection.responseCode
+        val stream =
+          if (statusCode in 200..299) connection.inputStream else connection.errorStream
+        val body =
+          stream?.let { BufferedReader(InputStreamReader(it, Charsets.UTF_8)).use(BufferedReader::readText) }
+            .orEmpty()
+        if (statusCode !in 200..299 || body.isBlank()) {
+          return@withContext Result.failure(
+            IllegalStateException("PayU server verification returned HTTP $statusCode.")
+          )
+        }
+        val json = JSONObject(body)
+        val isVerified =
+          json.optBoolean("verified", false) ||
+            json.optBoolean("success", false) &&
+              json.optString("status").equals("Paid", ignoreCase = true) ||
+            json.optString("status").equals("success", ignoreCase = true) ||
+            json.optString("status").equals("paid", ignoreCase = true)
+        Result.success(isVerified)
+      } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+      } catch (e: Exception) {
+        Result.failure(e)
+      } finally {
+        connection?.disconnect()
+      }
+    }
 }

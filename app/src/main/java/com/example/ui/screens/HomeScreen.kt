@@ -103,7 +103,10 @@ import com.example.data.AiEngineerUiState
 import com.example.data.AiRecommendedAction
 import com.example.data.AppNotice
 import com.example.data.AppUpdateConfig
+import com.example.data.AreaOutageBroadcast
+import com.example.data.BillingLedgerRecord
 import com.example.data.CctvCamera
+import com.example.data.PaymentRecord
 import com.example.data.ConnectedWifiDevice
 import com.example.data.CustomerAccountSummary
 import com.example.data.CustomerKycDraft
@@ -122,6 +125,8 @@ import com.example.data.PonOutageEntry
 import com.example.ui.components.AiFiberEngineerCard
 import com.example.ui.components.AnimatedFlagshipOfferHeroCard
 import com.example.ui.components.AreaFiberMaintenanceCard
+import com.example.ui.components.AreaOutageBroadcastCard
+import com.example.ui.components.BillingLedgerCard
 import com.example.ui.components.BroadbandKycCard
 import com.example.ui.components.ChangeWifiSettingsDialog
 import com.example.ui.components.ConnectedWifiDevicesCard
@@ -196,6 +201,16 @@ fun OneClickHomeScreen(
   onuStatusError: String? = null,
   onRefreshOnuStatusClick: () -> Unit = {},
   activeAreaOutage: PonOutageEntry? = null,
+  activeAreaOutages: List<AreaOutageBroadcast> = emptyList(),
+  billingLedgerRecords: List<BillingLedgerRecord> = emptyList(),
+  isLoadingBillingLedger: Boolean = false,
+  billingLedgerError: String? = null,
+  isOffline: Boolean = false,
+  onRetryBillingLedger: () -> Unit = {},
+  isSubmittingLedgerPayment: Boolean = false,
+  ledgerPaymentError: String? = null,
+  onPayRemainingBalance: (ledgerId: String, amount: Double, utr: String, method: String) -> Unit = { _, _, _, _ -> },
+  onViewLedgerInvoiceClick: (PaymentRecord) -> Unit = {},
   shouldShowKycCard: Boolean = false,
   kycDraft: CustomerKycDraft = CustomerKycDraft(),
   isUploadingKyc: Boolean = false,
@@ -313,6 +328,10 @@ fun OneClickHomeScreen(
               ),
         ) {
           Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            if (activeAreaOutages.isNotEmpty()) {
+              AreaOutageBroadcastCard(broadcasts = activeAreaOutages)
+            }
+
             if (availableUpdate != null) {
               UpdateAvailableBanner(
                 versionLabel =
@@ -371,6 +390,27 @@ fun OneClickHomeScreen(
                 summary = customerSummary,
                 enabledGateways = enabledGateways,
                 onStartRechargeClick = onRenewPlanClick,
+              )
+            }
+
+            // Live Pending Balance & Billing Ledger Card (billing_ledger scoped strictly to customerUid)
+            if (
+              activeSession != null &&
+                (billingLedgerRecords.isNotEmpty() ||
+                  isLoadingBillingLedger ||
+                  !billingLedgerError.isNullOrBlank() ||
+                  isOffline)
+            ) {
+              BillingLedgerCard(
+                ledgerRecords = billingLedgerRecords,
+                isLoading = isLoadingBillingLedger,
+                loadError = billingLedgerError,
+                isOffline = isOffline,
+                onRetryClick = onRetryBillingLedger,
+                isSubmittingPayment = isSubmittingLedgerPayment,
+                paymentError = ledgerPaymentError,
+                onPayRemainingBalance = onPayRemainingBalance,
+                onViewInvoiceClick = onViewLedgerInvoiceClick,
               )
             }
 

@@ -74,7 +74,7 @@ class WifiRadarViewModel(application: Application) : AndroidViewModel(applicatio
   private val bookingRepository by lazy { BookingRepository(db = firestoreDb) }
 
   private val safeHandler = CoroutineExceptionHandler { _, throwable ->
-    Log.w("WifiRadarVM", "Recovered Wi-Fi radar error: ${throwable.message}")
+    Log.w("WifiRadarVM", "Recovered Wi-Fi radar error: ${com.example.security.PiiRedactor.redact(throwable.message)}")
     _uiState.update { it.copy(isSubmittingMeshRequest = false) }
   }
 
@@ -93,7 +93,7 @@ class WifiRadarViewModel(application: Application) : AndroidViewModel(applicatio
         WifiRadarHelper
           .observeLiveWifiSignal(getApplication())
           .catch { err ->
-            Log.w("WifiRadarVM", "Live Wi-Fi stream failed: ${err.message}")
+            Log.w("WifiRadarVM", "Live Wi-Fi stream failed: ${com.example.security.PiiRedactor.redact(err.message)}")
           }
           .collect { reading ->
             _uiState.update { it.copy(signal = reading) }

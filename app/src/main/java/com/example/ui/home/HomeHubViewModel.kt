@@ -10,6 +10,8 @@ import com.example.auth.SessionStorage
 import com.example.auth.VerifiedCustomerSession
 import com.example.data.AppNotice
 import com.example.data.AppUpdateConfig
+import com.example.data.AreaOutageBroadcast
+import com.example.data.AreaOutageRepository
 import com.example.data.NoticeAndUpdateRepository
 import com.example.data.OneClickLinks
 import com.example.data.PromoBannerConfig
@@ -39,6 +41,7 @@ data class HomeHubUiState(
   val isUpdateDialogVisible: Boolean = false,
   val updateDownloadState: UpdateDownloadState = UpdateDownloadState.Idle,
   val promoBanner: PromoBannerConfig = PromoBannerConfig(),
+  val activeAreaOutages: List<AreaOutageBroadcast> = emptyList(),
 )
 
 class HomeHubViewModel(application: Application) : AndroidViewModel(application) {
@@ -47,13 +50,13 @@ class HomeHubViewModel(application: Application) : AndroidViewModel(application)
     runCatching { application.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE) }.getOrNull()
   private val firebaseReady =
     runCatching { FirebaseProvider.ensureInitialized(application) != null }.getOrDefault(false)
-  private val repository =
-    NoticeAndUpdateRepository(
-      runCatching { FirebaseProvider.firestoreOrNull(application) }.getOrNull()
-    )
+  private val firestoreDb =
+    runCatching { FirebaseProvider.firestoreOrNull(application) }.getOrNull()
+  private val repository = NoticeAndUpdateRepository(firestoreDb)
+  private val areaOutageRepository = AreaOutageRepository(firestoreDb)
 
   private val safeCoroutineHandler = CoroutineExceptionHandler { _, throwable ->
-    Log.w(TAG, "Recovered HomeHub coroutine error: ${throwable.message}")
+    Log.w(TAG, "Recovered HomeHub coroutine error: ${com.example.security.PiiRedactor.redact(throwable.message)}")
   }
 
   private val customerIdsFlow =
@@ -79,6 +82,7 @@ class HomeHubViewModel(application: Application) : AndroidViewModel(application)
     observeLiveNotices()
     observeSerialUpdates()
     observeLivePromoBanner()
+    observeLiveAreaOutages()
   }
 
   fun bindCustomerIdentity(
@@ -116,7 +120,7 @@ class HomeHubViewModel(application: Application) : AndroidViewModel(application)
     viewModelScope.launch(safeCoroutineHandler) {
       combine(
         repository.observeNoticeEvents().catch { error ->
-          Log.w(TAG, "Notices listener error: ${error.message}")
+          Log.w(TAG, "Notices listener error: ${com.example.security.PiiRedactor.redact(error.message)}")
           emit(NoticeAndUpdateRepository.NoticesSnapshotEvent(emptyList()))
         },
         customerIdsFlow,
@@ -279,7 +283,7 @@ class HomeHubViewModel(application: Application) : AndroidViewModel(application)
       repository
         .observeUpdateConfig()
         .catch { error ->
-          Log.w(TAG, "Update config listener error: ${error.message}")
+          Log.w(TAG, "Update config listener error: ${com.example.security.PiiRedactor.redact(error.message)}")
           emit(null)
         }
         .collect { config ->
@@ -319,11 +323,25 @@ class HomeHubViewModel(application: Application) : AndroidViewModel(application)
       repository
         .observePromoBannerConfig()
         .catch { error ->
-          Log.w(TAG, "Promo banner listener error: ${error.message}")
+          Log.w(TAG, "Promo banner listener error: ${com.example.security.PiiRedactor.redact(error.message)}")
           emit(PromoBannerConfig())
         }
         .collect { config ->
           _uiState.update { state -> state.copy(promoBanner = config) }
+        }
+    }
+  }
+
+  private fun observeLiveAreaOutages() {
+    viewModelScope.launch(safeCoroutineHandler) {
+      areaOutageRepository
+        .observeActiveOutages()
+        .catch { error ->
+          Log.w(TAG, "Area outage listener error: ${com.example.security.PiiRedactor.redact(error.message)}")
+          emit(emptyList())
+        }
+        .collect { broadcasts ->
+          _uiState.update { state -> state.copy(activeAreaOutages = broadcasts) }
         }
     }
   }

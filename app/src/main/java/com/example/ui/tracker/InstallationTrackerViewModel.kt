@@ -35,7 +35,7 @@ class InstallationTrackerViewModel(
 
   private var trackingJob: Job? = null
   private val safeHandler = CoroutineExceptionHandler { _, throwable ->
-    Log.w("TrackerVM", "Recovered tracker error: ${throwable.message}")
+    Log.w("TrackerVM", "Recovered tracker error: ${com.example.security.PiiRedactor.redact(throwable.message)}")
     _uiState.update {
       it.copy(
         isLoading = false,
@@ -95,7 +95,7 @@ class InstallationTrackerViewModel(
         repository
           .observeUnifiedTrackedRequests(query = query, session = session)
           .catch { error ->
-            Log.w("TrackerVM", "Tracking stream error: ${error.message}")
+            Log.w("TrackerVM", "Tracking stream error: ${com.example.security.PiiRedactor.redact(error.message)}")
             _uiState.update {
               it.copy(
                 isLoading = false,

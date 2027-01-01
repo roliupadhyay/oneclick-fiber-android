@@ -288,7 +288,7 @@ class CustomerLogTracker(
     } catch (e: CancellationException) {
       throw e
     } catch (e: Exception) {
-      Log.w(TAG, "Customer log write failed safely: ${e.message}")
+      Log.w(TAG, "Customer log write failed safely: ${com.example.security.PiiRedactor.redact(e.message)}")
       handleFirestoreError(e, OperationType.CREATE, COLLECTION_CUSTOMER_LOGS)
     }
   }

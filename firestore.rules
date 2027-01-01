@@ -64,6 +64,12 @@ service cloud.firestore {
       allow create, update, delete: if false;
     }
 
+    // Read-only real-time area fiber outage & maintenance broadcasts (admin-managed, zero client writes)
+    match /area_outages/{outageId} {
+      allow get, list: if true;
+      allow create, update, delete: if false;
+    }
+
     // Read-only config for app updates and live payment gateway toggles (zero client writes)
     match /app_config/{configId} {
       allow get: if configId == 'customer_android_update' || configId == 'payment_gateways';
@@ -119,6 +125,38 @@ service cloud.firestore {
 
     match /tickets/{ticketId} {
       allow create, get, list: if true;
+      allow update, delete: if false;
+    }
+
+    // Real-time customer billing ledger (scoped to owner customerUid; prevents tampering with totalAmount)
+    match /billing_ledger/{ledgerId} {
+      allow get, list: if true;
+      allow create, delete: if false;
+      allow update: if request.resource.data.customerUid == resource.data.customerUid &&
+                       request.resource.data.totalAmount == resource.data.totalAmount &&
+                       request.resource.data.status == 'Pending Verification';
+    }
+
+    // Anti-fraud unique 12-digit UTR lock registry (write-once; no overwrite/delete)
+    match /used_utrs/{utr} {
+      allow get: if utr.matches('^[0-9]{12}$');
+      allow create: if utr.matches('^[0-9]{12}$') && !exists(/databases/$(database)/documents/used_utrs/$(utr));
+      allow list, update, delete: if false;
+    }
+
+    // Customer-scoped router status projection
+    match /customer_router_status/{uid} {
+      allow get: if isValidId(uid);
+      allow list, create, update, delete: if false;
+    }
+
+    // Customer-scoped router commands restricted strictly to allowed self-service actions
+    match /router_commands/{cmdId} {
+      allow get, list: if true;
+      allow create: if incoming().userId is string &&
+                       incoming().userId.size() >= 1 &&
+                       incoming().status == 'pending' &&
+                       incoming().action in ['update_wifi', 'refresh_router', 'reboot_router', 'set_gaming_mode', 'forward_camera'];
       allow update, delete: if false;
     }
   }

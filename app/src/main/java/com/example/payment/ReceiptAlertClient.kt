@@ -180,7 +180,7 @@ object ReceiptAlertClient {
 
         if (statusCode !in 200..299) {
           sentReceiptKeys.remove(dedupKey)
-          Log.w(TAG, "Receipt alert HTTP $statusCode: $responseText")
+          Log.w(TAG, "Receipt alert HTTP $statusCode")
           return@withContext Result.failure(
             IllegalStateException("Receipt alert endpoint returned HTTP $statusCode.")
           )
@@ -192,7 +192,10 @@ object ReceiptAlertClient {
         throw e
       } catch (e: Exception) {
         sentReceiptKeys.remove(dedupKey)
-        Log.w(TAG, "Failed to dispatch /api/send-receipt-alert: ${e.message}")
+        Log.w(
+          TAG,
+          "Failed to dispatch /api/send-receipt-alert: ${com.example.security.PiiRedactor.redact(e.message)}",
+        )
         Result.failure(e)
       } finally {
         connection?.disconnect()

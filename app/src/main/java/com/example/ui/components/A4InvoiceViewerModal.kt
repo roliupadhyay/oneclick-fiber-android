@@ -249,8 +249,14 @@ fun A4InvoiceViewerModal(
                   text = payment.displayStatusLabel,
                   style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                   color =
-                    if (payment.isPendingStatus) colorScheme.secondary
-                    else VerificationSuccessEmerald,
+                    when {
+                      payment.displayStatusLabel.contains("BALANCE DUE") ||
+                        payment.displayStatusLabel.contains("UNPAID") ||
+                        payment.displayStatusLabel.contains("FAIL") ->
+                        com.example.ui.theme.VerificationErrorRed
+                      payment.isPendingStatus -> colorScheme.secondary
+                      else -> VerificationSuccessEmerald
+                    },
                 )
               }
             }

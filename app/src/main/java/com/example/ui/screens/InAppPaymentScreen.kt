@@ -125,8 +125,14 @@ fun InAppPaymentScreen(
               loadWithOverviewMode = true
               useWideViewPort = true
               setSupportMultipleWindows(false)
-              javaScriptCanOpenWindowsAutomatically = true
-              mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+              javaScriptCanOpenWindowsAutomatically = false
+              allowFileAccess = false
+              allowContentAccess = false
+              @Suppress("DEPRECATION")
+              allowFileAccessFromFileURLs = false
+              @Suppress("DEPRECATION")
+              allowUniversalAccessFromFileURLs = false
+              mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
 
               val defaultAgent = userAgentString
               if (defaultAgent != null) {
@@ -153,6 +159,9 @@ fun InAppPaymentScreen(
                 if (url.startsWith("intent://", ignoreCase = true)) {
                   try {
                     val intent = Intent.parseUri(url, Intent.URI_INTENT_SCHEME).apply {
+                      addCategory(Intent.CATEGORY_BROWSABLE)
+                      component = null
+                      selector = null
                       addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                     }
                     ctx.startActivity(intent)
@@ -162,7 +171,7 @@ fun InAppPaymentScreen(
                       val parsed = Intent.parseUri(url, Intent.URI_INTENT_SCHEME)
                       parsed.getStringExtra("browser_fallback_url")
                     }.getOrNull()
-                    if (!fallbackUrl.isNullOrBlank() && (fallbackUrl.startsWith("http://") || fallbackUrl.startsWith("https://"))) {
+                    if (!fallbackUrl.isNullOrBlank() && fallbackUrl.startsWith("https://", ignoreCase = true)) {
                       view?.loadUrl(fallbackUrl)
                       return true
                     }
@@ -206,12 +215,9 @@ fun InAppPaymentScreen(
                   return true
                 }
 
-                // 4. For all regular http/https URLs (bank OTP, netbanking, cards, QR), keep 100% inside this WebView
-                if (scheme == "http" || scheme == "https") {
-                  return false
-                }
-
-                return false
+                // 4. For all regular http/https URLs (bank OTP, netbanking, cards, QR), keep inside this WebView;
+                // block file://, content://, javascript:// and unknown schemes.
+                return !(scheme == "http" || scheme == "https")
               }
 
               override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {

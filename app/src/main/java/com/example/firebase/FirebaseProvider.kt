@@ -258,8 +258,51 @@ object FirebaseProvider {
         messaging
           .unsubscribeFromTopic(topic)
           .addOnFailureListener { error ->
-            Log.w(TAG, "FCM unsubscribe skipped for $topic: ${error.message}")
+            Log.w(TAG, "FCM unsubscribe skipped: ${com.example.security.PiiRedactor.redact(error.message)}")
           }
+      }
+    }
+  }
+
+  /**
+   * Deletes the active FCM registration token on logout so the signed-out device stops
+   * receiving any targeted notifications for the previous account.
+   */
+  fun deleteActiveFcmToken(context: Context) {
+    val appContext = context.applicationContext ?: context
+    runCatching {
+      ensureInitialized(appContext) ?: return
+      if (!isPlayServicesAvailable(appContext)) return
+      FirebaseMessaging.getInstance().deleteToken().addOnFailureListener { error ->
+        Log.w(TAG, "FCM token delete skipped: ${com.example.security.PiiRedactor.redact(error.message)}")
+      }
+    }
+  }
+
+  /**
+   * Wipes local cached user documents (receipt PDFs, KYC photos, CCTV snapshots, attachments)
+   * and account-specific SharedPreferences on explicit logout.
+   */
+  fun clearLocalAccountCaches(context: Context) {
+    val appContext = context.applicationContext ?: context
+    listOf("receipts", "kyc", "attachments").forEach { dirName ->
+      runCatching {
+        java.io.File(appContext.cacheDir, dirName).takeIf { it.exists() }?.deleteRecursively()
+      }
+    }
+    runCatching {
+      appContext.getExternalFilesDir(android.os.Environment.DIRECTORY_PICTURES)
+        ?.let { java.io.File(it, "OneClickCCTV") }
+        ?.takeIf { it.exists() }
+        ?.deleteRecursively()
+    }
+    listOf(
+      TOPICS_PREFS,
+      "oneclick_dashboard_alerts",
+      "oneclick_home_hub_prefs",
+    ).forEach { prefsName ->
+      runCatching {
+        appContext.getSharedPreferences(prefsName, Context.MODE_PRIVATE).edit().clear().commit()
       }
     }
   }

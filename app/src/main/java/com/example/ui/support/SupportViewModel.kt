@@ -44,7 +44,7 @@ class SupportViewModel(
   private var ticketsJob: Job? = null
   private var boundKey: String? = null
   private val safeHandler = CoroutineExceptionHandler { _, throwable ->
-    Log.w("SupportVM", "Recovered support tickets listener error: ${throwable.message}")
+    Log.w("SupportVM", "Recovered support tickets listener error: ${com.example.security.PiiRedactor.redact(throwable.message)}")
   }
 
   fun bindSession(session: VerifiedCustomerSession?, prefillName: String = "") {

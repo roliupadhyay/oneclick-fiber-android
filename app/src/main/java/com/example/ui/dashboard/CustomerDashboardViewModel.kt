@@ -2,14 +2,22 @@ package com.example.ui.dashboard
 
 import android.app.Application
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.Uri
 import android.util.Log
+import com.example.security.PiiRedactor
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.auth.OtpChannel
 import com.example.auth.SessionStorage
 import com.example.auth.VerifiedCustomerSession
 import com.example.data.AiEngineerUiState
 import com.example.data.AiFiberEngineerRepository
+import com.example.data.AreaOutageBroadcast
+import com.example.data.AreaOutageRepository
+import com.example.data.BillingLedgerRecord
+import com.example.data.BillingLedgerRepository
 import com.example.data.BookingRepository
 import com.example.data.CctvCamera
 import com.example.data.CctvCameraRepository
@@ -92,6 +100,14 @@ data class CustomerDashboardUiState(
   val cameraForwardCommands: List<WifiRouterCommandStatus> = emptyList(),
   val isSavingCctvCamera: Boolean = false,
   val cctvError: String? = null,
+  val billingLedgerRecords: List<BillingLedgerRecord> = emptyList(),
+  val isLoadingBillingLedger: Boolean = false,
+  val billingLedgerError: String? = null,
+  val isOffline: Boolean = false,
+  val isSubmittingLedgerPayment: Boolean = false,
+  val ledgerPaymentError: String? = null,
+  val ledgerPaymentNotice: String? = null,
+  val activeAreaOutageBroadcasts: List<AreaOutageBroadcast> = emptyList(),
 ) {
   val baseOpticalPower: OpticalPowerReading
     get() =
@@ -175,6 +191,8 @@ class CustomerDashboardViewModel(application: Application) : AndroidViewModel(ap
   private val aiFiberEngineerRepository = AiFiberEngineerRepository()
   private val pingLatencyTester = PingLatencyTester()
   private val cctvCameraRepository = CctvCameraRepository(firestore = firestoreDb)
+  private val billingLedgerRepository = BillingLedgerRepository(firestore = firestoreDb)
+  private val areaOutageRepository = AreaOutageRepository(firestore = firestoreDb)
   private val accountRepository =
     CustomerAccountRepository(
       firestore = firestoreDb,
@@ -184,7 +202,7 @@ class CustomerDashboardViewModel(application: Application) : AndroidViewModel(ap
   private val prefs =
     runCatching { application.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE) }.getOrNull()
   private val safeHandler = CoroutineExceptionHandler { _, throwable ->
-    Log.w("DashboardVM", "Recovered dashboard coroutine error: ${throwable.message}")
+    Log.w("DashboardVM", "Recovered dashboard coroutine error: ${PiiRedactor.redact(throwable.message)}")
     _uiState.update {
       it.copy(
         isLoadingSummary = false,
@@ -194,6 +212,7 @@ class CustomerDashboardViewModel(application: Application) : AndroidViewModel(ap
         isSubmittingGamingMode = false,
         isMeasuringPing = false,
         isSavingCctvCamera = false,
+        isSubmittingLedgerPayment = false,
       )
     }
   }
@@ -209,6 +228,8 @@ class CustomerDashboardViewModel(application: Application) : AndroidViewModel(ap
   private var gamingModeCommandListener: Job? = null
   private var forwardCameraCommandListener: Job? = null
   private var cctvListener: Job? = null
+  private var billingLedgerListener: Job? = null
+  private var areaOutageListener: Job? = null
   private var aiDiagnosisJob: Job? = null
   private var pingMeasurementJob: Job? = null
   private var oltOnuListener: Job? = null
@@ -232,19 +253,23 @@ class CustomerDashboardViewModel(application: Application) : AndroidViewModel(ap
     boundSession = session
     summaryJob?.cancel()
     technicianJobsListener?.cancel()
-    _uiState.update { it.copy(isLoadingSummary = true) }
+    _uiState.update { it.copy(isLoadingSummary = true, isOffline = !isNetworkAvailable()) }
     ensureRouterCommandListener(session.customerId.orEmpty())
     ensureCctvListener(session.customerId.orEmpty())
     ensureOutageAlertsListener()
     ensureGenieAcsListener()
+    ensureAreaOutageListener()
+    ensureBillingLedgerListener(session.customerId.orEmpty())
 
     summaryJob =
       viewModelScope.launch(safeHandler) {
         accountRepository
           .observeAccountSummary(session)
           .catch { error ->
-            Log.w("DashboardVM", "Summary sync error: ${error.message}")
-            _uiState.update { it.copy(isLoadingSummary = false) }
+            Log.w("DashboardVM", "Summary sync error: ${PiiRedactor.redact(error.message)}")
+            _uiState.update {
+              it.copy(isLoadingSummary = false, isOffline = !isNetworkAvailable())
+            }
           }
           .collect { summary ->
             val resolvedUserId = summary.userId.trim()
@@ -271,6 +296,7 @@ class CustomerDashboardViewModel(application: Application) : AndroidViewModel(ap
             if (resolvedUserId.isNotBlank()) {
               ensureRouterCommandListener(resolvedUserId)
               ensureCctvListener(resolvedUserId)
+              ensureBillingLedgerListener(resolvedUserId)
             }
             ensureOltOnuListener(
               ontSerial = summary.opticalPower.ontSerial,
@@ -295,14 +321,14 @@ class CustomerDashboardViewModel(application: Application) : AndroidViewModel(ap
           bookingRepository
             .observeTrackedBookings(session = session)
             .catch { error ->
-              Log.w("DashboardVM", "Booking tracker sync error: ${error.message}")
+              Log.w("DashboardVM", "Booking tracker sync error: ${PiiRedactor.redact(error.message)}")
               emit(emptyList())
             }
         val ticketsFlow =
           supportRepository
             .observeMyTickets(session = session)
             .catch { error ->
-              Log.w("DashboardVM", "Ticket tracker sync error: ${error.message}")
+              Log.w("DashboardVM", "Ticket tracker sync error: ${PiiRedactor.redact(error.message)}")
               emit(emptyList())
             }
 
@@ -382,7 +408,7 @@ class CustomerDashboardViewModel(application: Application) : AndroidViewModel(ap
         routerCommandRepository
           .observeForwardCameraCommands(cleanUserId)
           .catch { error ->
-            Log.w("DashboardVM", "Forward camera command sync error: ${error.message}")
+            Log.w("DashboardVM", "Forward camera command sync error: ${PiiRedactor.redact(error.message)}")
             emit(emptyList())
           }
           .collect { cmds ->
@@ -394,7 +420,7 @@ class CustomerDashboardViewModel(application: Application) : AndroidViewModel(ap
         routerCommandRepository
           .observeLatestWifiCommand(cleanUserId)
           .catch { error ->
-            Log.w("DashboardVM", "Router command sync error: ${error.message}")
+            Log.w("DashboardVM", "Router command sync error: ${PiiRedactor.redact(error.message)}")
             emit(null)
           }
           .collect { latestCommand ->
@@ -406,7 +432,7 @@ class CustomerDashboardViewModel(application: Application) : AndroidViewModel(ap
         routerCommandRepository
           .observeLatestRefreshCommand(cleanUserId)
           .catch { error ->
-            Log.w("DashboardVM", "Refresh router command sync error: ${error.message}")
+            Log.w("DashboardVM", "Refresh router command sync error: ${PiiRedactor.redact(error.message)}")
             emit(null)
           }
           .collect { latestRefresh ->
@@ -418,7 +444,7 @@ class CustomerDashboardViewModel(application: Application) : AndroidViewModel(ap
         routerCommandRepository
           .observeLatestRebootCommand(cleanUserId)
           .catch { error ->
-            Log.w("DashboardVM", "Reboot router command sync error: ${error.message}")
+            Log.w("DashboardVM", "Reboot router command sync error: ${PiiRedactor.redact(error.message)}")
             emit(null)
           }
           .collect { latestReboot ->
@@ -430,7 +456,7 @@ class CustomerDashboardViewModel(application: Application) : AndroidViewModel(ap
         routerCommandRepository
           .observeLatestGamingModeCommand(cleanUserId)
           .catch { error ->
-            Log.w("DashboardVM", "Gaming mode command sync error: ${error.message}")
+            Log.w("DashboardVM", "Gaming mode command sync error: ${PiiRedactor.redact(error.message)}")
             emit(null)
           }
           .collect { latestGaming ->
@@ -464,7 +490,7 @@ class CustomerDashboardViewModel(application: Application) : AndroidViewModel(ap
         cctvCameraRepository
           .observeCustomerCameras(cleanUserId)
           .catch { error ->
-            Log.w("DashboardVM", "CCTV camera sync error: ${error.message}")
+            Log.w("DashboardVM", "CCTV camera sync error: ${PiiRedactor.redact(error.message)}")
             emit(emptyList())
           }
           .collect { cameras ->
@@ -495,7 +521,7 @@ class CustomerDashboardViewModel(application: Application) : AndroidViewModel(ap
         oltOnuRepository
           .observeLiveOnu(ontSerial = cleanSerial, onuMac = cleanMac)
           .catch { error ->
-            Log.w("DashboardVM", "olt_onus_v2 sync error: ${error.message}")
+            Log.w("DashboardVM", "olt_onus_v2 sync error: ${PiiRedactor.redact(error.message)}")
             _uiState.update { it.copy(isLoadingOltOnu = false) }
           }
           .collect { onuReading ->
@@ -516,7 +542,7 @@ class CustomerDashboardViewModel(application: Application) : AndroidViewModel(ap
         outageAlertRepository
           .observeOutageAlerts()
           .catch { error ->
-            Log.w("DashboardVM", "OUTAGE_ALERTS sync error: ${error.message}")
+            Log.w("DashboardVM", "OUTAGE_ALERTS sync error: ${PiiRedactor.redact(error.message)}")
           }
           .collect { alertState ->
             _uiState.update { state -> state.copy(outageAlerts = alertState) }
@@ -531,7 +557,7 @@ class CustomerDashboardViewModel(application: Application) : AndroidViewModel(ap
         genieAcsDevicesRepository
           .observeDevices()
           .catch { error ->
-            Log.w("DashboardVM", "GENIEACS_DEVICES sync error: ${error.message}")
+            Log.w("DashboardVM", "GENIEACS_DEVICES sync error: ${PiiRedactor.redact(error.message)}")
           }
           .collect { devicesState ->
             _uiState.update { state -> state.copy(genieAcsDevicesState = devicesState) }
@@ -1124,6 +1150,140 @@ class CustomerDashboardViewModel(application: Application) : AndroidViewModel(ap
     _uiState.update { it.copy(cctvError = null) }
   }
 
+  private fun isNetworkAvailable(): Boolean {
+    return runCatching {
+      val cm =
+        getApplication<Application>().getSystemService(Context.CONNECTIVITY_SERVICE)
+          as? ConnectivityManager ?: return true
+      val network = cm.activeNetwork ?: return false
+      val caps = cm.getNetworkCapabilities(network) ?: return false
+      caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+    }.getOrDefault(true)
+  }
+
+  fun retryBillingLedger() {
+    val cleanUid =
+      _uiState.value.summary.userId
+        .ifBlank { boundSession?.customerId.orEmpty() }
+        .trim()
+    val online = isNetworkAvailable()
+    _uiState.update { it.copy(isOffline = !online, billingLedgerError = null) }
+    if (cleanUid.isNotBlank()) {
+      ensureBillingLedgerListener(cleanUid)
+    } else {
+      boundSession?.let { bindSession(it) }
+    }
+  }
+
+  private fun ensureBillingLedgerListener(userId: String) {
+    val cleanUid = userId.trim()
+    if (cleanUid.isBlank()) return
+    val online = isNetworkAvailable()
+    billingLedgerListener?.cancel()
+    _uiState.update {
+      it.copy(
+        isLoadingBillingLedger = true,
+        billingLedgerError = null,
+        isOffline = !online,
+      )
+    }
+    billingLedgerListener =
+      viewModelScope.launch(safeHandler) {
+        billingLedgerRepository
+          .observeCustomerLedger(cleanUid)
+          .catch { err ->
+            Log.w("DashboardVM", "Billing ledger sync error: ${PiiRedactor.redact(err.message)}")
+            _uiState.update { state ->
+              state.copy(
+                isLoadingBillingLedger = false,
+                isOffline = !isNetworkAvailable(),
+                billingLedgerError =
+                  if (!isNetworkAvailable()) {
+                    "You are offline. Reconnect to view live invoices."
+                  } else {
+                    "Unable to sync billing ledger right now. Please try again."
+                  },
+              )
+            }
+          }
+          .collect { records ->
+            _uiState.update { state ->
+              state.copy(
+                billingLedgerRecords = records,
+                isLoadingBillingLedger = false,
+                billingLedgerError = null,
+                isOffline = !isNetworkAvailable(),
+              )
+            }
+          }
+      }
+  }
+
+  fun payRemainingBalance(ledgerId: String, amount: Double, utr: String, method: String) {
+    if (_uiState.value.isSubmittingLedgerPayment) return
+    val ownerUid =
+      _uiState.value.summary.userId
+        .ifBlank { boundSession?.customerId.orEmpty() }
+        .trim()
+    if (ownerUid.isBlank()) {
+      _uiState.update {
+        it.copy(
+          isSubmittingLedgerPayment = false,
+          ledgerPaymentError = "Please sign in again to pay your remaining balance.",
+        )
+      }
+      return
+    }
+    _uiState.update {
+      it.copy(
+        isSubmittingLedgerPayment = true,
+        ledgerPaymentError = null,
+        ledgerPaymentNotice = null,
+      )
+    }
+    viewModelScope.launch(safeHandler) {
+      billingLedgerRepository
+        .payRemainingBalance(ownerUid, ledgerId, amount, utr, method)
+        .onSuccess { serverVerified ->
+          _uiState.update { state ->
+            state.copy(
+              isSubmittingLedgerPayment = false,
+              ledgerPaymentError = null,
+              ledgerPaymentNotice =
+                if (serverVerified) {
+                  "Payment verified and invoice updated."
+                } else {
+                  "UTR locked and submitted for verification. Your invoice will update once verified."
+                },
+            )
+          }
+        }
+        .onFailure { err ->
+          _uiState.update { state ->
+            state.copy(
+              isSubmittingLedgerPayment = false,
+              ledgerPaymentError = err.localizedMessage ?: "Payment failed.",
+            )
+          }
+        }
+    }
+  }
+
+  private fun ensureAreaOutageListener() {
+    if (areaOutageListener?.isActive == true) return
+    areaOutageListener =
+      viewModelScope.launch(safeHandler) {
+        areaOutageRepository
+          .observeActiveOutages()
+          .catch { err ->
+            Log.w("DashboardVM", "Area outage sync error: ${PiiRedactor.redact(err.message)}")
+          }
+          .collect { broadcasts ->
+            _uiState.update { state -> state.copy(activeAreaOutageBroadcasts = broadcasts) }
+          }
+      }
+  }
+
   fun clearSession() {
     summaryJob?.cancel()
     summaryJob = null
@@ -1141,6 +1301,10 @@ class CustomerDashboardViewModel(application: Application) : AndroidViewModel(ap
     forwardCameraCommandListener = null
     cctvListener?.cancel()
     cctvListener = null
+    billingLedgerListener?.cancel()
+    billingLedgerListener = null
+    areaOutageListener?.cancel()
+    areaOutageListener = null
     aiDiagnosisJob?.cancel()
     aiDiagnosisJob = null
     pingMeasurementJob?.cancel()

@@ -151,7 +151,7 @@ object SingleDeviceSessionManager {
     } catch (e: CancellationException) {
       throw e
     } catch (e: Exception) {
-      Log.w(TAG, "Unable to sync activeAppSessionId: ${e.message}")
+      Log.w(TAG, "Unable to sync activeAppSessionId: ${com.example.security.PiiRedactor.redact(e.message)}")
       Result.failure(e)
     } finally {
       inFlightRegistrations.remove(localSessionId)
@@ -186,7 +186,7 @@ object SingleDeviceSessionManager {
     } catch (e: CancellationException) {
       throw e
     } catch (e: Exception) {
-      Log.w(TAG, "Unable to clear activeAppSessionId on logout: ${e.message}")
+      Log.w(TAG, "Unable to clear activeAppSessionId on logout: ${com.example.security.PiiRedactor.redact(e.message)}")
     }
   }
 
@@ -250,7 +250,7 @@ object SingleDeviceSessionManager {
           .document(directDocId)
           .addSnapshotListener { snapshot, error ->
             if (error != null) {
-              Log.w(TAG, "Direct session doc listener error: ${error.message}")
+              Log.w(TAG, "Direct session doc listener error: ${com.example.security.PiiRedactor.redact(error.message)}")
               return@addSnapshotListener
             }
             if (snapshot != null) {
@@ -269,7 +269,7 @@ object SingleDeviceSessionManager {
           .limit(5)
           .addSnapshotListener { snapshot, error ->
             if (error != null) {
-              Log.w(TAG, "Query session listener error ($field): ${error.message}")
+              Log.w(TAG, "Query session listener error ($field): ${com.example.security.PiiRedactor.redact(error.message)}")
               return@addSnapshotListener
             }
             snapshot?.documents?.forEach { doc ->

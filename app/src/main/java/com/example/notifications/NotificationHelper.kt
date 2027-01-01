@@ -94,24 +94,13 @@ object NotificationHelper {
   fun requestIgnoreBatteryOptimizations(context: Context): Boolean {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return true
     return runCatching {
-      val directIntent =
-        Intent(
-            Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
-            Uri.parse("package:${context.packageName}"),
-          )
-          .apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
-      context.startActivity(directIntent)
+      val settingsIntent =
+        Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS).apply {
+          addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+      context.startActivity(settingsIntent)
       true
-    }.getOrElse {
-      runCatching {
-        val fallback =
-          Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-          }
-        context.startActivity(fallback)
-        true
-      }.getOrDefault(false)
-    }
+    }.getOrDefault(false)
   }
 
   @Suppress("DEPRECATION")

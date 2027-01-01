@@ -105,12 +105,15 @@ class RouterCommandRepository(
       enabled = enabled,
     )
 
-  private suspend fun submitSimpleActionCommand(
+  internal suspend fun submitSimpleActionCommand(
     userId: String,
     ontSerial: String,
     action: String,
     enabled: Boolean? = null,
   ): Result<WifiRouterCommandStatus> {
+    if (action !in WifiRouterCommandStatus.ALLOWED_ACTIONS) {
+      return Result.failure(IllegalArgumentException("Unsupported router command action."))
+    }
     val cleanUserId = userId.trim()
     if (cleanUserId.isBlank()) {
       return Result.failure(

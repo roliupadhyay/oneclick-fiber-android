@@ -3,12 +3,12 @@
     <!-- Strictly enforce HTTPS for all external APIs, Firebase, payments, and Speedtest -->
     <base-config cleartextTrafficPermitted="false" />
 
-    <!-- Permit HTTP exclusively for standard local RFC1918 Wi-Fi router admin pages -->
+    <!-- Permit HTTP exclusively for 192.168.0.0/16 local LAN gateways/devices and 45.195.129.231 -->
     <domain-config cleartextTrafficPermitted="true">
-        <domain includeSubdomains="false">192.168.1.1</domain>
         <domain includeSubdomains="false">192.168.0.1</domain>
-        <domain includeSubdomains="false">192.168.1.254</domain>
         <domain includeSubdomains="false">192.168.0.254</domain>
+        <domain includeSubdomains="false">192.168.1.1</domain>
+        <domain includeSubdomains="false">192.168.1.254</domain>
         <domain includeSubdomains="false">192.168.2.1</domain>
         <domain includeSubdomains="false">192.168.3.1</domain>
         <domain includeSubdomains="false">192.168.4.1</domain>
@@ -19,8 +19,6 @@
         <domain includeSubdomains="false">192.168.43.1</domain>
         <domain includeSubdomains="false">192.168.50.1</domain>
         <domain includeSubdomains="false">192.168.100.1</domain>
-        <domain includeSubdomains="false">10.0.0.1</domain>
-        <domain includeSubdomains="false">10.0.1.1</domain>
-        <domain includeSubdomains="false">172.16.0.1</domain>
+        <domain includeSubdomains="false">45.195.129.231</domain>
     </domain-config>
 </network-security-config>

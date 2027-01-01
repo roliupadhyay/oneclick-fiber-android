@@ -73,6 +73,7 @@ import com.example.notifications.NotificationHelper
 import com.example.payment.PaymentGateway
 import com.example.payment.PaymentGatewayRepository
 import com.example.payment.PaymentGatewaysConfig
+import com.example.payment.PayUCheckoutClient
 import com.example.payment.PayUReturnHandler
 import com.example.payment.PayUReturnPayload
 import com.example.payment.RazorpayCheckoutClient
@@ -553,12 +554,15 @@ class MainActivity : ComponentActivity() {
           customerLogTracker.clearAuthenticatedIdentity()
           com.example.auth.OtpAuthClient.clearPendingState()
 
-          // 2. Immediately unsubscribe from previous customer_{oldUserId} FCM topic
+          // 2. Immediately unsubscribe from previous customer_{oldUserId} FCM topic,
+          // delete the active FCM token, and wipe local cached user/KYC/receipt/CCTV files.
           FirebaseProvider.unsubscribeCustomerTopic(
             context = appInstance,
             previousUserId = oldUserId,
             previousIdentifier = oldIdentifier,
           )
+          FirebaseProvider.deleteActiveFcmToken(appInstance)
+          FirebaseProvider.clearLocalAccountCaches(appInstance)
 
           // 3. Sign out of Firebase Auth if signed in via Phone Auth
           runCatching { FirebaseProvider.authOrNull(appInstance)?.signOut() }
@@ -681,6 +685,7 @@ class MainActivity : ComponentActivity() {
           val isRazorpayReturn =
             rawPayload.razorpaySignature.isNotBlank() ||
               rawPayload.razorpayPaymentId.isNotBlank()
+          var isServerVerified = false
           val verifiedPayload =
             if (isRazorpayReturn) {
               noticeDownloadSnackbarHostState.currentSnackbarData?.dismiss()
@@ -701,6 +706,7 @@ class MainActivity : ComponentActivity() {
                 noticeDownloadSnackbarHostState.showSnackbar("Payment not verified: $err")
                 return@LaunchedEffect
               }
+              isServerVerified = verified.verified
               rawPayload.copy(
                 utr = verified.utr,
                 razorpayPaymentId = verified.paymentId,
@@ -711,14 +717,21 @@ class MainActivity : ComponentActivity() {
                 trackId = verified.trackId ?: rawPayload.trackId,
               )
             } else {
+              if (PlansAndPaymentsRepository.hasVerifiedGatewayProof(rawPayload)) {
+                noticeDownloadSnackbarHostState.currentSnackbarData?.dismiss()
+                noticeDownloadSnackbarHostState.showSnackbar("Verifying PayU payment securely…")
+                isServerVerified =
+                  PayUCheckoutClient.verifyPaymentWithServer(rawPayload).getOrDefault(false)
+              }
               rawPayload
             }
           val savedPayment =
             plansAndPaymentsRepository.upsertVerifiedPayUReturnPayment(
               payload = verifiedPayload,
               fallbackSession = activeSession,
+              serverVerified = isServerVerified,
             )
-          if (!PlansAndPaymentsRepository.hasVerifiedGatewayProof(verifiedPayload) || savedPayment.isPendingStatus) {
+          if (!isServerVerified || !PlansAndPaymentsRepository.hasVerifiedGatewayProof(verifiedPayload) || savedPayment.isPendingStatus) {
             customerLogTracker.logAction(
               intent = "Payment ${savedPayment.displayStatusLabel} (${savedPayment.displayTrackId})",
               screenName = "Checkout Return",
@@ -732,8 +745,12 @@ class MainActivity : ComponentActivity() {
             )
             noticeDownloadSnackbarHostState.currentSnackbarData?.dismiss()
             noticeDownloadSnackbarHostState.showSnackbar(
-              if (savedPayment.displayStatusLabel == "FAILED") "Payment Failed — not marked Paid."
-              else "Payment Not Processed — cancelled before completion."
+              when (savedPayment.displayStatusLabel) {
+                "FAILED" -> "Payment Failed — not marked Paid."
+                "PENDING VERIFICATION" ->
+                  "Payment received — awaiting server verification. Your invoice will update once confirmed."
+                else -> "Payment Not Processed — cancelled before completion."
+              }
             )
             return@LaunchedEffect
           }
@@ -1576,6 +1593,8 @@ class MainActivity : ComponentActivity() {
                         setPreviousScreen(AppScreen.DASHBOARD)
                         setCurrentScreen(AppScreen.SMART_CCTV)
                       },
+                      onPayRemainingBalance = dashboardViewModel::payRemainingBalance,
+                      onRetryBillingLedger = dashboardViewModel::retryBillingLedger,
                       onLogoutClick = {
                         performFullLogout(
                           departingSession = activeSession,
@@ -1717,6 +1736,7 @@ class MainActivity : ComponentActivity() {
                     notices = homeHubState.notices,
                     marqueeNotices = homeHubState.marqueeNotices,
                     unreadNoticeCount = homeHubState.unreadCount,
+                    activeAreaOutages = homeHubState.activeAreaOutages,
                     activeSession = activeSession,
                     availableUpdate = homeHubState.availableUpdate,
                     onUpdateBannerClick = homeHubViewModel::openUpdateDialog,
@@ -1854,6 +1874,17 @@ class MainActivity : ComponentActivity() {
                     onuStatusError = dashboardUiState.onuStatusError,
                     onRefreshOnuStatusClick = dashboardViewModel::refreshOnuStatus,
                     activeAreaOutage = dashboardUiState.activeAreaOutage,
+                    billingLedgerRecords = dashboardUiState.billingLedgerRecords,
+                    isLoadingBillingLedger = dashboardUiState.isLoadingBillingLedger,
+                    billingLedgerError = dashboardUiState.billingLedgerError,
+                    isOffline = dashboardUiState.isOffline,
+                    onRetryBillingLedger = dashboardViewModel::retryBillingLedger,
+                    isSubmittingLedgerPayment = dashboardUiState.isSubmittingLedgerPayment,
+                    ledgerPaymentError = dashboardUiState.ledgerPaymentError,
+                    onPayRemainingBalance = dashboardViewModel::payRemainingBalance,
+                    onViewLedgerInvoiceClick = { paymentRecord ->
+                      receiptViewModel.openBillPdf(context, paymentRecord)
+                    },
                     shouldShowKycCard = dashboardUiState.shouldShowKycCard,
                     kycDraft = dashboardUiState.kycDraft,
                     isUploadingKyc = dashboardUiState.isUploadingKyc,

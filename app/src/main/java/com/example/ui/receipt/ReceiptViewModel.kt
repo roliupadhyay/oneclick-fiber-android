@@ -69,7 +69,7 @@ class ReceiptViewModel(
   private var boundSessionKey: String? = null
   private var boundSession: VerifiedCustomerSession? = null
   private val safeHandler = CoroutineExceptionHandler { _, throwable ->
-    Log.w("ReceiptVM", "Recovered bills listener error: ${throwable.message}")
+    Log.w("ReceiptVM", "Recovered bills listener error: ${com.example.security.PiiRedactor.redact(throwable.message)}")
     _uiState.update { it.copy(isLoading = false, errorMessage = throwable.localizedMessage) }
   }
 
@@ -101,7 +101,7 @@ class ReceiptViewModel(
             },
           )
           .catch { error ->
-            Log.w("ReceiptVM", "Bills stream error: ${error.message}")
+            Log.w("ReceiptVM", "Bills stream error: ${com.example.security.PiiRedactor.redact(error.message)}")
             _uiState.update {
               it.copy(
                 isLoading = false,
@@ -163,7 +163,7 @@ class ReceiptViewModel(
             },
           )
           .catch { error ->
-            Log.w("ReceiptVM", "Lookup stream error: ${error.message}")
+            Log.w("ReceiptVM", "Lookup stream error: ${com.example.security.PiiRedactor.redact(error.message)}")
             _uiState.update {
               it.copy(
                 isLoading = false,

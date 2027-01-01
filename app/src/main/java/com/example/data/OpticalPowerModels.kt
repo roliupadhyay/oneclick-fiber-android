@@ -415,6 +415,14 @@ data class WifiRouterCommandStatus(
     const val ACTION_REBOOT_ROUTER = "reboot_router"
     const val ACTION_SET_GAMING_MODE = "set_gaming_mode"
     const val ACTION_FORWARD_CAMERA = "forward_camera"
+    val ALLOWED_ACTIONS: Set<String> =
+      setOf(
+        ACTION_UPDATE_WIFI,
+        ACTION_REFRESH_ROUTER,
+        ACTION_REBOOT_ROUTER,
+        ACTION_SET_GAMING_MODE,
+        ACTION_FORWARD_CAMERA,
+      )
     const val DEFAULT_CAMERA_INT_PORT = "554"
     const val STATUS_PENDING = "pending"
     const val MIN_SSID_LENGTH = 1

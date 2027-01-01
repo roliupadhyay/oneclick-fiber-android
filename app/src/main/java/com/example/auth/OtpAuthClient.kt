@@ -203,19 +203,25 @@ object OtpAuthClient {
               .setActivity(activity)
               .setCallbacks(object : PhoneAuthProvider.OnVerificationStateChangedCallbacks() {
                 override fun onVerificationCompleted(credential: PhoneAuthCredential) {
-                  Log.d(TAG, "Firebase Phone Auth verification auto-completed for $fullMobile")
+                  Log.d(
+                    TAG,
+                    "Firebase Phone Auth verification auto-completed for ${com.example.security.PiiRedactor.maskPhone(fullMobile)}",
+                  )
                   runCatching { auth.signInWithCredential(credential) }
                 }
 
                 override fun onVerificationFailed(e: FirebaseException) {
-                  Log.w(TAG, "Firebase Phone Auth notice: ${e.message}")
+                  Log.w(TAG, "Firebase Phone Auth notice: ${com.example.security.PiiRedactor.redact(e.message)}")
                 }
 
                 override fun onCodeSent(
                   verificationId: String,
                   token: PhoneAuthProvider.ForceResendingToken,
                 ) {
-                  Log.d(TAG, "Firebase Phone Auth SMS OTP code dispatched to $fullMobile (ID: $verificationId)")
+                  Log.d(
+                    TAG,
+                    "Firebase Phone Auth SMS OTP code dispatched to ${com.example.security.PiiRedactor.maskPhone(fullMobile)}",
+                  )
                   lastVerificationId = verificationId
                 }
               })
@@ -223,7 +229,7 @@ object OtpAuthClient {
             PhoneAuthProvider.verifyPhoneNumber(phoneOptions)
           }
         }.onFailure { e ->
-          Log.w(TAG, "Firebase Phone Auth handled safely: ${e.message}")
+          Log.w(TAG, "Firebase Phone Auth handled safely: ${com.example.security.PiiRedactor.redact(e.message)}")
         }
       }
 

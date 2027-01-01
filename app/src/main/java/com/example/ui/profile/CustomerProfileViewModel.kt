@@ -73,7 +73,7 @@ class CustomerProfileViewModel(
   private var vaultJob: Job? = null
   private var boundKey: String? = null
   private val safeHandler = CoroutineExceptionHandler { _, throwable ->
-    Log.w("CustomerProfileVM", "Recovered profile listener error: ${throwable.message}")
+    Log.w("CustomerProfileVM", "Recovered profile listener error: ${com.example.security.PiiRedactor.redact(throwable.message)}")
   }
 
   fun bindSession(session: VerifiedCustomerSession?) {

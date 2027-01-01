@@ -267,7 +267,9 @@ object PdfReceiptGenerator {
     val statusText = payment.displayStatusLabel
     val statusColor =
       when {
-        statusText.contains("FAIL") || statusText.contains("UNPAID") -> COLOR_UNPAID_RED
+        statusText.contains("FAIL") ||
+          statusText.contains("UNPAID") ||
+          statusText.contains("BALANCE DUE") -> COLOR_UNPAID_RED
         payment.isPendingStatus -> COLOR_PENDING_AMBER
         else -> COLOR_PAID_GREEN
       }
@@ -331,15 +333,18 @@ object PdfReceiptGenerator {
     data class KeyValRow(val label: String, val value: String, val isMono: Boolean = false, val highlightBg: Boolean = false)
 
     val leftTopRows =
-      listOf(
-        KeyValRow("Nature of Service", payment.displayNatureOfService),
-        KeyValRow("Invoice Number", payment.displayInvoiceNo, isMono = true),
-        KeyValRow("Invoice Date", invoiceDateStr),
-        KeyValRow("Customer User ID", payment.userId.ifBlank { "—" }),
-        KeyValRow("Track ID", payment.displayTrackId, isMono = true),
-        KeyValRow("Bank UTR Number", payment.displayUtr, isMono = true, highlightBg = true),
-        KeyValRow("Gateway Mode", payment.displayPaymentMode),
-      )
+      buildList {
+        add(KeyValRow("Nature of Service", payment.displayNatureOfService))
+        add(KeyValRow("Invoice Number", payment.displayInvoiceNo, isMono = true))
+        add(KeyValRow("Invoice Date", invoiceDateStr))
+        if (payment.promiseDate.isNotBlank()) {
+          add(KeyValRow("Due / Promise Date", payment.promiseDate))
+        }
+        add(KeyValRow("Customer User ID", payment.userId.ifBlank { "—" }))
+        add(KeyValRow("Track ID", payment.displayTrackId, isMono = true))
+        add(KeyValRow("Bank UTR Number", payment.displayUtr, isMono = true, highlightBg = true))
+        add(KeyValRow("Gateway Mode", payment.displayPaymentMode))
+      }
 
     val leftTopMeasured =
       leftTopRows.map { row ->
@@ -596,9 +601,13 @@ object PdfReceiptGenerator {
     val planColW = (col2 - col1) - 10f
     val planLines = wrapTextByWordsFit(payment.displayItemDescription, tdBold, planColW, minSize = 6.8f).take(3)
     val subNote =
-      if (payment.remarks.isNotBlank()) "Note: ${payment.remarks}"
-      else if (payment.speedMbps > 0) "${payment.speedMbps} Mbps High-Speed Fiber"
-      else ""
+      when {
+        payment.remarks.isNotBlank() -> "Note: ${payment.remarks}"
+        payment.baseMonths > 0 && payment.extraFreeMonths > 0 ->
+          "${if (payment.speedMbps > 0) "${payment.speedMbps} Mbps • " else ""}${payment.baseMonths} Mo + ${payment.extraFreeMonths} Free Mo"
+        payment.speedMbps > 0 -> "${payment.speedMbps} Mbps High-Speed Fiber"
+        else -> ""
+      }
     val subLines = if (subNote.isNotBlank()) wrapTextByWordsFit(subNote, tdMuted, planColW, minSize = 6.4f).take(2) else emptyList()
 
     val typeLines = wrapTextByWordsFit(payment.displayServiceType, tdCenter, (col1 - col0) - 8f, minSize = 6.8f).take(2)
@@ -771,7 +780,12 @@ object PdfReceiptGenerator {
     canvas.drawRoundRect(verifyRect, 5f, 5f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = COLOR_BG_LAVENDER })
     canvas.drawRoundRect(verifyRect, 5f, 5f, softBorderPaint)
 
-    val verifyLine1 = "Payment Status: $statusText  •  Final All-Inclusive Price"
+    val verifyLine1 =
+      if (payment.balanceDue > 0.0 || payment.paidAmount > 0.0) {
+        "Status: $statusText  •  Paid: ₹${String.format(Locale.US, "%.2f", payment.paidAmount)}  •  Balance Due: ₹${String.format(Locale.US, "%.2f", payment.balanceDue)}"
+      } else {
+        "Payment Status: $statusText  •  Final All-Inclusive Price"
+      }
     val verifyLine2 = "Txn ID: ${payment.displayTxnId}  •  Mode: ${payment.displayPaymentMode}"
     val vPaint1 =
       Paint(Paint.ANTI_ALIAS_FLAG).apply {

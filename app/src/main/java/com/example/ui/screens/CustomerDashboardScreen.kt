@@ -67,6 +67,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
+import android.widget.Toast
 import com.example.auth.OtpChannel
 import com.example.auth.VerifiedCustomerSession
 import com.example.data.AiRecommendedAction
@@ -75,9 +76,15 @@ import com.example.data.FiberSymptomPreset
 import com.example.data.KycDocumentSlot
 import com.example.data.OnuRouterStatus
 import com.example.data.OpticalPowerReading
+import com.example.data.PaymentRecord
 import com.example.data.PlanHealthStatus
+import com.example.payment.ReceiptAlertClient
+import com.example.receipt.PdfReceiptGenerator
+import com.example.ui.components.A4InvoiceViewerModal
 import com.example.ui.components.AiFiberEngineerCard
 import com.example.ui.components.AreaFiberMaintenanceCard
+import com.example.ui.components.AreaOutageBroadcastCard
+import com.example.ui.components.BillingLedgerCard
 import com.example.ui.components.BroadbandKycCard
 import com.example.ui.components.ChangeWifiSettingsDialog
 import com.example.ui.components.ConnectedWifiDevicesCard
@@ -92,6 +99,7 @@ import com.example.ui.theme.VerificationErrorRed
 import com.example.ui.theme.VerificationSuccessEmerald
 import com.example.widget.OneClickExpiryWidgetProvider
 import com.example.widget.PinWidgetResult
+import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Locale
 import kotlinx.coroutines.launch
@@ -130,6 +138,8 @@ fun CustomerDashboardScreen(
   onClearCctvError: () -> Unit = {},
   onOpenWifiRadarClick: () -> Unit = {},
   onOpenCctvScreenClick: () -> Unit = {},
+  onPayRemainingBalance: (ledgerId: String, amount: Double, utr: String, method: String) -> Unit = { _, _, _, _ -> },
+  onRetryBillingLedger: () -> Unit = {},
   onLogoutClick: () -> Unit,
   onBackClick: () -> Unit = {},
   modifier: Modifier = Modifier,
@@ -140,6 +150,9 @@ fun CustomerDashboardScreen(
   val snackbarHostState = remember { SnackbarHostState() }
   val scope = rememberCoroutineScope()
   var isWifiDialogOpen by remember { mutableStateOf(false) }
+  var isPdfViewerOpen by remember { mutableStateOf(false) }
+  var activePdfFile by remember { mutableStateOf<File?>(null) }
+  var activePdfPayment by remember { mutableStateOf<PaymentRecord?>(null) }
   val widgetPinRequestedMsg = stringResource(id = R.string.dashboard_widget_pin_requested)
   val widgetPinManualMsg = stringResource(id = R.string.dashboard_widget_pin_manual)
 
@@ -240,11 +253,43 @@ fun CustomerDashboardScreen(
           )
         }
 
+        // Area Outage & Maintenance Broadcast Banner
+        AreaOutageBroadcastCard(
+          broadcasts = dashboardState.activeAreaOutageBroadcasts,
+        )
+
         // Live Active Plan, Speed & Validity Card (real Firestore customer/payments data only)
         ActivePlanHealthCard(
           dashboardState = dashboardState,
           onRenewSamePlanClick = onRenewSamePlanClick,
           onBrowsePlansClick = onFiberPlansClick,
+        )
+
+        // Billing Ledger & Balance Due Card (loading / offline / error+retry / empty / records)
+        BillingLedgerCard(
+          ledgerRecords = dashboardState.billingLedgerRecords,
+          isLoading = dashboardState.isLoadingBillingLedger,
+          loadError = dashboardState.billingLedgerError,
+          isOffline = dashboardState.isOffline,
+          showEmptyState = true,
+          onRetryClick = onRetryBillingLedger,
+          isSubmittingPayment = dashboardState.isSubmittingLedgerPayment,
+          paymentError = dashboardState.ledgerPaymentError,
+          onPayRemainingBalance = onPayRemainingBalance,
+          onViewInvoiceClick = { paymentRecord ->
+            scope.launch {
+              val result = PdfReceiptGenerator.generateReceiptPdf(context, paymentRecord)
+              result
+                .onSuccess { file ->
+                  activePdfFile = file
+                  activePdfPayment = paymentRecord
+                  isPdfViewerOpen = true
+                }
+                .onFailure {
+                  Toast.makeText(context, "Could not generate invoice PDF", Toast.LENGTH_SHORT).show()
+                }
+            }
+          },
         )
 
         // Area Fiber Maintenance Notice (olt_status_v2/OUTAGE_ALERTS matched to linked ONU)
@@ -697,6 +742,32 @@ fun CustomerDashboardScreen(
       onDismiss = {
         isWifiDialogOpen = false
         onClearWifiCommandFeedback()
+      },
+    )
+  }
+
+  if (isPdfViewerOpen && activePdfFile != null && activePdfPayment != null) {
+    A4InvoiceViewerModal(
+      payment = activePdfPayment!!,
+      pdfFile = activePdfFile!!,
+      onBackClick = { isPdfViewerOpen = false },
+      onDownloadPdfClick = { ctx, pay ->
+        scope.launch {
+          val file = PdfReceiptGenerator.generateReceiptPdf(ctx, pay)
+          file.onSuccess { f ->
+            val saved = PdfReceiptGenerator.savePdfToDownloads(ctx, f, pay.displayInvoiceNo)
+            Toast.makeText(ctx, if (saved != null) "⬇️ Saved to Downloads" else "Saved", Toast.LENGTH_SHORT).show()
+          }
+        }
+      },
+      onPrintClick = { activity, pay ->
+        PdfReceiptGenerator.printReceipt(activity, activePdfFile!!, pay.displayInvoiceNo)
+      },
+      onShareClick = { ctx, pay ->
+        PdfReceiptGenerator.sharePdf(ctx, activePdfFile!!, pay.displayInvoiceNo)
+      },
+      onOpenExternalClick = { ctx, f ->
+        PdfReceiptGenerator.viewPdf(ctx, f)
       },
     )
   }

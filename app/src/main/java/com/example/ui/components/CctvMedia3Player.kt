@@ -53,6 +53,7 @@ import androidx.media3.ui.PlayerView
 import com.example.R
 import com.example.data.CctvStreamType
 import com.example.ui.theme.VerificationErrorRed
+import java.util.Locale
 
 class CctvPlayerController {
   internal var captureAction: (() -> Bitmap?)? = null
@@ -206,6 +207,13 @@ fun CctvMedia3Player(
           WebView(ctx).apply {
             webViewRef = this
             settings.javaScriptEnabled = true
+            settings.allowFileAccess = false
+            settings.allowContentAccess = false
+            @Suppress("DEPRECATION")
+            settings.allowFileAccessFromFileURLs = false
+            @Suppress("DEPRECATION")
+            settings.allowUniversalAccessFromFileURLs = false
+            settings.setSupportMultipleWindows(false)
             settings.mediaPlaybackRequiresUserGesture = false
             settings.loadWithOverviewMode = true
             settings.useWideViewPort = true
@@ -217,7 +225,10 @@ fun CctvMedia3Player(
                   view: WebView?,
                   request: WebResourceRequest?,
                 ): Boolean {
-                  val targetHost = request?.url?.host
+                  val targetUri = request?.url ?: return true
+                  val scheme = targetUri.scheme?.lowercase(Locale.US).orEmpty()
+                  if (scheme != "http" && scheme != "https") return true
+                  val targetHost = targetUri.host
                   return allowedHost != null &&
                     targetHost != null &&
                     !targetHost.equals(allowedHost, ignoreCase = true)

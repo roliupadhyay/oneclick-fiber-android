@@ -90,6 +90,11 @@ data class PaymentRecord(
   val serviceType: String = "",
   val isTestPayment: Boolean = false,
   val expiresAt: Long? = null,
+  val paidAmount: Double = 0.0,
+  val balanceDue: Double = 0.0,
+  val promiseDate: String = "",
+  val baseMonths: Int = 0,
+  val extraFreeMonths: Int = 0,
 ) {
   val isStrictTestTransaction: Boolean
     get() =
@@ -292,6 +297,8 @@ data class PaymentRecord(
     get() {
       val normalized = status.trim().uppercase(Locale.US)
       return when {
+        normalized.contains("PENDING VERIFICATION") -> "PENDING VERIFICATION"
+        balanceDue > 0.0 -> "BALANCE DUE"
         normalized.isBlank() -> "PAID"
         normalized == "SUCCESS" || normalized == "CAPTURED" || normalized == "COMPLETED" || normalized == "VERIFIED" -> "PAID"
         else -> normalized
@@ -300,6 +307,7 @@ data class PaymentRecord(
 
   val isPendingStatus: Boolean
     get() {
+      if (balanceDue > 0.0) return true
       val normalized = status.lowercase(Locale.US)
       return normalized.contains("pending") ||
         normalized.contains("process") ||

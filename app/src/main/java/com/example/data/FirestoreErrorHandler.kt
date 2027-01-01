@@ -1,6 +1,7 @@
 package com.example.data
 
 import android.util.Log
+import com.example.security.PiiRedactor
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
@@ -33,24 +34,26 @@ fun handleFirestoreError(
     currentUser?.providerData?.map { provider ->
       JSONObject().apply {
         put("providerId", provider.providerId)
-        put("email", provider.email)
       }
     } ?: emptyList()
 
   val authInfoJson =
     JSONObject().apply {
-      put("userId", currentUser?.uid)
-      put("email", currentUser?.email)
+      put("authenticated", currentUser != null)
+      put("userId", PiiRedactor.maskUserId(currentUser?.uid))
+      put("email", PiiRedactor.maskEmail(currentUser?.email))
       put("emailVerified", currentUser?.isEmailVerified)
-      put("tenantId", currentUser?.tenantId)
       put("providerInfo", JSONArray(providerInfoList))
     }
 
+  val safeMessage = PiiRedactor.redact(rootError.message ?: rootError.javaClass.simpleName)
+  val safePath = PiiRedactor.redact(path)
+
   val errorInfoJson =
     JSONObject().apply {
-      put("error", rootError.message ?: rootError.toString())
+      put("error", safeMessage)
       put("operationType", operationType.value)
-      put("path", path)
+      put("path", safePath)
       put("authInfo", authInfoJson)
     }
 

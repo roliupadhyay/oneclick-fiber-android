@@ -596,6 +596,7 @@ class PlansAndPaymentsRepository(private val firestore: FirebaseFirestore?) {
   suspend fun upsertVerifiedPayUReturnPayment(
     payload: PayUReturnPayload,
     fallbackSession: VerifiedCustomerSession? = null,
+    serverVerified: Boolean = true,
   ): PaymentRecord {
     val resolvedMobile =
       payload.mobile.ifBlank {
@@ -610,15 +611,17 @@ class PlansAndPaymentsRepository(private val firestore: FirebaseFirestore?) {
         if (fallbackSession?.channel == OtpChannel.EMAIL) fallbackSession.identifier.trim() else ""
       }
     val resolvedUserId = payload.userId.ifBlank { fallbackSession?.customerId.orEmpty() }
-    val isVerifiedPaid = hasVerifiedGatewayProof(payload)
+    val hasProof = hasVerifiedGatewayProof(payload)
+    val isVerifiedPaid = serverVerified && hasProof
     val resolvedStatus =
       when {
         isVerifiedPaid -> "Paid"
+        !serverVerified && hasProof -> "Pending Verification"
         payload.status.uppercase(Locale.US).contains("FAIL") -> STATUS_FAILED
         else -> STATUS_NOT_PROCESSED
       }
     val resolvedUtr =
-      if (isVerifiedPaid) {
+      if (hasProof) {
         payload.utr.ifBlank {
           payload.bankRefNum.ifBlank {
             payload.razorpayPaymentId.ifBlank { payload.mihpayid }

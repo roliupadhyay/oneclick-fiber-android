@@ -135,6 +135,11 @@ fun RouterPasswordChangerScreen(
           displayZoomControls = false
           allowFileAccess = false
           allowContentAccess = false
+          @Suppress("DEPRECATION")
+          allowFileAccessFromFileURLs = false
+          @Suppress("DEPRECATION")
+          allowUniversalAccessFromFileURLs = false
+          mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
           setSupportMultipleWindows(false)
         }
         webChromeClient =

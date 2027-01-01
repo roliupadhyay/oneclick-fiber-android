@@ -12,13 +12,10 @@
     <cache-path
         name="kyc"
         path="kyc/" />
-    <cache-path
-        name="shared_cache"
-        path="." />
-    <files-path
-        name="internal_files"
-        path="." />
     <external-files-path
-        name="external_files"
-        path="." />
+        name="downloads"
+        path="Download/" />
+    <external-files-path
+        name="cctv_snapshots"
+        path="Pictures/OneClickCCTV/" />
 </paths>
