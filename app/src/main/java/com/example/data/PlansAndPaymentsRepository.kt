@@ -1061,45 +1061,78 @@ class PlansAndPaymentsRepository(private val firestore: FirebaseFirestore?) {
       awaitClose {}
       return@callbackFlow
     }
-    val queries = buildList<Pair<String, String>> {
+    val idFields = buildList<Pair<String, String>> {
       val customerId = session.customerId?.trim().orEmpty()
       if (customerId.isNotBlank()) {
         add("userId" to customerId)
+        add("user_id" to customerId)
         add("username" to customerId)
+        add("customerId" to customerId)
+        add("customer_id" to customerId)
+        add("subscriberId" to customerId)
       }
 
       if (session.channel == OtpChannel.EMAIL) {
-        val email = session.identifier.trim().lowercase()
+        val rawEmail = session.identifier.trim()
+        val email = rawEmail.lowercase(Locale.US)
         if (email.isNotBlank()) {
           add("email" to email)
+          if (rawEmail != email) add("email" to rawEmail)
         }
       } else {
         val mobile = session.identifier.filter(Char::isDigit).takeLast(10)
         if (mobile.length == 10) {
           add("mobile" to mobile)
+          add("mobile_no" to mobile)
           add("phone" to mobile)
+          add("phone_number" to mobile)
           add("mobile" to "+91$mobile")
-          // Also match if customer's userId in payments stores their registered mobile
+          // Also match if customer's userId in payments/extra_bills stores their registered mobile
           add("userId" to mobile)
+          add("user_id" to mobile)
         }
       }
     }.distinct()
 
-    if (queries.isEmpty()) {
+    if (idFields.isEmpty()) {
       trySend(emptyList())
       close()
       return@callbackFlow
     }
 
+    val queryTargets =
+      idFields.flatMap { (field, value) ->
+        listOf(
+          Triple(PAYMENTS_COLLECTION, field, value),
+          Triple(EXTRA_BILLS_COLLECTION, field, value),
+        )
+      }
+
     val buckets = mutableMapOf<Int, Map<String, PaymentRecord>>()
-    val registrations = MutableList<ListenerRegistration?>(queries.size) { null }
+    val registrations = MutableList<ListenerRegistration?>(queryTargets.size) { null }
     var closed = false
     var emittedAnySuccess = false
 
     fun emitMerged() {
       val nowMillis = System.currentTimeMillis()
       val merged = linkedMapOf<String, PaymentRecord>()
-      buckets.values.forEach { map -> merged.putAll(map) }
+      // Merge payments first, then extra_bills, keeping every distinct historical document
+      buckets.entries.sortedBy { it.key }.forEach { (_, map) ->
+        map.forEach { (key, record) ->
+          if (key.startsWith("${EXTRA_BILLS_COLLECTION}:")) {
+            val dupInPayments =
+              merged.entries.any { (existingKey, existing) ->
+                existingKey.startsWith("${PAYMENTS_COLLECTION}:") &&
+                  recordsRepresentSameBill(existing, record)
+              }
+            if (!dupInPayments) {
+              merged[key] = record
+            }
+          } else {
+            merged[key] = record
+          }
+        }
+      }
       val sorted =
         merged.values
           .filterNot { it.isExpiredTestPayment(nowMillis) }
@@ -1107,9 +1140,9 @@ class PlansAndPaymentsRepository(private val firestore: FirebaseFirestore?) {
       trySend(sorted)
     }
 
-    fun attachQuery(index: Int, field: String, value: String, ordered: Boolean) {
+    fun attachQuery(index: Int, collectionName: String, field: String, value: String, ordered: Boolean) {
       if (closed) return
-      val baseQuery = db.collection(PAYMENTS_COLLECTION).whereEqualTo(field, value)
+      val baseQuery = db.collection(collectionName).whereEqualTo(field, value)
       val firestoreQuery =
         if (ordered) baseQuery.orderBy("paidAt", Query.Direction.DESCENDING).limit(50)
         else baseQuery.limit(50)
@@ -1119,11 +1152,11 @@ class PlansAndPaymentsRepository(private val firestore: FirebaseFirestore?) {
           if (error != null) {
             if (ordered && error.code == FirebaseFirestoreException.Code.FAILED_PRECONDITION) {
               registrations[index]?.remove()
-              attachQuery(index, field, value, ordered = false)
+              attachQuery(index, collectionName, field, value, ordered = false)
               return@addSnapshotListener
             }
-            handleFirestoreError(error, OperationType.LIST, PAYMENTS_COLLECTION)
-            if (!emittedAnySuccess) {
+            handleFirestoreError(error, OperationType.LIST, collectionName)
+            if (!emittedAnySuccess && collectionName == PAYMENTS_COLLECTION) {
               onError(
                 error.message?.takeIf(String::isNotBlank)
                   ?: "Could not load your bills from Firestore."
@@ -1133,19 +1166,20 @@ class PlansAndPaymentsRepository(private val firestore: FirebaseFirestore?) {
           }
 
           emittedAnySuccess = true
+          val isExtraBillCollection = collectionName == EXTRA_BILLS_COLLECTION
           val records =
             snapshot
               ?.documents
-              ?.mapNotNull { doc -> doc.toPaymentRecordOrNull() }
-              ?.associateBy { it.id }
+              ?.mapNotNull { doc -> doc.toPaymentRecordOrNull(forceExtraBill = isExtraBillCollection) }
+              ?.associateBy { "$collectionName:${it.id}" }
               .orEmpty()
           buckets[index] = records
           emitMerged()
         }
     }
 
-    queries.forEachIndexed { index, (field, value) ->
-      attachQuery(index, field, value, ordered = true)
+    queryTargets.forEachIndexed { index, (collectionName, field, value) ->
+      attachQuery(index, collectionName, field, value, ordered = collectionName == PAYMENTS_COLLECTION)
     }
 
     val expiryTickerJob =
@@ -1202,44 +1236,64 @@ class PlansAndPaymentsRepository(private val firestore: FirebaseFirestore?) {
         session.identifier.trim().lowercase(Locale.US)
       } else ""
 
-    val queries = buildList<Pair<String, String>> {
+    val idFields = buildList<Pair<String, String>> {
       if (session != null) {
         if (reqUserId.isNotBlank()) {
           add("userId" to reqUserId)
+          add("user_id" to reqUserId)
           add("username" to reqUserId)
+          add("customerId" to reqUserId)
+          add("customer_id" to reqUserId)
+          add("subscriberId" to reqUserId)
         }
         if (reqEmail.isNotBlank()) {
           add("email" to reqEmail)
         } else if (reqMobile.length == 10) {
           add("mobile" to reqMobile)
+          add("mobile_no" to reqMobile)
           add("phone" to reqMobile)
+          add("phone_number" to reqMobile)
           add("mobile" to "+91$reqMobile")
           add("userId" to reqMobile)
+          add("user_id" to reqMobile)
         }
       } else {
         idVariants.forEach { v ->
           add("userId" to v)
+          add("user_id" to v)
           add("username" to v)
           add("subscriberId" to v)
           add("customerId" to v)
+          add("customer_id" to v)
         }
         if (cleanMobile.length == 10) {
           add("mobile" to cleanMobile)
+          add("mobile_no" to cleanMobile)
           add("phone" to cleanMobile)
+          add("phone_number" to cleanMobile)
           add("mobile" to "+91$cleanMobile")
           add("userId" to cleanMobile)
+          add("user_id" to cleanMobile)
         }
       }
     }.distinct()
 
-    if (queries.isEmpty()) {
+    if (idFields.isEmpty()) {
       trySend(emptyList())
       close()
       return@callbackFlow
     }
 
+    val queryTargets =
+      idFields.flatMap { (field, value) ->
+        listOf(
+          Triple(PAYMENTS_COLLECTION, field, value),
+          Triple(EXTRA_BILLS_COLLECTION, field, value),
+        )
+      }
+
     val buckets = mutableMapOf<Int, Map<String, PaymentRecord>>()
-    val registrations = MutableList<ListenerRegistration?>(queries.size) { null }
+    val registrations = MutableList<ListenerRegistration?>(queryTargets.size) { null }
     var closed = false
     var emittedAnySuccess = false
     var completedListeners = 0
@@ -1247,7 +1301,22 @@ class PlansAndPaymentsRepository(private val firestore: FirebaseFirestore?) {
     fun emitMerged() {
       val nowMillis = System.currentTimeMillis()
       val merged = linkedMapOf<String, PaymentRecord>()
-      buckets.values.forEach { map -> merged.putAll(map) }
+      buckets.entries.sortedBy { it.key }.forEach { (_, map) ->
+        map.forEach { (key, record) ->
+          if (key.startsWith("${EXTRA_BILLS_COLLECTION}:")) {
+            val dupInPayments =
+              merged.entries.any { (existingKey, existing) ->
+                existingKey.startsWith("${PAYMENTS_COLLECTION}:") &&
+                  recordsRepresentSameBill(existing, record)
+              }
+            if (!dupInPayments) {
+              merged[key] = record
+            }
+          } else {
+            merged[key] = record
+          }
+        }
+      }
       val sorted =
         merged.values
           .filterNot { it.isExpiredTestPayment(nowMillis) }
@@ -1277,9 +1346,15 @@ class PlansAndPaymentsRepository(private val firestore: FirebaseFirestore?) {
     }
 
     val seen = mutableSetOf<Int>()
-    fun attachLookupQuery(index: Int, field: String, value: String, ordered: Boolean) {
+    fun attachLookupQuery(
+      index: Int,
+      collectionName: String,
+      field: String,
+      value: String,
+      ordered: Boolean,
+    ) {
       if (closed) return
-      val baseQuery = db.collection(PAYMENTS_COLLECTION).whereEqualTo(field, value)
+      val baseQuery = db.collection(collectionName).whereEqualTo(field, value)
       val firestoreQuery =
         if (ordered) baseQuery.orderBy("paidAt", Query.Direction.DESCENDING).limit(50)
         else baseQuery.limit(50)
@@ -1289,12 +1364,12 @@ class PlansAndPaymentsRepository(private val firestore: FirebaseFirestore?) {
           if (error != null) {
             if (ordered && error.code == FirebaseFirestoreException.Code.FAILED_PRECONDITION) {
               registrations[index]?.remove()
-              attachLookupQuery(index, field, value, ordered = false)
+              attachLookupQuery(index, collectionName, field, value, ordered = false)
               return@addSnapshotListener
             }
             if (seen.add(index)) completedListeners++
-            handleFirestoreError(error, OperationType.LIST, PAYMENTS_COLLECTION)
-            if (!emittedAnySuccess && completedListeners >= queries.size) {
+            handleFirestoreError(error, OperationType.LIST, collectionName)
+            if (!emittedAnySuccess && completedListeners >= queryTargets.size) {
               onError(
                 error.message?.takeIf(String::isNotBlank)
                   ?: "Could not load bills right now."
@@ -1305,19 +1380,20 @@ class PlansAndPaymentsRepository(private val firestore: FirebaseFirestore?) {
 
           if (seen.add(index)) completedListeners++
           emittedAnySuccess = true
+          val isExtraBillCollection = collectionName == EXTRA_BILLS_COLLECTION
           val records =
             snapshot
               ?.documents
-              ?.mapNotNull { doc -> doc.toPaymentRecordOrNull() }
-              ?.associateBy { it.id }
+              ?.mapNotNull { doc -> doc.toPaymentRecordOrNull(forceExtraBill = isExtraBillCollection) }
+              ?.associateBy { "$collectionName:${it.id}" }
               .orEmpty()
           buckets[index] = records
           emitMerged()
         }
     }
 
-    queries.forEachIndexed { index, (field, value) ->
-      attachLookupQuery(index, field, value, ordered = true)
+    queryTargets.forEachIndexed { index, (collectionName, field, value) ->
+      attachLookupQuery(index, collectionName, field, value, ordered = collectionName == PAYMENTS_COLLECTION)
     }
 
     val expiryTickerJob =
@@ -1339,231 +1415,252 @@ class PlansAndPaymentsRepository(private val firestore: FirebaseFirestore?) {
 
 
 
-  private fun DocumentSnapshot.toPaymentRecordOrNull(): PaymentRecord? {
-    val data = data ?: return null
-    fun firstNonBlank(vararg keys: String): String {
-      for (key in keys) {
-        val raw = data[key]?.toString()?.trim().orEmpty()
-        if (raw.isNotBlank()) return raw
-      }
-      return ""
-    }
-    val txnId = firstNonBlank("txnId", "txnid", "mihpayid")
-    val receiptNo =
-      (
-        (data["receiptNo"] as? String)
-          ?: (data["invoiceNo"] as? String)
-          ?: (data["billNo"] as? String)
-          ?: txnId
-      )
-        ?.trim()
-        .orEmpty()
-    val customerName =
-      ((data["customerName"] as? String) ?: (data["fullName"] as? String) ?: (data["name"] as? String))
-        ?.trim()
-        .orEmpty()
-    val userId =
-      ((data["userId"] as? String) ?: (data["username"] as? String) ?: (data["subscriberId"] as? String))
-        ?.trim()
-        .orEmpty()
-    val mobile =
-      ((data["mobile"] as? String) ?: (data["phone"] as? String))
-        ?.trim()
-        ?.removePrefix("+91")
-        ?.trim()
-        .orEmpty()
-    val email = (data["email"] as? String)?.trim().orEmpty()
-    val address =
-      (
-        (data["address"] as? String)
-          ?: (data["fullAddress"] as? String)
-          ?: (data["customerAddress"] as? String)
-      )
-        ?.trim()
-        .orEmpty()
-        .ifBlank {
-          listOfNotNull(
-              (data["flatNo"] as? String)?.trim()?.takeIf(String::isNotBlank),
-              (data["building"] as? String)?.trim()?.takeIf(String::isNotBlank),
-              (data["area"] as? String)?.trim()?.takeIf(String::isNotBlank),
-            )
-            .joinToString(", ")
+  private fun DocumentSnapshot.toPaymentRecordOrNull(forceExtraBill: Boolean = false): PaymentRecord? {
+    val rawData = data ?: return null
+    val enrichedData = HashMap<String, Any?>(rawData)
+    listOf("timestamp", "paidAt", "paid_at", "createdAt", "created_at", "billingDate", "billing_date", "billDate", "bill_date", "issuedAt", "issued_at").forEach { key ->
+      if (enrichedData[key] == null) {
+        (get(key, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) as? Timestamp)?.let {
+          enrichedData[key] = it
         }
-    val planName =
-      ((data["planName"] as? String) ?: (data["plan"] as? String) ?: (data["productinfo"] as? String))
-        ?.trim()
-        .orEmpty()
-    val itemDescription =
-      (
-        (data["itemDescription"] as? String)
-          ?: (data["description"] as? String)
-          ?: (data["item"] as? String)
-          ?: (data["particulars"] as? String)
-          ?: (data["title"] as? String)
-          ?: planName
-      )
-        ?.trim()
-        .orEmpty()
-    val speedMbps = (data["speedMbps"] as? Number)?.toInt() ?: (data["speed"] as? Number)?.toInt() ?: 0
-    val validityDays =
-      (data["validityDays"] as? Number)?.toInt() ?: (data["durationDays"] as? Number)?.toInt() ?: 0
-    val validityLabel =
-      ((data["validity"] as? String) ?: (data["validityLabel"] as? String))?.trim().orEmpty()
-    val amount =
-      (data["amount"] as? Number)?.toDouble()
-        ?: (data["amount"] as? String)?.toDoubleOrNull()
-        ?: (data["totalAmount"] as? Number)?.toDouble()
-        ?: 0.0
-    val paymentMode =
-      ((data["paymentMode"] as? String) ?: (data["mode"] as? String) ?: (data["gateway"] as? String))
-        ?.trim()
-        .orEmpty()
-    val status =
-      ((data["paymentStatus"] as? String)?.takeIf(String::isNotBlank)
-        ?: (data["status"] as? String))
-        ?.trim()
-        .orEmpty()
-    val billType =
-      ((data["billType"] as? String) ?: (data["type"] as? String) ?: (data["category"] as? String))
-        ?.trim()
-        .orEmpty()
-    val normalizedType = billType.lowercase()
-    val isExtraBill =
-      (data["isExtraBill"] as? Boolean == true) ||
-        (data["extraBill"] as? Boolean == true) ||
-        normalizedType.contains("extra") ||
-        normalizedType.contains("operator") ||
-        normalizedType.contains("addon") ||
-        normalizedType.contains("add-on") ||
-        normalizedType.contains("router") ||
-        normalizedType.contains("cable") ||
-        normalizedType.contains("shift") ||
-        normalizedType.contains("service") ||
-        normalizedType.contains("misc") ||
-        normalizedType.contains("custom")
-    val remarks =
-      ((data["remarks"] as? String) ?: (data["note"] as? String) ?: (data["notes"] as? String))
-        ?.trim()
-        .orEmpty()
-    val issuedBy =
-      ((data["issuedBy"] as? String) ?: (data["operatorName"] as? String))?.trim().orEmpty()
-    val paidAt =
-      (get("timestamp", DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) as? Timestamp)
-        ?: (get("paidAt", DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) as? Timestamp)
-        ?: (get("createdAt", DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) as? Timestamp)
-        ?: (get("billingDate", DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) as? Timestamp)
-
-    val trackId = (data["trackId"] as? String)?.trim().orEmpty()
-    val invoiceNo = ((data["invoiceNo"] as? String) ?: (data["receiptNo"] as? String))?.trim().orEmpty()
-    val planPackage = ((data["planPackage"] as? String) ?: (data["itemDescription"] as? String) ?: (data["planName"] as? String))?.trim().orEmpty()
-    val paymentMethod = ((data["paymentMethod"] as? String) ?: (data["paymentMode"] as? String))?.trim().orEmpty()
-    val isPaidRecord = status.isBlank() || isTerminalPaidStatus(status)
-    val utr =
-      if (isPaidRecord) {
-        firstNonBlank(
-          "utr",
-          "bank_ref_num",
-          "bankRefNum",
-          "razorpay_payment_id",
-          "razorpayPaymentId",
-          "mihpayid",
-          "txnid",
-          "txnId",
-        )
-      } else {
-        firstNonBlank(
-          "utr",
-          "bank_ref_num",
-          "bankRefNum",
-          "razorpay_payment_id",
-          "razorpayPaymentId",
-          "mihpayid",
-        )
       }
-    val pinCode = firstNonBlank("pinCode", "pincode", "pin_code", "postalCode")
-    val placeOfSupply = firstNonBlank("placeOfSupply", "place_of_supply", "state").ifBlank { "Maharashtra" }
-    val discountAmount =
-      (data["discountAmount"] as? Number)?.toDouble()
-        ?: (data["discount"] as? Number)?.toDouble()
-        ?: (data["discountAmount"] as? String)?.toDoubleOrNull()
-        ?: (data["discount"] as? String)?.toDoubleOrNull()
-        ?: 0.0
-    val rateAmount =
-      (data["rateAmount"] as? Number)?.toDouble()
-        ?: (data["planRate"] as? Number)?.toDouble()
-        ?: (data["baseAmount"] as? Number)?.toDouble()
-        ?: (data["rate"] as? Number)?.toDouble()
-        ?: 0.0
-    val serviceStartDate =
-      (data["serviceStartDate"] as? Timestamp)
-        ?: (data["activationDate"] as? Timestamp)
-        ?: (data["startDate"] as? Timestamp)
-    val serviceEndDate =
-      (data["serviceEndDate"] as? Timestamp)
-        ?: (data["expiryDate"] as? Timestamp)
-        ?: (data["endDate"] as? Timestamp)
-        ?: (data["nextRenewalDate"] as? Timestamp)
-    val serviceType = firstNonBlank("serviceType", "natureOfService", "serviceCategory")
-    val isTestFlag =
-      TestPaymentCleanup.isTestTransaction(
-        trackId = trackId,
-        userId = userId,
-        isTestPaymentFlag = (data["isTestPayment"] as? Boolean == true),
-      )
-    val expiresAtMillis = TestPaymentCleanup.parseExpiresAtMillis(data["expiresAt"])
-    val createdAtMillis = paidAt?.toDate()?.time ?: (data["createdAtMillis"] as? Number)?.toLong()
-
-    if (receiptNo.isBlank() && txnId.isBlank() && amount <= 0.0) return null
-    if (TestPaymentCleanup.isExpiredTestRecord(isTest = isTestFlag, createdAtMillis = createdAtMillis, expiresAtMillis = expiresAtMillis)) {
-      return null
     }
-
-    return PaymentRecord(
-      id = id,
-      receiptNo = receiptNo,
-      txnId = txnId,
-      trackId = trackId,
-      invoiceNo = invoiceNo,
-      planPackage = planPackage,
-      customerName = customerName,
-      userId = userId,
-      mobile = mobile,
-      email = email,
-      address = address,
-      planName = planName,
-      itemDescription = itemDescription,
-      speedMbps = speedMbps,
-      validityDays = validityDays,
-      validityLabel = validityLabel,
-      amount = amount,
-      paymentMode = paymentMode,
-      paymentMethod = paymentMethod,
-      utr = utr,
-      status = status,
-      billType = billType,
-      isExtraBill = isExtraBill,
-      remarks = remarks,
-      issuedBy = issuedBy,
-      paidAt = paidAt,
-      pinCode = pinCode,
-      placeOfSupply = placeOfSupply,
-      discountAmount = discountAmount,
-      rateAmount = rateAmount,
-      serviceStartDate = serviceStartDate,
-      serviceEndDate = serviceEndDate,
-      serviceType = serviceType,
-      isTestPayment = isTestFlag,
-      expiresAt = expiresAtMillis,
-    )
+    return parsePaymentRecordFromMap(id = id, data = enrichedData, forceExtraBill = forceExtraBill)
   }
 
   companion object {
     const val PLANS_COLLECTION = "plans"
     const val PAYMENTS_COLLECTION = "payments"
+    const val EXTRA_BILLS_COLLECTION = "extra_bills"
     const val STATUS_IN_PROCESS = "In Process"
     const val STATUS_NOT_PROCESSED = "Not Processed"
     const val STATUS_FAILED = "Failed"
     const val STATUS_PAID = "Paid"
+
+    private fun recordsRepresentSameBill(a: PaymentRecord, b: PaymentRecord): Boolean {
+      if (a.id == b.id && a.id.isNotBlank()) return true
+      val sameAmount = kotlin.math.abs(a.amount - b.amount) < 0.01
+      if (!sameAmount) return false
+      if (a.txnId.isNotBlank() && a.txnId.equals(b.txnId, ignoreCase = true)) return true
+      if (a.invoiceNo.isNotBlank() && a.invoiceNo.equals(b.invoiceNo, ignoreCase = true)) return true
+      if (a.receiptNo.isNotBlank() && a.receiptNo.equals(b.receiptNo, ignoreCase = true)) return true
+      return false
+    }
+
+    internal fun parsePaymentRecordFromMap(
+      id: String,
+      data: Map<String, Any?>,
+      forceExtraBill: Boolean = false,
+    ): PaymentRecord? {
+      fun firstNonBlank(vararg keys: String): String {
+        for (key in keys) {
+          val raw = data[key]?.toString()?.trim().orEmpty()
+          if (raw.isNotBlank()) return raw
+        }
+        return ""
+      }
+      fun parseTimestamp(vararg keys: String): Timestamp? {
+        for (key in keys) {
+          when (val raw = data[key]) {
+            is Timestamp -> return raw
+            is java.util.Date -> return Timestamp(raw)
+            is Number -> {
+              val ms = raw.toLong()
+              if (ms > 0L) return Timestamp(java.util.Date(if (ms < 10_000_000_000L) ms * 1000L else ms))
+            }
+          }
+        }
+        return null
+      }
+      fun parseDouble(vararg keys: String): Double {
+        for (key in keys) {
+          when (val raw = data[key]) {
+            is Number -> return raw.toDouble()
+            is String -> raw.trim().toDoubleOrNull()?.let { return it }
+          }
+        }
+        return 0.0
+      }
+      fun parseInt(vararg keys: String): Int {
+        for (key in keys) {
+          when (val raw = data[key]) {
+            is Number -> return raw.toInt()
+            is String -> raw.trim().toIntOrNull()?.let { return it }
+          }
+        }
+        return 0
+      }
+
+      val txnId = firstNonBlank("txnId", "txn_id", "txnid", "mihpayid")
+      val receiptNo =
+        firstNonBlank("receiptNo", "receipt_no", "invoiceNo", "invoice_no", "billNo", "bill_no", "extraBillId", "extra_bill_id")
+          .ifBlank { txnId }
+      val customerName =
+        firstNonBlank("customerName", "customer_name", "fullName", "full_name", "name")
+      val userId =
+        firstNonBlank("userId", "user_id", "username", "subscriberId", "subscriber_id", "customerId", "customer_id")
+      val mobile =
+        firstNonBlank("mobile", "mobile_no", "phone", "phone_number")
+          .removePrefix("+91")
+          .trim()
+      val email = firstNonBlank("email")
+      val address =
+        firstNonBlank("address", "fullAddress", "full_address", "customerAddress", "customer_address")
+          .ifBlank {
+            listOfNotNull(
+                firstNonBlank("flatNo", "flat_no").takeIf(String::isNotBlank),
+                firstNonBlank("building").takeIf(String::isNotBlank),
+                firstNonBlank("area").takeIf(String::isNotBlank),
+              )
+              .joinToString(", ")
+          }
+      val planName =
+        firstNonBlank("planName", "plan_name", "plan", "productinfo", "productInfo")
+      val itemDescription =
+        firstNonBlank("itemDescription", "item_description", "description", "item", "particulars", "title")
+          .ifBlank { planName }
+      val speedMbps = parseInt("speedMbps", "speed_mbps", "speed")
+      val validityDays = parseInt("validityDays", "validity_days", "durationDays", "duration_days")
+      val validityLabel = firstNonBlank("validity", "validityLabel", "validity_label")
+      val amount = parseDouble("amount", "totalAmount", "total_amount", "billAmount", "bill_amount")
+      val paidAmount = parseDouble("paidAmount", "paid_amount")
+      val balanceDue = parseDouble("balanceDue", "balance_due")
+      val promiseDate = firstNonBlank("promiseDate", "promise_date", "dueDate", "due_date")
+      val baseMonths = parseInt("baseMonths", "base_months")
+      val extraFreeMonths = parseInt("extraFreeMonths", "extra_free_months")
+      val paymentMode =
+        firstNonBlank("paymentMode", "payment_mode", "mode", "gateway")
+      val status =
+        firstNonBlank("paymentStatus", "payment_status", "status")
+      val billType =
+        firstNonBlank("billType", "bill_type", "type", "category")
+          .ifBlank { if (forceExtraBill) "Add-on / Extra Bill" else "" }
+      val normalizedType = billType.lowercase(Locale.US)
+      val isExtraBill =
+        forceExtraBill ||
+          (data["isExtraBill"] as? Boolean == true) ||
+          (data["is_extra_bill"] as? Boolean == true) ||
+          (data["extraBill"] as? Boolean == true) ||
+          normalizedType.contains("extra") ||
+          normalizedType.contains("operator") ||
+          normalizedType.contains("addon") ||
+          normalizedType.contains("add-on") ||
+          normalizedType.contains("router") ||
+          normalizedType.contains("cable") ||
+          normalizedType.contains("shift") ||
+          normalizedType.contains("service") ||
+          normalizedType.contains("misc") ||
+          normalizedType.contains("custom")
+      val remarks = firstNonBlank("remarks", "note", "notes")
+      val issuedBy = firstNonBlank("issuedBy", "issued_by", "operatorName", "operator_name")
+      val paidAt =
+        parseTimestamp(
+          "timestamp",
+          "paidAt",
+          "paid_at",
+          "createdAt",
+          "created_at",
+          "billingDate",
+          "billing_date",
+          "billDate",
+          "bill_date",
+          "issuedAt",
+          "issued_at",
+          "date",
+        )
+
+      val trackId = firstNonBlank("trackId", "track_id")
+      val invoiceNo = firstNonBlank("invoiceNo", "invoice_no", "receiptNo", "receipt_no", "billNo", "bill_no")
+      val planPackage = firstNonBlank("planPackage", "plan_package", "itemDescription", "item_description", "planName", "plan_name")
+      val paymentMethod = firstNonBlank("paymentMethod", "payment_method", "paymentMode", "payment_mode")
+      val isPaidRecord = status.isBlank() || isTerminalPaidStatus(status)
+      val utr =
+        if (isPaidRecord) {
+          firstNonBlank(
+            "utr",
+            "bank_ref_num",
+            "bankRefNum",
+            "razorpay_payment_id",
+            "razorpayPaymentId",
+            "mihpayid",
+            "txnid",
+            "txn_id",
+            "txnId",
+          )
+        } else {
+          firstNonBlank(
+            "utr",
+            "bank_ref_num",
+            "bankRefNum",
+            "razorpay_payment_id",
+            "razorpayPaymentId",
+            "mihpayid",
+          )
+        }
+      val pinCode = firstNonBlank("pinCode", "pincode", "pin_code", "postalCode")
+      val placeOfSupply = firstNonBlank("placeOfSupply", "place_of_supply", "state").ifBlank { "Maharashtra" }
+      val discountAmount = parseDouble("discountAmount", "discount_amount", "discount")
+      val rateAmount = parseDouble("rateAmount", "rate_amount", "planRate", "baseAmount", "rate")
+      val serviceStartDate = parseTimestamp("serviceStartDate", "service_start_date", "activationDate", "startDate")
+      val serviceEndDate = parseTimestamp("serviceEndDate", "service_end_date", "expiryDate", "expiry_date", "endDate", "nextRenewalDate")
+      val serviceType = firstNonBlank("serviceType", "service_type", "natureOfService", "serviceCategory")
+      val isTestFlag =
+        TestPaymentCleanup.isTestTransaction(
+          trackId = trackId,
+          userId = userId,
+          isTestPaymentFlag = (data["isTestPayment"] as? Boolean == true),
+        )
+      val expiresAtMillis = TestPaymentCleanup.parseExpiresAtMillis(data["expiresAt"])
+      val createdAtMillis = paidAt?.toDate()?.time ?: (data["createdAtMillis"] as? Number)?.toLong()
+
+      if (receiptNo.isBlank() && txnId.isBlank() && amount <= 0.0) return null
+      if (TestPaymentCleanup.isExpiredTestRecord(isTest = isTestFlag, createdAtMillis = createdAtMillis, expiresAtMillis = expiresAtMillis)) {
+        return null
+      }
+
+      return PaymentRecord(
+        id = id,
+        receiptNo = receiptNo,
+        txnId = txnId,
+        trackId = trackId,
+        invoiceNo = invoiceNo,
+        planPackage = planPackage,
+        customerName = customerName,
+        userId = userId,
+        mobile = mobile,
+        email = email,
+        address = address,
+        planName = planName,
+        itemDescription = itemDescription,
+        speedMbps = speedMbps,
+        validityDays = validityDays,
+        validityLabel = validityLabel,
+        amount = amount,
+        paidAmount = paidAmount,
+        balanceDue = balanceDue,
+        promiseDate = promiseDate,
+        baseMonths = baseMonths,
+        extraFreeMonths = extraFreeMonths,
+        paymentMode = paymentMode,
+        paymentMethod = paymentMethod,
+        utr = utr,
+        status = status,
+        billType = billType,
+        isExtraBill = isExtraBill,
+        remarks = remarks,
+        issuedBy = issuedBy,
+        paidAt = paidAt,
+        pinCode = pinCode,
+        placeOfSupply = placeOfSupply,
+        discountAmount = discountAmount,
+        rateAmount = rateAmount,
+        serviceStartDate = serviceStartDate,
+        serviceEndDate = serviceEndDate,
+        serviceType = serviceType,
+        isTestPayment = isTestFlag,
+        expiresAt = expiresAtMillis,
+      )
+    }
 
     fun isTerminalPaidStatus(rawStatus: String?): Boolean {
       val s = rawStatus?.trim()?.uppercase(Locale.US).orEmpty()

@@ -130,6 +130,72 @@ data class BillingLedgerRecord(
       paidAt = updatedAt ?: createdAt,
     )
   }
+
+  companion object {
+    internal fun fromFirestoreMap(id: String, data: Map<String, Any?>): BillingLedgerRecord {
+      fun firstNonBlank(vararg keys: String): String {
+        for (key in keys) {
+          val raw = data[key]?.toString()?.trim().orEmpty()
+          if (raw.isNotBlank()) return raw
+        }
+        return ""
+      }
+      fun parseDouble(vararg keys: String): Double {
+        for (key in keys) {
+          when (val raw = data[key]) {
+            is Number -> return raw.toDouble()
+            is String -> raw.trim().toDoubleOrNull()?.let { return it }
+          }
+        }
+        return 0.0
+      }
+      fun parseInt(default: Int, vararg keys: String): Int {
+        for (key in keys) {
+          when (val raw = data[key]) {
+            is Number -> return raw.toInt()
+            is String -> raw.trim().toIntOrNull()?.let { return it }
+          }
+        }
+        return default
+      }
+      fun parseTimestamp(vararg keys: String): Timestamp? {
+        for (key in keys) {
+          when (val raw = data[key]) {
+            is Timestamp -> return raw
+            is java.util.Date -> return Timestamp(raw)
+            is Number -> {
+              val ms = raw.toLong()
+              if (ms > 0L) return Timestamp(java.util.Date(if (ms < 10_000_000_000L) ms * 1000L else ms))
+            }
+          }
+        }
+        return null
+      }
+
+      return BillingLedgerRecord(
+        id = id,
+        invoiceNo = firstNonBlank("invoiceNo", "invoice_no", "receiptNo", "receipt_no", "billNo", "bill_no"),
+        customerUid = firstNonBlank("customerUid", "customer_uid", "userId", "user_id"),
+        customerPhone = firstNonBlank("customerPhone", "customer_phone", "mobile", "mobile_no", "phone"),
+        customerName = firstNonBlank("customerName", "customer_name", "fullName", "full_name"),
+        planName = firstNonBlank("planName", "plan_name", "planPackage", "plan_package"),
+        speedMbps = parseInt(0, "speedMbps", "speed_mbps", "speed"),
+        baseMonths = parseInt(1, "baseMonths", "base_months"),
+        extraFreeMonths = parseInt(0, "extraFreeMonths", "extra_free_months"),
+        totalAmount = parseDouble("totalAmount", "total_amount", "amount"),
+        paidAmount = parseDouble("paidAmount", "paid_amount"),
+        balanceDue = parseDouble("balanceDue", "balance_due"),
+        promiseDate = firstNonBlank("promiseDate", "promise_date", "dueDate", "due_date"),
+        status = firstNonBlank("status", "paymentStatus", "payment_status").ifBlank { "Unpaid" },
+        utr = firstNonBlank("utr", "bankRefNum", "bank_ref_num"),
+        paymentMethod = firstNonBlank("paymentMethod", "payment_method", "paymentMode", "payment_mode"),
+        remarks = firstNonBlank("remarks", "note", "notes"),
+        issuedBy = firstNonBlank("issuedBy", "issued_by").ifBlank { "OneClick System" },
+        createdAt = parseTimestamp("createdAt", "created_at", "timestamp"),
+        updatedAt = parseTimestamp("updatedAt", "updated_at", "paidAt", "paid_at"),
+      )
+    }
+  }
 }
 
 class BillingLedgerRepository(private val firestore: FirebaseFirestore?) {
@@ -246,7 +312,7 @@ class BillingLedgerRepository(private val firestore: FirebaseFirestore?) {
           val records =
             snapshot?.documents
               ?.mapNotNull { doc ->
-                doc.toObject(BillingLedgerRecord::class.java)?.copy(id = doc.id)
+                doc.data?.let { data -> BillingLedgerRecord.fromFirestoreMap(doc.id, data) }
               }
               ?.filter { it.customerUid.equals(cleanUid, ignoreCase = true) }
               ?.sortedByDescending { it.createdAt?.toDate()?.time ?: 0L }

@@ -841,7 +841,12 @@ class BookingRepository(
         val phoneVariants = listOf(digitsQuery, "+91$digitsQuery").distinct()
         phoneVariants.forEach { phone ->
           registerQuery("bk_$phone", COLLECTION_BOOKINGS, "mobile", phone, bookingMapper)
+          registerQuery("bk_mno_$phone", COLLECTION_BOOKINGS, "mobile_no", phone, bookingMapper)
+          registerQuery("bk_ph_$phone", COLLECTION_BOOKINGS, "phone", phone, bookingMapper)
           registerQuery("pay_$phone", PlansAndPaymentsRepository.PAYMENTS_COLLECTION, "mobile", phone, paymentMapper)
+          registerQuery("pay_ph_$phone", PlansAndPaymentsRepository.PAYMENTS_COLLECTION, "phone", phone, paymentMapper)
+          registerQuery("xb_$phone", PlansAndPaymentsRepository.EXTRA_BILLS_COLLECTION, "mobile", phone, paymentMapper)
+          registerQuery("xb_mno_$phone", PlansAndPaymentsRepository.EXTRA_BILLS_COLLECTION, "mobile_no", phone, paymentMapper)
           registerQuery("tk1_$phone", SupportRepository.TICKETS_COLLECTION, "mobile", phone, ticketMapper)
           registerQuery("tk2_$phone", SupportRepository.LEGACY_TICKETS_COLLECTION, "mobile", phone, ticketMapper)
         }
@@ -851,9 +856,12 @@ class BookingRepository(
         val queryVariants = listOf(rawQuery, upperQuery).distinct()
         queryVariants.forEach { q ->
           registerQuery("bk_tid_$q", COLLECTION_BOOKINGS, "trackId", q, bookingMapper)
+          registerQuery("bk_tid2_$q", COLLECTION_BOOKINGS, "track_id", q, bookingMapper)
           registerQuery("pay_tid_$q", PlansAndPaymentsRepository.PAYMENTS_COLLECTION, "trackId", q, paymentMapper)
           registerQuery("pay_inv_$q", PlansAndPaymentsRepository.PAYMENTS_COLLECTION, "invoiceNo", q, paymentMapper)
           registerQuery("pay_txn_$q", PlansAndPaymentsRepository.PAYMENTS_COLLECTION, "txnId", q, paymentMapper)
+          registerQuery("xb_inv_$q", PlansAndPaymentsRepository.EXTRA_BILLS_COLLECTION, "invoiceNo", q, paymentMapper)
+          registerQuery("xb_bno_$q", PlansAndPaymentsRepository.EXTRA_BILLS_COLLECTION, "bill_no", q, paymentMapper)
           registerQuery("tk1_tid_$q", SupportRepository.TICKETS_COLLECTION, "trackId", q, ticketMapper)
           registerQuery("tk1_no_$q", SupportRepository.TICKETS_COLLECTION, "ticketNo", q, ticketMapper)
           registerQuery("tk2_tid_$q", SupportRepository.LEGACY_TICKETS_COLLECTION, "trackId", q, ticketMapper)
@@ -871,6 +879,7 @@ class BookingRepository(
           if (email.isNotBlank()) {
             registerQuery("bk_email", COLLECTION_BOOKINGS, "email", email, bookingMapper)
             registerQuery("pay_email", PlansAndPaymentsRepository.PAYMENTS_COLLECTION, "email", email, paymentMapper)
+            registerQuery("xb_email", PlansAndPaymentsRepository.EXTRA_BILLS_COLLECTION, "email", email, paymentMapper)
             registerQuery("tk1_email", SupportRepository.TICKETS_COLLECTION, "email", email, ticketMapper)
             registerQuery("tk2_email", SupportRepository.LEGACY_TICKETS_COLLECTION, "email", email, ticketMapper)
           }
@@ -878,13 +887,23 @@ class BookingRepository(
           val mobile = session.identifier.filter(Char::isDigit).takeLast(10)
           if (mobile.length == 10) {
             registerQuery("bk_mob", COLLECTION_BOOKINGS, "mobile", mobile, bookingMapper)
+            registerQuery("bk_ph", COLLECTION_BOOKINGS, "phone", mobile, bookingMapper)
+            registerQuery("bk_mno", COLLECTION_BOOKINGS, "mobile_no", mobile, bookingMapper)
             registerQuery("pay_mob", PlansAndPaymentsRepository.PAYMENTS_COLLECTION, "mobile", mobile, paymentMapper)
+            registerQuery("pay_ph", PlansAndPaymentsRepository.PAYMENTS_COLLECTION, "phone", mobile, paymentMapper)
+            registerQuery("xb_mob", PlansAndPaymentsRepository.EXTRA_BILLS_COLLECTION, "mobile", mobile, paymentMapper)
+            registerQuery("xb_mno", PlansAndPaymentsRepository.EXTRA_BILLS_COLLECTION, "mobile_no", mobile, paymentMapper)
             registerQuery("tk1_mob", SupportRepository.TICKETS_COLLECTION, "mobile", mobile, ticketMapper)
             registerQuery("tk2_mob", SupportRepository.LEGACY_TICKETS_COLLECTION, "mobile", mobile, ticketMapper)
           }
         }
         if (cid.isNotBlank()) {
+          registerQuery("bk_uid", COLLECTION_BOOKINGS, "userId", cid, bookingMapper)
+          registerQuery("bk_uid2", COLLECTION_BOOKINGS, "user_id", cid, bookingMapper)
           registerQuery("pay_uid", PlansAndPaymentsRepository.PAYMENTS_COLLECTION, "userId", cid, paymentMapper)
+          registerQuery("pay_uid2", PlansAndPaymentsRepository.PAYMENTS_COLLECTION, "user_id", cid, paymentMapper)
+          registerQuery("xb_uid", PlansAndPaymentsRepository.EXTRA_BILLS_COLLECTION, "userId", cid, paymentMapper)
+          registerQuery("xb_uid2", PlansAndPaymentsRepository.EXTRA_BILLS_COLLECTION, "user_id", cid, paymentMapper)
           registerQuery("tk1_uid", SupportRepository.TICKETS_COLLECTION, "userId", cid, ticketMapper)
           registerQuery("tk2_uid", SupportRepository.LEGACY_TICKETS_COLLECTION, "userId", cid, ticketMapper)
         }
@@ -925,76 +944,14 @@ class BookingRepository(
   )
 
   private fun DocumentSnapshot.toTrackedBookingOrNull(): TrackedBookingStatus? {
-    val data = data ?: return null
-    val fullName =
-      ((data["fullName"] as? String) ?: (data["name"] as? String))?.trim().orEmpty()
-    val mobile = (data["mobile"] as? String)?.trim().orEmpty()
-    val status = (data["status"] as? String)?.trim().orEmpty().ifBlank { ConnectionBooking.STATUS_PENDING_PAYMENT }
-    val paymentStatus = (data["paymentStatus"] as? String)?.trim().orEmpty().ifBlank { status }
-    val technicianStatus =
-      (data["technicianStatus"] as? String)?.trim().orEmpty().ifBlank {
-        ConnectionBooking.STATUS_AWAITING_TECHNICIAN
+    val rawData = data ?: return null
+    val enriched = HashMap<String, Any?>(rawData)
+    if (enriched["createdAt"] == null && enriched["created_at"] == null) {
+      (get("createdAt", DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) as? Timestamp)?.let {
+        enriched["createdAt"] = it
       }
-    val techName =
-      ((data["technicianName"] as? String) ?: (data["assignedTechnician"] as? String))?.trim().orEmpty()
-    val techPhone = (data["technicianPhone"] as? String)?.trim().orEmpty()
-    val completionOtp =
-      ((data["completionOtp"] as? String) ?: (data["completionOtp"] as? Number)?.toString())
-        ?.trim()
-        .orEmpty()
-    val docUrl = (data["documentUrl"] as? String)?.trim().orEmpty()
-    val docType = (data["documentType"] as? String)?.trim().orEmpty()
-    val kycStatus =
-      when {
-        docUrl == KycDocumentTypes.SHOW_AT_INSTALLATION -> "Show at Installation"
-        docUrl.startsWith("http") -> "$docType (Uploaded)"
-        docType.isNotBlank() -> docType
-        else -> "Pending"
-      }
-
-    val trackingStep =
-      TechnicianTrackingHelper.deriveBookingStep(
-        status = status,
-        paymentStatus = paymentStatus,
-        technicianStatus = technicianStatus,
-        technicianName = techName,
-      )
-    val normalizedStatus = "$status $paymentStatus $technicianStatus".lowercase(Locale.US)
-    val stepIndex =
-      when {
-        trackingStep >= 3 -> 3
-        trackingStep == 2 -> 2
-        normalizedStatus.contains("paid") ||
-          normalizedStatus.contains("success") ||
-          normalizedStatus.contains("confirm") -> 1
-        else -> 0
-      }
-
-    return TrackedBookingStatus(
-      bookingId = id,
-      txnId = (data["txnId"] as? String)?.trim().orEmpty(),
-      trackId = (data["trackId"] as? String)?.trim().orEmpty().ifBlank { "NEW/${id.takeLast(5).uppercase(Locale.US)}" },
-      invoiceNo = (data["invoiceNo"] as? String)?.trim().orEmpty().ifBlank { "OCF-INV-${id.takeLast(6).uppercase(Locale.US)}" },
-      planPackage = (data["planPackage"] as? String)?.trim().orEmpty().ifBlank { "Fiber Connection • ₹300" },
-      paymentMethod = (data["paymentMethod"] as? String)?.trim().orEmpty().ifBlank { "PayU UPI" },
-      utr = (data["utr"] as? String)?.trim().orEmpty().ifBlank { data["txnId"] as? String ?: "" },
-      fullName = fullName,
-      mobile = mobile,
-      address = (data["address"] as? String)?.trim().orEmpty(),
-      area = (data["area"] as? String)?.trim().orEmpty(),
-      building = (data["building"] as? String)?.trim().orEmpty(),
-      flatNo = (data["flatNo"] as? String)?.trim().orEmpty(),
-      status = status,
-      paymentStatus = paymentStatus,
-      kycStatus = kycStatus,
-      technicianStatus = technicianStatus,
-      technicianName = techName,
-      technicianPhone = techPhone,
-      completionOtp = completionOtp,
-      currentStepIndex = stepIndex,
-      googleMapsUrl = (data["googleMapsUrl"] as? String)?.trim(),
-      createdAt = get("createdAt", DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) as? Timestamp,
-    )
+    }
+    return parseTrackedBookingFromMap(id = id, data = enriched)
   }
 
   private fun generateTxnId(): String {
@@ -1009,6 +966,98 @@ class BookingRepository(
     const val COLLECTION_REFERRALS = "referrals"
     val INDIAN_MOBILE_REGEX = Regex("^[6-9][0-9]{9}$")
     val EMAIL_REGEX = Regex("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$")
+
+    internal fun parseTrackedBookingFromMap(
+      id: String,
+      data: Map<String, Any?>,
+    ): TrackedBookingStatus {
+      fun firstNonBlank(vararg keys: String): String {
+        for (key in keys) {
+          val raw = data[key]?.toString()?.trim().orEmpty()
+          if (raw.isNotBlank()) return raw
+        }
+        return ""
+      }
+      fun parseTimestamp(vararg keys: String): Timestamp? {
+        for (key in keys) {
+          when (val raw = data[key]) {
+            is Timestamp -> return raw
+            is java.util.Date -> return Timestamp(raw)
+            is Number -> {
+              val ms = raw.toLong()
+              if (ms > 0L) return Timestamp(java.util.Date(if (ms < 10_000_000_000L) ms * 1000L else ms))
+            }
+          }
+        }
+        return null
+      }
+
+      val fullName = firstNonBlank("fullName", "full_name", "customerName", "customer_name", "name")
+      val mobile = firstNonBlank("mobile", "mobile_no", "phone", "phone_number").removePrefix("+91").trim()
+      val txnId = firstNonBlank("txnId", "txn_id", "txnid")
+      val status = firstNonBlank("status").ifBlank { ConnectionBooking.STATUS_PENDING_PAYMENT }
+      val paymentStatus = firstNonBlank("paymentStatus", "payment_status").ifBlank { status }
+      val technicianStatus =
+        firstNonBlank("technicianStatus", "technician_status").ifBlank {
+          ConnectionBooking.STATUS_AWAITING_TECHNICIAN
+        }
+      val techName = firstNonBlank("technicianName", "technician_name", "assignedTechnician")
+      val techPhone = firstNonBlank("technicianPhone", "technician_phone")
+      val completionOtp = firstNonBlank("completionOtp", "completion_otp")
+      val docUrl = firstNonBlank("documentUrl", "document_url")
+      val docType = firstNonBlank("documentType", "document_type")
+      val kycStatus =
+        when {
+          docUrl == KycDocumentTypes.SHOW_AT_INSTALLATION -> "Show at Installation"
+          docUrl.startsWith("http") -> "$docType (Uploaded)"
+          docType.isNotBlank() -> docType
+          else -> "Pending"
+        }
+
+      val trackingStep =
+        TechnicianTrackingHelper.deriveBookingStep(
+          status = status,
+          paymentStatus = paymentStatus,
+          technicianStatus = technicianStatus,
+          technicianName = techName,
+        )
+      val normalizedStatus = "$status $paymentStatus $technicianStatus".lowercase(Locale.US)
+      val stepIndex =
+        when {
+          trackingStep >= 3 -> 3
+          trackingStep == 2 -> 2
+          normalizedStatus.contains("paid") ||
+            normalizedStatus.contains("success") ||
+            normalizedStatus.contains("confirm") -> 1
+          else -> 0
+        }
+
+      return TrackedBookingStatus(
+        bookingId = id,
+        txnId = txnId,
+        trackId = firstNonBlank("trackId", "track_id").ifBlank { "NEW/${id.takeLast(5).uppercase(Locale.US)}" },
+        invoiceNo = firstNonBlank("invoiceNo", "invoice_no", "receiptNo", "receipt_no").ifBlank { "OCF-INV-${id.takeLast(6).uppercase(Locale.US)}" },
+        planPackage = firstNonBlank("planPackage", "plan_package").ifBlank { "Fiber Connection • ₹300" },
+        paymentMethod = firstNonBlank("paymentMethod", "payment_method", "paymentMode", "payment_mode").ifBlank { "PayU UPI" },
+        utr = firstNonBlank("utr", "bankRefNum", "bank_ref_num").ifBlank { txnId },
+        fullName = fullName,
+        mobile = mobile,
+        address = firstNonBlank("address", "fullAddress", "full_address"),
+        area = firstNonBlank("area"),
+        building = firstNonBlank("building"),
+        flatNo = firstNonBlank("flatNo", "flat_no"),
+        status = status,
+        paymentStatus = paymentStatus,
+        kycStatus = kycStatus,
+        technicianStatus = technicianStatus,
+        technicianName = techName,
+        technicianPhone = techPhone,
+        completionOtp = completionOtp,
+        currentStepIndex = stepIndex,
+        googleMapsUrl = firstNonBlank("googleMapsUrl", "google_maps_url").ifBlank { null },
+        createdAt = parseTimestamp("createdAt", "created_at"),
+      )
+    }
 
     /**
      * Strict per-user isolation guard verifying a Firestore document strictly belongs to

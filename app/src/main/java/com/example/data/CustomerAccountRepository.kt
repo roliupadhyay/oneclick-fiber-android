@@ -35,26 +35,37 @@ class CustomerAccountRepository(
         return@callbackFlow
       }
 
+      val cid = session.customerId?.trim().orEmpty()
       val filters = buildList<Pair<String, String>> {
-        val cid = session.customerId?.trim().orEmpty()
         if (cid.isNotBlank()) {
           add("userId" to cid)
+          add("user_id" to cid)
           add("username" to cid)
+          add("customerId" to cid)
+          add("customer_id" to cid)
+          add("subscriberId" to cid)
         }
         if (session.channel == OtpChannel.EMAIL) {
-          val email = session.identifier.trim().lowercase()
-          if (email.isNotBlank()) add("email" to email)
+          val rawEmail = session.identifier.trim()
+          val email = rawEmail.lowercase()
+          if (email.isNotBlank()) {
+            add("email" to email)
+            if (rawEmail != email) add("email" to rawEmail)
+          }
         } else {
           val mobile = session.identifier.filter(Char::isDigit).takeLast(10)
           if (mobile.length == 10) {
             add("mobile" to mobile)
+            add("mobile_no" to mobile)
             add("phone" to mobile)
+            add("phone_number" to mobile)
+            add("whatsapp" to mobile)
             add("mobile" to "+91$mobile")
           }
         }
       }.distinct()
 
-      if (filters.isEmpty()) {
+      if (cid.isBlank() && filters.isEmpty()) {
         trySend(null)
         awaitClose {}
         return@callbackFlow
@@ -62,6 +73,29 @@ class CustomerAccountRepository(
 
       val matches = mutableMapOf<Int, CustomerDocInfo?>()
       val registrations = mutableListOf<ListenerRegistration>()
+
+      if (cid.isNotBlank()) {
+        val docReg =
+          db.collection(BookingRepository.COLLECTION_CUSTOMERS)
+            .document(cid)
+            .addSnapshotListener { snapshot, error ->
+              if (error != null) {
+                handleFirestoreError(
+                  error,
+                  OperationType.GET,
+                  "${BookingRepository.COLLECTION_CUSTOMERS}/$cid",
+                )
+                return@addSnapshotListener
+              }
+              val parsed =
+                snapshot
+                  ?.takeIf { it.exists() && BookingRepository.documentBelongsToSession(it.data, session) }
+                  ?.toCustomerDocInfoOrNull()
+              matches[-1] = parsed
+              trySend(matches.entries.sortedBy { it.key }.firstOrNull { it.value != null }?.value)
+            }
+        registrations.add(docReg)
+      }
 
       filters.forEachIndexed { index, (field, value) ->
         val reg =
@@ -180,85 +214,11 @@ class CustomerAccountRepository(
   }
 
   private fun DocumentSnapshot.toCustomerDocInfoOrNull(): CustomerDocInfo? {
-    val data = data ?: return null
-    val name =
-      ((data["fullName"] as? String) ?: (data["customerName"] as? String) ?: (data["name"] as? String))
-        ?.trim()
-        .orEmpty()
-    val userId =
-      ((data["userId"] as? String) ?: (data["username"] as? String))?.trim().orEmpty()
-    val mobile =
-      ((data["mobile"] as? String) ?: (data["phone"] as? String))
-        ?.trim()
-        ?.removePrefix("+91")
-        .orEmpty()
-    val email = (data["email"] as? String)?.trim().orEmpty()
-    val address =
-      ((data["address"] as? String) ?: (data["fullAddress"] as? String))?.trim().orEmpty()
-    val planName =
-      ((data["planName"] as? String) ?: (data["activePlan"] as? String) ?: (data["plan"] as? String))
-        ?.trim()
-        .orEmpty()
-    val speedMbps =
-      (data["speedMbps"] as? Number)?.toInt() ?: (data["speed"] as? Number)?.toInt() ?: 0
-    val validityDays =
-      (data["validityDays"] as? Number)?.toInt() ?: (data["durationDays"] as? Number)?.toInt() ?: 0
-    val expiryTs =
-      (get("expiryDate") as? Timestamp)
-        ?: (get("expiryAt") as? Timestamp)
-        ?: (get("validTill") as? Timestamp)
-        ?: (get("planExpiry") as? Timestamp)
-
-    val onuMac =
-      ((data["onuMac"] as? String) ?: (data["onu_mac"] as? String))?.trim().orEmpty()
-
-    val kycMap = data["kycDocuments"] as? Map<*, *>
-    val kycStatus =
-      ((data["kycStatus"] as? String) ?: (data["kyc_status"] as? String))?.trim().orEmpty()
-    val kycLivePhotoUrl =
-      ((data["kycLivePhotoUrl"] as? String)
-        ?: (data["livePhotoUrl"] as? String)
-        ?: (kycMap?.get("livePhotoUrl") as? String))
-        ?.trim()
-        .orEmpty()
-    val kycIdFrontUrl =
-      ((data["kycIdFrontUrl"] as? String)
-        ?: (data["idFrontUrl"] as? String)
-        ?: (kycMap?.get("idFrontUrl") as? String))
-        ?.trim()
-        .orEmpty()
-    val kycIdBackUrl =
-      ((data["kycIdBackUrl"] as? String)
-        ?: (data["idBackUrl"] as? String)
-        ?: (kycMap?.get("idBackUrl") as? String))
-        ?.trim()
-        .orEmpty()
-    val kycSubmittedAt =
-      (get("kycSubmittedAt") as? Timestamp)?.toDate()
-        ?: (get("kycSubmittedAt") as? Date)
-
-    return CustomerDocInfo(
-      docId = id,
-      name = name,
-      userId = userId,
-      mobile = mobile,
-      email = email,
-      address = address,
-      planName = planName,
-      speedMbps = speedMbps,
-      validityDays = validityDays,
-      expiryDate = expiryTs?.toDate(),
-      opticalPower = OpticalPowerReading.fromFirestoreMap(data),
-      onuMac = onuMac,
-      kycStatus = kycStatus,
-      kycLivePhotoUrl = kycLivePhotoUrl,
-      kycIdFrontUrl = kycIdFrontUrl,
-      kycIdBackUrl = kycIdBackUrl,
-      kycSubmittedAt = kycSubmittedAt,
-    )
+    val rawData = data ?: return null
+    return parseCustomerDocInfo(docId = id, data = rawData)
   }
 
-  private data class CustomerDocInfo(
+  internal data class CustomerDocInfo(
     val docId: String = "",
     val name: String,
     val userId: String,
@@ -277,4 +237,87 @@ class CustomerAccountRepository(
     val kycIdBackUrl: String = "",
     val kycSubmittedAt: Date? = null,
   )
+
+  companion object {
+    internal fun parseCustomerDocInfo(docId: String, data: Map<String, Any?>): CustomerDocInfo {
+      fun firstNonBlank(vararg keys: String): String {
+        for (key in keys) {
+          val raw = data[key]?.toString()?.trim().orEmpty()
+          if (raw.isNotBlank()) return raw
+        }
+        return ""
+      }
+      fun parseDate(vararg keys: String): Date? {
+        for (key in keys) {
+          when (val raw = data[key]) {
+            is Timestamp -> return raw.toDate()
+            is Date -> return raw
+            is Number -> {
+              val ms = raw.toLong()
+              if (ms > 0L) return Date(if (ms < 10_000_000_000L) ms * 1000L else ms)
+            }
+          }
+        }
+        return null
+      }
+      fun parseInt(vararg keys: String): Int {
+        for (key in keys) {
+          when (val raw = data[key]) {
+            is Number -> return raw.toInt()
+            is String -> raw.trim().toIntOrNull()?.let { return it }
+          }
+        }
+        return 0
+      }
+
+      val name = firstNonBlank("fullName", "full_name", "customerName", "customer_name", "name")
+      val userId =
+        firstNonBlank("userId", "user_id", "username", "customerId", "customer_id", "subscriberId", "subscriber_id")
+      val mobile =
+        firstNonBlank("mobile", "mobile_no", "phone", "phone_number", "whatsapp")
+          .removePrefix("+91")
+          .trim()
+      val email = firstNonBlank("email")
+      val address = firstNonBlank("address", "fullAddress", "full_address")
+      val planName = firstNonBlank("planName", "plan_name", "activePlan", "active_plan", "plan")
+      val speedMbps = parseInt("speedMbps", "speed_mbps", "speed")
+      val validityDays = parseInt("validityDays", "validity_days", "durationDays", "duration_days")
+      val expiryDate =
+        parseDate("expiryDate", "expiry_date", "expiryAt", "expiry_at", "validTill", "valid_till", "planExpiry", "plan_expiry")
+      val onuMac = firstNonBlank("onuMac", "onu_mac")
+
+      val kycMap = data["kycDocuments"] as? Map<*, *>
+      val kycStatus = firstNonBlank("kycStatus", "kyc_status")
+      val kycLivePhotoUrl =
+        firstNonBlank("kycLivePhotoUrl", "livePhotoUrl", "live_photo_url")
+          .ifBlank { (kycMap?.get("livePhotoUrl") as? String)?.trim().orEmpty() }
+      val kycIdFrontUrl =
+        firstNonBlank("kycIdFrontUrl", "idFrontUrl", "id_front_url")
+          .ifBlank { (kycMap?.get("idFrontUrl") as? String)?.trim().orEmpty() }
+      val kycIdBackUrl =
+        firstNonBlank("kycIdBackUrl", "idBackUrl", "id_back_url")
+          .ifBlank { (kycMap?.get("idBackUrl") as? String)?.trim().orEmpty() }
+      val kycSubmittedAt = parseDate("kycSubmittedAt", "kyc_submitted_at")
+
+      return CustomerDocInfo(
+        docId = docId,
+        name = name,
+        userId = userId,
+        mobile = mobile,
+        email = email,
+        address = address,
+        planName = planName,
+        speedMbps = speedMbps,
+        validityDays = validityDays,
+        expiryDate = expiryDate,
+        opticalPower = OpticalPowerReading.fromFirestoreMap(data),
+        onuMac = onuMac,
+        kycStatus = kycStatus,
+        kycLivePhotoUrl = kycLivePhotoUrl,
+        kycIdFrontUrl = kycIdFrontUrl,
+        kycIdBackUrl = kycIdBackUrl,
+        kycSubmittedAt = kycSubmittedAt,
+      )
+    }
+  }
 }

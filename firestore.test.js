@@ -315,6 +315,42 @@ test("[payments] get/list open (SECURITY GAP); all client writes denied (APP DRI
 });
 
 // ---------------------------------------------------------------------------
+// 10b. extra_bills (legacy standalone add-on bills)
+// ---------------------------------------------------------------------------
+test("[extra_bills] historical get/list allowed for backward compatibility; all client writes denied", async () => {
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await ctx.firestore().collection("extra_bills").doc("xb_legacy_001").set({
+      bill_no: "XB-2025-001",
+      user_id: "cust_legacy",
+      mobile_no: "9876543210",
+      total_amount: 650,
+      remarks: "Dual-band router replacement",
+      status: "Paid",
+    });
+    await ctx.firestore().collection("customers").doc("cust_legacy").set({
+      user_id: "cust_legacy",
+      full_name: "Legacy Subscriber",
+      mobile_no: "9876543210",
+    });
+    await ctx.firestore().collection("bookings").doc("bk_legacy").set({
+      full_name: "Legacy Booking",
+      phone: "9876543210",
+      status: "Completed",
+    });
+  });
+
+  const db = testEnv.unauthenticatedContext().firestore();
+  await assertSucceeds(db.collection("extra_bills").doc("xb_legacy_001").get());
+  await assertSucceeds(db.collection("extra_bills").get());
+  await assertSucceeds(db.collection("customers").doc("cust_legacy").get());
+  await assertSucceeds(db.collection("bookings").doc("bk_legacy").get());
+
+  await assertFails(db.collection("extra_bills").doc("xb_new").set({ amount: 100 }));
+  await assertFails(db.collection("extra_bills").doc("xb_legacy_001").update({ status: "Unpaid" }));
+  await assertFails(db.collection("extra_bills").doc("xb_legacy_001").delete());
+});
+
+// ---------------------------------------------------------------------------
 // 11. customer_activities
 // ---------------------------------------------------------------------------
 test("[customer_activities] create/update open (SECURITY GAP: unvalidated); reads/deletes denied", async () => {

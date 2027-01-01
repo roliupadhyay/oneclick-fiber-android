@@ -167,6 +167,13 @@
         "$ref": "#/entities/AppUpdateConfig"
       },
       "description": "Read-only release metadata used to compare BuildConfig.VERSION_CODE against the latest APK release."
+    },
+    "/extra_bills/{billId}": {
+      "schema": {
+        "type": "object",
+        "description": "Legacy standalone add-on and service bills preserved read-only for backward compatibility."
+      },
+      "description": "Read-only historical add-on bills merged alongside payments; zero client writes."
     }
   }
 }
