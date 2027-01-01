@@ -1,169 +1,146 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Default-deny safety net
+    function isSignedIn() {
+      return request.auth != null;
+    }
+    function isAdmin() {
+      return isSignedIn() && (
+        request.auth.token.admin == true ||
+        (request.auth.token.phone_number != null &&
+         request.auth.token.phone_number in ['+917208749934', '+919619267489']) ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    // 1. Server-Only Backend Collections (Zero direct browser/app read-write)
+    match /operators/{docId} { allow read, write: if false; }
+    match /otp_sessions/{docId} { allow read, write: if false; }
+    match /operator_session_revocations/{docId} { allow read, write: if false; }
+    match /recovery_requests/{docId} { allow read, write: if false; }
+
+    // 2. Public App Config, Plans, Notices & Area Outages (Public Read, Admin Write)
+    match /app_config/{docId} { allow read: if true; allow write: if isAdmin(); }
+    match /service_notices/{docId} { allow read: if true; allow write: if isAdmin(); }
+    match /area_outages/{areaId} { allow read: if true; allow write: if isAdmin(); }
+    match /plans/{planId} { allow read: if true; allow write: if isAdmin(); }
+
+    // 3. Customers & Subcollections (Strict Owner Isolation + Admin Full Access)
+    match /customers/{userId} {
+      allow read: if isAdmin() || (
+        isSignedIn() && (
+          request.auth.uid == userId ||
+          (request.auth.token.phone_number != null && (
+            resource.data.phone == request.auth.token.phone_number ||
+            resource.data.mobile == request.auth.token.phone_number
+          ))
+        )
+      );
+      allow create: if isAdmin() || (isSignedIn() && request.auth.uid == userId);
+      allow update: if isAdmin() || (
+        isSignedIn() && request.auth.uid == userId &&
+        !request.resource.data.diff(resource.data).affectedKeys().hasAny(['role', 'isAdmin', 'balanceDue', 'pendingAmount'])
+      );
+      allow delete: if isAdmin();
+
+      match /{subcollection}/{subDocId} {
+        allow read, write: if isAdmin() || (isSignedIn() && request.auth.uid == userId);
+      }
+    }
+
+    // 4. Customer Router Status & Safe Router Commands
+    match /customer_router_status/{userId} {
+      allow read: if isAdmin() || (isSignedIn() && request.auth.uid == userId);
+      allow write: if isAdmin();
+    }
+    match /router_commands/{cmdId} {
+      allow create: if isAdmin() || (
+        isSignedIn() &&
+        request.resource.data.userId == request.auth.uid &&
+        request.resource.data.action in ['update_wifi', 'set_gaming_mode', 'reboot_router', 'forward_camera', 'set_dns_shield']
+      );
+      allow read: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow update, delete: if isAdmin();
+    }
+
+    // 5. Unified Billing Ledger, Legacy Extra Bills, Payments & Renewals (Admin Write Only)
+    match /billing_ledger/{invoiceId} {
+      allow read: if isAdmin() || (
+        isSignedIn() && (
+          resource.data.customerUid == request.auth.uid ||
+          (request.auth.token.phone_number != null && resource.data.customerPhone == request.auth.token.phone_number)
+        )
+      );
+      allow create, update, delete: if isAdmin();
+    }
+    match /extra_bills/{billId} {
+      allow read: if isAdmin() || (
+        isSignedIn() && (
+          resource.data.customerUid == request.auth.uid ||
+          (request.auth.token.phone_number != null && (
+            resource.data.phone == request.auth.token.phone_number ||
+            resource.data.mobile == request.auth.token.phone_number
+          ))
+        )
+      );
+      allow create, update, delete: if isAdmin();
+    }
+    match /payments/{paymentId} {
+      allow read: if isAdmin() || (isSignedIn() && resource.data.customerUid == request.auth.uid);
+      allow create, update, delete: if isAdmin();
+    }
+    match /renewals/{renewalId} {
+      allow read: if isAdmin() || (isSignedIn() && resource.data.customerUid == request.auth.uid);
+      allow create, update, delete: if isAdmin();
+    }
+    match /counters/{docId} { allow read, write: if isAdmin(); }
+    match /used_utrs/{utrId} {
+      allow read: if isAdmin();
+      allow create: if isSignedIn() && utrId.matches('^[0-9]{12}$');
+      allow update, delete: if false;
+    }
+
+    // 6. Bookings, Service Requests, Complaints, Notifications & Device Tokens
+    match /bookings/{docId} {
+      allow create: if request.resource.data.keys().hasAll(['name', 'phone']) &&
+                    request.resource.data.name is string &&
+                    request.resource.data.phone is string;
+      allow read, update, delete: if isAdmin();
+    }
+    match /service_requests/{docId} {
+      allow create: if isSignedIn() && request.resource.data.customerUid == request.auth.uid;
+      allow read: if isAdmin() || (isSignedIn() && resource.data.customerUid == request.auth.uid);
+      allow update, delete: if isAdmin();
+    }
+    match /complaints/{docId} {
+      allow create: if isSignedIn() && request.resource.data.customerUid == request.auth.uid;
+      allow read: if isAdmin() || (isSignedIn() && resource.data.customerUid == request.auth.uid);
+      allow update, delete: if isAdmin();
+    }
+    match /customer_notifications/{docId} {
+      allow read: if isAdmin() || (isSignedIn() && (resource.data.customerUid == request.auth.uid || resource.data.isBroadcast == true));
+      allow write: if isAdmin();
+    }
+    match /customer_activities/{docId} { allow read, write: if isAdmin(); }
+    match /device_tokens/{docId} {
+      allow read, write: if isAdmin() || (
+        isSignedIn() && (docId == request.auth.uid || request.resource.data.userId == request.auth.uid)
+      );
+    }
+
+    // 7. OLT, GenieACS & Admin Management (Strictly Admin Only)
+    match /olt_onus_v2/{docId} { allow read, write: if isAdmin(); }
+    match /olt_status_v2/{docId} { allow read, write: if isAdmin(); }
+    match /olt_commands/{docId} { allow read, write: if isAdmin(); }
+    match /admin_alerts/{docId} { allow read, write: if isAdmin(); }
+    match /admins/{adminId} {
+      allow read: if isAdmin() || (isSignedIn() && request.auth.uid == adminId);
+      allow write: if false;
+    }
+
+    // 8. Default Deny Everything Else
     match /{document=**} {
       allow read, write: if false;
-    }
-
-    function isValidId(id) {
-      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
-    }
-
-    function incoming() {
-      return request.resource.data;
-    }
-
-    function isValidBooking(data) {
-      return (data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 100) &&
-             data.mobile is string && data.mobile.matches('^[6-9][0-9]{9}$') &&
-             data.whatsapp is string && data.whatsapp.matches('^[6-9][0-9]{9}$') &&
-             data.email is string && data.email.size() >= 5 && data.email.size() <= 120 && data.email.matches('^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$') &&
-             data.area is string && data.area.size() >= 2 && data.area.size() <= 100 &&
-             data.building is string && data.building.size() >= 2 && data.building.size() <= 120 &&
-             data.flatNo is string && data.flatNo.size() >= 1 && data.flatNo.size() <= 60 &&
-             data.pin == '421306' &&
-             data.amount is int && data.amount == 300 &&
-             data.status == 'Pending Payment' &&
-             data.txnId is string && data.txnId.size() >= 6 && data.txnId.size() <= 64 && data.txnId.matches('^[a-zA-Z0-9_\\-]+$') &&
-             data.documentType is string && data.documentType.size() >= 3 && data.documentType.size() <= 60 &&
-             data.documentUrl is string && data.documentUrl.size() >= 3 && data.documentUrl.size() <= 1024 &&
-             (!('googleMapsUrl' in data) || (data.googleMapsUrl is string && data.googleMapsUrl.size() <= 200 && data.googleMapsUrl.matches('^https://www\\.google\\.com/maps\\?q=.*$'))) &&
-             (!('latitude' in data) || (data.latitude is number && data.latitude >= -90 && data.latitude <= 90)) &&
-             (!('longitude' in data) || (data.longitude is number && data.longitude >= -180 && data.longitude <= 180)) &&
-             (!('completionOtp' in data) || (data.completionOtp is string && data.completionOtp.matches('^[0-9]{4}$'))) &&
-             (!('technicianStatus' in data) || (data.technicianStatus is string && data.technicianStatus.size() >= 2 && data.technicianStatus.size() <= 80)) &&
-             (!('technicianName' in data) || (data.technicianName is string && data.technicianName.size() <= 100)) &&
-             data.createdAt is timestamp && data.createdAt <= request.time &&
-             data.updatedAt is timestamp && data.updatedAt <= request.time;
-    }
-
-    // New ₹300 connection bookings (validated creation; reads allowed for live Installation Tracker)
-    match /bookings/{bookingId} {
-      allow get, list: if true;
-      allow update, delete: if false;
-      allow create: if isValidId(bookingId) && isValidBooking(incoming());
-    }
-
-    // Customer records created alongside completed ₹300 bookings for AdminSync & Dashboard Plan status
-    match /customers/{customerId} {
-      allow get, list: if true;
-      allow update, delete: if false;
-      allow create: if isValidId(customerId) && isValidBooking(incoming());
-    }
-
-    // Partial booking leads upserted during form entry (write-only from client app)
-    match /partial_leads/{leadId} {
-      allow get, list, delete: if false;
-      allow create, update: if isValidId(leadId);
-    }
-
-    // Read-only public service announcements & outage alerts (zero client writes)
-    match /notices/{noticeId} {
-      allow get, list: if true;
-      allow create, update, delete: if false;
-    }
-
-    // Read-only real-time area fiber outage & maintenance broadcasts (admin-managed, zero client writes)
-    match /area_outages/{outageId} {
-      allow get, list: if true;
-      allow create, update, delete: if false;
-    }
-
-    // Read-only config for app updates and live payment gateway toggles (zero client writes)
-    match /app_config/{configId} {
-      allow get: if configId == 'customer_android_update' || configId == 'payment_gateways';
-      allow list, create, update, delete: if false;
-    }
-
-    match /settings/{configId} {
-      allow get: if configId == 'payment_gateways';
-      allow list, create, update, delete: if false;
-    }
-
-    // Read-only live broadband tariff plans (synced from AdminSync / website)
-    match /plans/{planId} {
-      allow get, list: if true;
-      allow create, update, delete: if false;
-    }
-
-    // Verified payment receipts (read-only by exact query in live Firebase project; zero client writes)
-    match /payments/{paymentId} {
-      allow get, list: if true;
-      allow create, update, delete: if false;
-    }
-
-    // Legacy standalone add-on / extra bills (read-only for backward compatibility; zero client writes)
-    match /extra_bills/{billId} {
-      allow get, list: if true;
-      allow create, update, delete: if false;
-    }
-
-    // Real-time customer activity audit stream (create/update linked lead docs from client app)
-    match /customer_activities/{activityId} {
-      allow create, update: if true;
-      allow get, list, delete: if false;
-    }
-
-    // Real-time customer screen, intent & live typing stream for AdminSync / Operator Portal
-    match /customer_logs/{logId} {
-      allow create, update: if true;
-      allow get, list, delete: if false;
-    }
-
-    // Customer self-service router/address requests synced to AdminSync (create + read; admin updates status)
-    match /service_requests/{requestId} {
-      allow create, get, list: if true;
-      allow update, delete: if false;
-    }
-
-    // Customer editable profile records
-    match /customer_profiles/{profileId} {
-      allow get, create, update: if true;
-      allow list, delete: if false;
-    }
-
-    // Customer support / complaint tickets synced to AdminSync & Operator Portal
-    match /support_tickets/{ticketId} {
-      allow create, get, list: if true;
-      allow update, delete: if false;
-    }
-
-    match /tickets/{ticketId} {
-      allow create, get, list: if true;
-      allow update, delete: if false;
-    }
-
-    // Real-time customer billing ledger (scoped to owner customerUid; prevents tampering with totalAmount)
-    match /billing_ledger/{ledgerId} {
-      allow get, list: if true;
-      allow create, delete: if false;
-      allow update: if request.resource.data.customerUid == resource.data.customerUid &&
-                       request.resource.data.totalAmount == resource.data.totalAmount &&
-                       request.resource.data.status == 'Pending Verification';
-    }
-
-    // Anti-fraud unique 12-digit UTR lock registry (write-once; no overwrite/delete)
-    match /used_utrs/{utr} {
-      allow get: if utr.matches('^[0-9]{12}$');
-      allow create: if utr.matches('^[0-9]{12}$') && !exists(/databases/$(database)/documents/used_utrs/$(utr));
-      allow list, update, delete: if false;
-    }
-
-    // Customer-scoped router status projection
-    match /customer_router_status/{uid} {
-      allow get: if isValidId(uid);
-      allow list, create, update, delete: if false;
-    }
-
-    // Customer-scoped router commands restricted strictly to allowed self-service actions
-    match /router_commands/{cmdId} {
-      allow get, list: if true;
-      allow create: if incoming().userId is string &&
-                       incoming().userId.size() >= 1 &&
-                       incoming().status == 'pending' &&
-                       incoming().action in ['update_wifi', 'refresh_router', 'reboot_router', 'set_gaming_mode', 'forward_camera'];
-      allow update, delete: if false;
     }
   }
 }
