@@ -4,8 +4,10 @@ import android.content.Context
 import android.util.Log
 import com.example.firebase.FirebaseProvider
 import com.example.location.LocationHelper
+import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -36,6 +38,9 @@ class CustomerLogTracker(
   private val firestoreProvider: () -> FirebaseFirestore? = {
     FirebaseProvider.firestoreOrNull(appContext)
   },
+  private val authUserProvider: () -> FirebaseUser? = {
+    FirebaseProvider.authOrNull(appContext)?.currentUser
+  },
 ) {
 
   val deviceSessionId: String =
@@ -45,6 +50,7 @@ class CustomerLogTracker(
   private val contextRef = AtomicReference(CustomerLogContext())
   private val appOpenedLogged = AtomicBoolean(false)
   private val passiveLocationChecked = AtomicBoolean(false)
+  private val remoteLoggingDisabledForSession = AtomicBoolean(false)
   private val typingJobs = ConcurrentHashMap<String, Job>()
   private val lastTypedValues = ConcurrentHashMap<String, String>()
 
@@ -108,6 +114,7 @@ class CustomerLogTracker(
   }
 
   fun logAppOpenedIfNeeded() {
+    if (authUserProvider() == null || remoteLoggingDisabledForSession.get()) return
     if (appOpenedLogged.compareAndSet(false, true)) {
       logAction(
         intent = "App Opened",
@@ -219,7 +226,7 @@ class CustomerLogTracker(
     }
   }
 
-  private suspend fun writeLogDocument(
+  internal suspend fun writeLogDocument(
     intent: String,
     screenName: String,
     typedText: String,
@@ -230,8 +237,10 @@ class CustomerLogTracker(
     locationOverride: String?,
     trackIdOverride: String? = null,
     isTestPaymentOverride: Boolean? = null,
-  ) {
-    val db = firestoreProvider() ?: return
+  ): Boolean {
+    if (remoteLoggingDisabledForSession.get()) return false
+    val authUser = authUserProvider() ?: return false
+    val db = firestoreProvider() ?: return false
     val snapshot = contextRef.get()
     val resolvedUserId =
       userIdOverride?.trim()?.takeIf { it.isNotBlank() } ?: snapshot.userId
@@ -263,6 +272,7 @@ class CustomerLogTracker(
       hashMapOf<String, Any>(
         "source" to SOURCE_NAME,
         "deviceSessionId" to deviceSessionId,
+        "customerUid" to authUser.uid,
         "userId" to resolvedUserId,
         "customerName" to resolvedName,
         "mobile" to resolvedMobile,
@@ -283,13 +293,24 @@ class CustomerLogTracker(
       payload["createdAtMillis"] = nowMillis
     }
 
-    try {
+    return try {
       db.collection(COLLECTION_CUSTOMER_LOGS).add(payload).await()
+      true
     } catch (e: CancellationException) {
       throw e
     } catch (e: Exception) {
-      Log.w(TAG, "Customer log write failed safely: ${com.example.security.PiiRedactor.redact(e.message)}")
-      handleFirestoreError(e, OperationType.CREATE, COLLECTION_CUSTOMER_LOGS)
+      val firestoreErr =
+        generateSequence(e as Throwable?) { it.cause }
+          .filterIsInstance<FirebaseFirestoreException>()
+          .firstOrNull()
+      if (firestoreErr?.code == FirebaseFirestoreException.Code.PERMISSION_DENIED) {
+        remoteLoggingDisabledForSession.set(true)
+        Log.w(TAG, "Customer log write skipped: customer_logs disabled by security rules.")
+      } else {
+        Log.w(TAG, "Customer log write failed safely: ${com.example.security.PiiRedactor.redact(e.message)}")
+        handleFirestoreError(e, OperationType.CREATE, COLLECTION_CUSTOMER_LOGS)
+      }
+      false
     }
   }
 

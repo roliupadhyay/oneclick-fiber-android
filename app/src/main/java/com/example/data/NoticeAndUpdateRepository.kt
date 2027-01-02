@@ -103,15 +103,18 @@ class NoticeAndUpdateRepository(private val firestore: FirebaseFirestore?) {
       trySend(NoticesSnapshotEvent(activeNotices = sorted, removedIds = removedIds))
     }
 
-    fun attachListener(useCreatedAtOrder: Boolean) {
+    fun attachListener(
+      collectionPath: String = path,
+      useCreatedAtOrder: Boolean = true,
+    ) {
       if (closed) return
       val query: Query =
         if (useCreatedAtOrder) {
-          db.collection(path)
+          db.collection(collectionPath)
             .orderBy("createdAt", Query.Direction.DESCENDING)
             .limit(50)
         } else {
-          db.collection(path).limit(50)
+          db.collection(collectionPath).limit(50)
         }
       activeRegistration =
         query.addSnapshotListener { snapshot, error ->
@@ -120,10 +123,21 @@ class NoticeAndUpdateRepository(private val firestore: FirebaseFirestore?) {
               error.code == FirebaseFirestoreException.Code.FAILED_PRECONDITION
             ) {
               activeRegistration?.remove()
-              attachListener(useCreatedAtOrder = false)
+              attachListener(collectionPath = collectionPath, useCreatedAtOrder = false)
               return@addSnapshotListener
             }
-            handleFirestoreError(error, OperationType.LIST, path)
+            if (
+              error.code == FirebaseFirestoreException.Code.PERMISSION_DENIED &&
+                collectionPath == OneClickLinks.NOTICES_COLLECTION
+            ) {
+              activeRegistration?.remove()
+              attachListener(
+                collectionPath = OneClickLinks.SERVICE_NOTICES_COLLECTION,
+                useCreatedAtOrder = true,
+              )
+              return@addSnapshotListener
+            }
+            handleFirestoreError(error, OperationType.LIST, collectionPath)
             val removed = liveNotices.keys.toSet()
             liveNotices.clear()
             trySend(NoticesSnapshotEvent(activeNotices = emptyList(), removedIds = removed))
@@ -133,7 +147,7 @@ class NoticeAndUpdateRepository(private val firestore: FirebaseFirestore?) {
         }
     }
 
-    attachListener(useCreatedAtOrder = true)
+    attachListener(collectionPath = path, useCreatedAtOrder = true)
 
     awaitClose {
       closed = true

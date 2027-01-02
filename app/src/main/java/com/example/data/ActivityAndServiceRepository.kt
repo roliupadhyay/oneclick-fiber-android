@@ -1,13 +1,16 @@
 package com.example.data
 
+import android.util.Log
 import androidx.annotation.Keep
 import com.example.auth.OtpChannel
 import com.example.auth.VerifiedCustomerSession
+import com.example.firebase.FirebaseProvider
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.DocumentId
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.IgnoreExtraProperties
 import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.SetOptions
@@ -49,10 +52,12 @@ class ActivityAndServiceRepository(private val firestore: FirebaseFirestore?) {
   ): Result<Unit> {
     val db =
       firestore ?: return Result.failure(IllegalStateException("Firestore service is unavailable."))
+    val authUser = FirebaseProvider.authOrNull()?.currentUser ?: return Result.success(Unit)
     return try {
       val payload =
         hashMapOf<String, Any>(
           "type" to type,
+          "customerUid" to authUser.uid,
           "customerName" to customerName.trim(),
           "userId" to userId.trim(),
           "mobile" to mobile.filter(Char::isDigit).takeLast(10),
@@ -68,7 +73,15 @@ class ActivityAndServiceRepository(private val firestore: FirebaseFirestore?) {
     } catch (e: CancellationException) {
       throw e
     } catch (e: Exception) {
-      handleFirestoreError(e, OperationType.CREATE, ACTIVITIES_COLLECTION)
+      val firestoreErr =
+        generateSequence(e as Throwable?) { it.cause }
+          .filterIsInstance<FirebaseFirestoreException>()
+          .firstOrNull()
+      if (firestoreErr?.code == FirebaseFirestoreException.Code.PERMISSION_DENIED) {
+        Log.w("ActivityAndServiceRepo", "Skipped customer_activities write: restricted by rules.")
+      } else {
+        handleFirestoreError(e, OperationType.CREATE, ACTIVITIES_COLLECTION)
+      }
       Result.failure(e)
     }
   }

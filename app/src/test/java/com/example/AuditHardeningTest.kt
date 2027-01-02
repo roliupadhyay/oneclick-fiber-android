@@ -6,14 +6,19 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.test.core.app.ApplicationProvider
 import com.example.auth.OtpChannel
 import com.example.auth.VerifiedCustomerSession
 import com.example.data.AreaOutageBroadcast
 import com.example.data.BillingLedgerRecord
+import com.example.data.BookingRepository
+import com.example.data.CustomerLogTracker
 import com.example.data.PaymentRecord
 import com.example.data.RouterCommandRepository
 import com.example.data.WifiRouterCommandStatus
 import com.example.security.PiiRedactor
+import com.example.wifi.RoomWifiScanResult
+import com.example.wifi.WifiScanRoom
 import kotlinx.coroutines.runBlocking
 import com.example.ui.components.BillingLedgerCard
 import com.example.ui.screens.OneClickHomeScreen
@@ -265,5 +270,60 @@ class AuditHardeningTest {
     }
 
     composeTestRule.onNodeWithTag("billing_ledger_empty").assertIsDisplayed()
+  }
+
+  @Test
+  fun customerLogTracker_skipsFirestoreWriteWhenUnauthenticated() = runBlocking {
+    val context = ApplicationProvider.getApplicationContext<OneClickApplication>()
+    var firestoreProviderCalls = 0
+    val tracker =
+      CustomerLogTracker(
+        appContext = context,
+        firestoreProvider = {
+          firestoreProviderCalls++
+          null
+        },
+        authUserProvider = { null },
+      )
+
+    val wrote =
+      tracker.writeLogDocument(
+        intent = "App Opened",
+        screenName = "Home",
+        typedText = "",
+        selectedPlan = null,
+        userIdOverride = null,
+        customerNameOverride = null,
+        mobileOverride = null,
+        locationOverride = null,
+      )
+
+    assertFalse("Unauthenticated customer_logs write must be skipped", wrote)
+    assertEquals("Firestore provider must not be invoked while unauthenticated", 0, firestoreProviderCalls)
+  }
+
+  @Test
+  fun buildMeshExtenderPayload_includesRequiredNameAndPhoneForFirestoreRules() {
+    val payload =
+      BookingRepository.buildMeshExtenderPayload(
+        userId = "OCF_1001",
+        customerName = "Rohan Sharma",
+        mobile = "9876543210",
+        weakRoomScans =
+          listOf(
+            RoomWifiScanResult(
+              room = WifiScanRoom.BALCONY,
+              rssiDbm = -79,
+              signalPercent = 42,
+              linkSpeedMbps = 39,
+              bandLabel = "2.4 GHz Long-Range",
+              frequencyMhz = 2412,
+            )
+          ),
+      )
+
+    assertEquals("Rohan Sharma", payload["name"])
+    assertEquals("9876543210", payload["phone"])
+    assertEquals("mesh_extender", payload["type"])
   }
 }

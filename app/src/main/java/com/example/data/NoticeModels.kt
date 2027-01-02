@@ -197,4 +197,5 @@ object OneClickLinks {
   const val UPDATE_CONFIG_DOCUMENT = "customer_android_update"
   const val PROMO_BANNERS_DOCUMENT = "promo_banners"
   const val NOTICES_COLLECTION = "notices"
+  const val SERVICE_NOTICES_COLLECTION = "service_notices"
 }

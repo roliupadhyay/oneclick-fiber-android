@@ -73,8 +73,16 @@ class NotificationHealthWorker(
           .await()
       }.getOrElse {
         runCatching {
-          db.collection(OneClickLinks.NOTICES_COLLECTION).limit(50).get().await()
-        }.getOrNull()
+          db.collection(OneClickLinks.SERVICE_NOTICES_COLLECTION)
+            .orderBy("createdAt", Query.Direction.DESCENDING)
+            .limit(50)
+            .get()
+            .await()
+        }.getOrElse {
+          runCatching {
+            db.collection(OneClickLinks.SERVICE_NOTICES_COLLECTION).limit(50).get().await()
+          }.getOrNull()
+        }
       } ?: return
 
     val existingIds =

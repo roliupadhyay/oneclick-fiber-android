@@ -1,6 +1,7 @@
 package com.example.data
 
 import android.net.Uri
+import android.util.Log
 import com.example.auth.OtpChannel
 import com.example.auth.VerifiedCustomerSession
 import com.example.wifi.RoomWifiScanResult
@@ -152,7 +153,15 @@ class BookingRepository(
     } catch (e: CancellationException) {
       throw e
     } catch (e: Exception) {
-      handleFirestoreError(e, OperationType.WRITE, "$COLLECTION_PARTIAL_LEADS/$safeLeadId")
+      val firestoreErr =
+        generateSequence(e as Throwable?) { it.cause }
+          .filterIsInstance<FirebaseFirestoreException>()
+          .firstOrNull()
+      if (firestoreErr?.code == FirebaseFirestoreException.Code.PERMISSION_DENIED) {
+        Log.w("BookingRepository", "Skipped partial_leads write: restricted by security rules.")
+      } else {
+        handleFirestoreError(e, OperationType.WRITE, "$COLLECTION_PARTIAL_LEADS/$safeLeadId")
+      }
       Result.failure(e)
     }
   }
@@ -210,6 +219,7 @@ class BookingRepository(
           "source" to KycDocumentTypes.APP_SOURCE,
           "name" to cleanName,
           "fullName" to cleanName,
+          "phone" to cleanMobile,
           "mobile" to cleanMobile,
           "whatsapp" to cleanWhatsapp,
           "email" to cleanEmail,
@@ -242,29 +252,28 @@ class BookingRepository(
 
       val payload = rawPayload.filterValues { it != null }
 
-      val batch = firestore.batch()
-      batch.set(bookingRef, payload)
-      batch.set(customerRef, payload, SetOptions.merge())
+      bookingRef.set(payload).await()
+      runCatching { customerRef.set(payload, SetOptions.merge()).await() }
       if (safeLeadId.isNotBlank()) {
-        val leadRef = firestore.collection(COLLECTION_PARTIAL_LEADS).document(safeLeadId)
-        batch.set(
-          leadRef,
-          mapOf(
-            "leadId" to safeLeadId,
-            "source" to KycDocumentTypes.APP_SOURCE,
-            "status" to "Converted",
-            "bookingId" to bookingRef.id,
-            "txnId" to txnId,
-            "completionOtp" to completionOtp,
-            "technicianStatus" to ConnectionBooking.STATUS_AWAITING_TECHNICIAN,
-            "documentType" to cleanDocumentType,
-            "documentUrl" to cleanDocumentUrl,
-            "updatedAt" to FieldValue.serverTimestamp(),
-          ),
-          SetOptions.merge(),
-        )
+        runCatching {
+          val leadRef = firestore.collection(COLLECTION_PARTIAL_LEADS).document(safeLeadId)
+          leadRef.set(
+            mapOf(
+              "leadId" to safeLeadId,
+              "source" to KycDocumentTypes.APP_SOURCE,
+              "status" to "Converted",
+              "bookingId" to bookingRef.id,
+              "txnId" to txnId,
+              "completionOtp" to completionOtp,
+              "technicianStatus" to ConnectionBooking.STATUS_AWAITING_TECHNICIAN,
+              "documentType" to cleanDocumentType,
+              "documentUrl" to cleanDocumentUrl,
+              "updatedAt" to FieldValue.serverTimestamp(),
+            ),
+            SetOptions.merge(),
+          ).await()
+        }
       }
-      batch.commit().await()
 
       if (cleanReferralCode.length >= 3) {
         runCatching {
@@ -1118,8 +1127,10 @@ class BookingRepository(
       return hashMapOf<String, Any>(
         "type" to "mesh_extender",
         "userId" to cleanUserId,
+        "name" to cleanName,
         "customerName" to cleanName,
         "fullName" to cleanName,
+        "phone" to cleanMobile,
         "mobile" to cleanMobile,
         "weakRooms" to weakRoomsSummary,
         "weakRoomDetails" to weakRoomDetails,
