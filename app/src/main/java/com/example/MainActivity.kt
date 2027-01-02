@@ -304,6 +304,7 @@ class MainActivity : ComponentActivity() {
         LaunchedEffect(lifecycleOwner) {
           lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             homeHubViewModel.refreshInstallPermissionState()
+            homeHubViewModel.refreshUpdateCheckIfStale()
           }
         }
 

@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -388,7 +389,7 @@ fun AppUpdateDialog(
             if (!isDownloading) {
               TextButton(
                 onClick = onDismiss,
-                modifier = Modifier.testTag("update_later_button")
+                modifier = Modifier.heightIn(min = 48.dp).testTag("update_later_button")
               ) {
                 Text(
                   text = stringResource(id = R.string.update_dialog_later_button),
@@ -459,7 +460,7 @@ fun AppUpdateDialog(
                   )
                   Spacer(modifier = Modifier.size(6.dp))
                   Text(
-                    text = "⬇️ Download Now",
+                    text = stringResource(id = R.string.update_dialog_download_button),
                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                   )
                 }

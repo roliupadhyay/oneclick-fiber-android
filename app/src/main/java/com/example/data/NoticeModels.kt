@@ -178,6 +178,8 @@ data class PromoBannerConfig(
 }
 
 object OneClickLinks {
+  const val APP_UPDATE_API_URL =
+    "https://oneclickinternetbroadbandservices.com/api/app-update?app=customer"
   const val DEFAULT_APK_UPDATE_URL =
     "https://github.com/roliupadhyay/oneclick-fiber-android/releases/latest/download/OneClickFiber-latest.apk"
   const val GITHUB_LATEST_RELEASE_API =

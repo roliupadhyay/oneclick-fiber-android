@@ -23,11 +23,13 @@ import com.example.update.UpdateDownloadState
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -72,6 +74,8 @@ class HomeHubViewModel(application: Application) : AndroidViewModel(application)
   private val _uiState = MutableStateFlow(HomeHubUiState())
   val uiState: StateFlow<HomeHubUiState> = _uiState.asStateFlow()
 
+  private val updateRefreshTrigger = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+  private var lastUpdateCheckAtMs: Long = System.currentTimeMillis()
   private var hasCompletedInitialNoticeSync = false
   private var dismissedUpdateVersionCode: Int = 0
   private var downloadJob: Job? = null
@@ -281,7 +285,7 @@ class HomeHubViewModel(application: Application) : AndroidViewModel(application)
   private fun observeSerialUpdates() {
     viewModelScope.launch(safeCoroutineHandler) {
       repository
-        .observeUpdateConfig()
+        .observeUpdateConfig(updateRefreshTrigger.onStart { emit(Unit) })
         .catch { error ->
           Log.w(TAG, "Update config listener error: ${com.example.security.PiiRedactor.redact(error.message)}")
           emit(null)
@@ -465,11 +469,19 @@ class HomeHubViewModel(application: Application) : AndroidViewModel(application)
     }
   }
 
+  fun refreshUpdateCheckIfStale(minIntervalMs: Long = 5 * 60_000L) {
+    val now = System.currentTimeMillis()
+    if (now - lastUpdateCheckAtMs >= minIntervalMs) {
+      lastUpdateCheckAtMs = now
+      updateRefreshTrigger.tryEmit(Unit)
+    }
+  }
+
   fun refreshInstallPermissionState() {
     val state = _uiState.value.updateDownloadState as? UpdateDownloadState.ReadyToInstall ?: return
     val allowed = ApkUpdateDownloader.canRequestPackageInstalls(getApplication())
     if (allowed && state.needsInstallPermission) {
-      _uiState.update { it.copy(updateDownloadState = state.copy(needsInstallPermission = false)) }
+      installReadyUpdate()
     }
   }
 

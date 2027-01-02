@@ -223,63 +223,85 @@ object ApkUpdateDownloader {
   }
 
   private fun probeApkMetadata(startUrl: String): ApkProbeMetadata {
-    val headReq =
-      Request.Builder()
-        .url(startUrl)
-        .head()
-        .header("Accept", "application/vnd.android.package-archive,*/*")
-        .header("Accept-Encoding", "identity")
-        .header("User-Agent", USER_AGENT)
-        .build()
+    runCatching {
+      val headReq =
+        Request.Builder()
+          .url(startUrl)
+          .head()
+          .header("Accept", "application/vnd.android.package-archive,*/*")
+          .header("Accept-Encoding", "identity")
+          .header("User-Agent", USER_AGENT)
+          .build()
 
-    okHttpClient.newCall(headReq).execute().use { headResp ->
-      validateProbeResponse(headResp)
-      if (headResp.isSuccessful) {
-        val resolvedUrl = headResp.request.url.toString()
-        val length = headResp.header("Content-Length")?.trim()?.toLongOrNull() ?: -1L
-        val acceptRanges = headResp.header("Accept-Ranges").orEmpty().trim()
-        val supportsBytes = acceptRanges.equals("bytes", ignoreCase = true)
-        if (length > 0L && supportsBytes) {
-          return ApkProbeMetadata(
-            finalUrl = resolvedUrl,
-            contentLength = length,
-            supportsRange = true,
-          )
+      okHttpClient.newCall(headReq).execute().use { headResp ->
+        if (headResp.isSuccessful) {
+          val contentType = headResp.header("Content-Type").orEmpty().lowercase()
+          if (contentType.contains("text/html")) {
+            throw NonRetryableUpdateException(
+              "Update link returned a web page instead of a direct Android APK file."
+            )
+          }
+          val resolvedUrl = headResp.request.url.toString()
+          val length = headResp.header("Content-Length")?.trim()?.toLongOrNull() ?: -1L
+          val acceptRanges = headResp.header("Accept-Ranges").orEmpty().trim()
+          val supportsBytes = acceptRanges.equals("bytes", ignoreCase = true)
+          if (length > 0L && supportsBytes) {
+            return ApkProbeMetadata(
+              finalUrl = resolvedUrl,
+              contentLength = length,
+              supportsRange = true,
+            )
+          }
         }
       }
+    }.onFailure { err ->
+      if (err is NonRetryableUpdateException) throw err
     }
 
-    // Fallback probe via GET Range: bytes=0-0 (handles servers where HEAD omits headers or returns 405)
-    val rangeProbeReq =
-      Request.Builder()
-        .url(startUrl)
-        .get()
-        .header("Range", "bytes=0-0")
-        .header("Accept", "application/vnd.android.package-archive,*/*")
-        .header("Accept-Encoding", "identity")
-        .header("User-Agent", USER_AGENT)
-        .build()
+    // Fallback probe via GET Range: bytes=0-0 (handles servers/proxies where HEAD omits headers or returns 403/405)
+    return runCatching {
+      val rangeProbeReq =
+        Request.Builder()
+          .url(startUrl)
+          .get()
+          .header("Range", "bytes=0-0")
+          .header("Accept", "application/vnd.android.package-archive,*/*")
+          .header("Accept-Encoding", "identity")
+          .header("User-Agent", USER_AGENT)
+          .build()
 
-    okHttpClient.newCall(rangeProbeReq).execute().use { probeResp ->
-      validateProbeResponse(probeResp)
-      if (!probeResp.isSuccessful) {
-        throw IllegalStateException("Update server returned HTTP ${probeResp.code}.")
-      }
-      val resolvedUrl = probeResp.request.url.toString()
-      val contentRangeTotal =
-        parseTotalBytesFromContentRange(probeResp.header("Content-Range"))
-      val headerLength = probeResp.header("Content-Length")?.trim()?.toLongOrNull() ?: -1L
-      val totalLength =
-        when {
-          contentRangeTotal > 0L -> contentRangeTotal
-          probeResp.code == 200 && headerLength > 0L -> headerLength
-          else -> -1L
+      okHttpClient.newCall(rangeProbeReq).execute().use { probeResp ->
+        validateProbeResponse(probeResp)
+        if (!probeResp.isSuccessful) {
+          return@runCatching ApkProbeMetadata(
+            finalUrl = startUrl,
+            contentLength = -1L,
+            supportsRange = false,
+          )
         }
-      val supportsRange = probeResp.code == 206 && totalLength > 0L
-      return ApkProbeMetadata(
-        finalUrl = resolvedUrl,
-        contentLength = totalLength,
-        supportsRange = supportsRange,
+        val resolvedUrl = probeResp.request.url.toString()
+        val contentRangeTotal =
+          parseTotalBytesFromContentRange(probeResp.header("Content-Range"))
+        val headerLength = probeResp.header("Content-Length")?.trim()?.toLongOrNull() ?: -1L
+        val totalLength =
+          when {
+            contentRangeTotal > 0L -> contentRangeTotal
+            probeResp.code == 200 && headerLength > 0L -> headerLength
+            else -> -1L
+          }
+        val supportsRange = probeResp.code == 206 && totalLength > 0L
+        ApkProbeMetadata(
+          finalUrl = resolvedUrl,
+          contentLength = totalLength,
+          supportsRange = supportsRange,
+        )
+      }
+    }.getOrElse { err ->
+      if (err is NonRetryableUpdateException) throw err
+      ApkProbeMetadata(
+        finalUrl = startUrl,
+        contentLength = -1L,
+        supportsRange = false,
       )
     }
   }
@@ -290,7 +312,13 @@ object ApkUpdateDownloader {
         "Update APK file is not published yet. Please try again shortly."
       )
     }
-    if (response.code != 405 && response.code != 501 && !response.isSuccessful) {
+    if (
+      response.code != 403 &&
+        response.code != 405 &&
+        response.code != 416 &&
+        response.code != 501 &&
+        !response.isSuccessful
+    ) {
       throw IllegalStateException("Update server returned HTTP ${response.code}.")
     }
     val contentType = response.header("Content-Type").orEmpty().lowercase()
@@ -475,6 +503,16 @@ object ApkUpdateDownloader {
         val headerTotal =
           body.contentLength().takeIf { it > 0L } ?: knownTotalBytes.takeIf { it > 0L } ?: -1L
         val totalMb = headerTotal.takeIf { it > 0L }?.let { it / (1024.0 * 1024.0) }
+
+        onProgress(
+          UpdateDownloadState.Downloading(
+            progressPercent = if (headerTotal > 0L) 0 else null,
+            downloadedMb = 0.0,
+            totalMb = totalMb,
+            speedMbPerSec = 0.0,
+            activeThreads = 1,
+          )
+        )
 
         var downloadedBytes = 0L
         var lastReportedAtMs = 0L

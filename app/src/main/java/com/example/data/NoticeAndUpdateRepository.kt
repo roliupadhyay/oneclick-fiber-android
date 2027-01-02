@@ -1,5 +1,6 @@
 package com.example.data
 
+import com.example.BuildConfig
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.DocumentChange
 import com.google.firebase.firestore.DocumentSnapshot
@@ -15,8 +16,11 @@ import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONObject
 
 class NoticeAndUpdateRepository(private val firestore: FirebaseFirestore?) {
@@ -138,28 +142,22 @@ class NoticeAndUpdateRepository(private val firestore: FirebaseFirestore?) {
   }
 
   /**
-   * Combines real-time Firestore `app_config/customer_android_update` with a safe direct lookup of
-   * GitHub Releases (`/releases/latest`) so hosted APK updates are auto-detected even without manual
-   * Firestore config edits.
+   * Queries `https://oneclickinternetbroadbandservices.com/api/app-update?app=customer` on launch
+   * (supporting private GitHub repositories via backend release proxy) with automatic fallback to
+   * real-time Firestore `app_config/customer_android_update`.
    */
-  fun observeUpdateConfig(): Flow<AppUpdateConfig?> {
+  @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+  fun observeUpdateConfig(refreshTrigger: Flow<Unit> = flowOf(Unit)): Flow<AppUpdateConfig?> {
     val firestoreConfigFlow = observeFirestoreUpdateConfig()
-    val githubReleaseFlow = flow {
-      emit(null)
-      emit(fetchLatestGitHubReleaseConfig())
-    }
-    return combine(firestoreConfigFlow, githubReleaseFlow) { fsConfig, ghConfig ->
-      when {
-        fsConfig == null -> ghConfig
-        ghConfig == null -> fsConfig
-        ghConfig.versionCode > fsConfig.versionCode -> ghConfig
-        fsConfig.versionCode > ghConfig.versionCode -> fsConfig
-        else ->
-          fsConfig.copy(
-            apkUrl = fsConfig.apkUrl.ifBlank { ghConfig.apkUrl },
-            releaseNotes = fsConfig.releaseNotes.ifBlank { ghConfig.releaseNotes },
-          )
+    val websiteApiFlow =
+      refreshTrigger.flatMapLatest {
+        flow {
+          emit(null)
+          emit(fetchWebsiteAppUpdateConfig())
+        }
       }
+    return combine(firestoreConfigFlow, websiteApiFlow) { fsConfig, apiConfig ->
+      mergeUpdateConfigs(apiConfig = apiConfig, firestoreConfig = fsConfig)
     }
   }
 
@@ -170,6 +168,8 @@ class NoticeAndUpdateRepository(private val firestore: FirebaseFirestore?) {
       awaitClose {}
       return@callbackFlow
     }
+    // Emit null immediately so combine() never stalls waiting on Firestore before website API responds
+    trySend(null)
     val path = "${OneClickLinks.UPDATE_CONFIG_COLLECTION}/${OneClickLinks.UPDATE_CONFIG_DOCUMENT}"
     val registration =
       db
@@ -221,21 +221,26 @@ class NoticeAndUpdateRepository(private val firestore: FirebaseFirestore?) {
     awaitClose { registration.remove() }
   }
 
-  private suspend fun fetchLatestGitHubReleaseConfig(): AppUpdateConfig? =
+  private suspend fun fetchWebsiteAppUpdateConfig(): AppUpdateConfig? =
     withContext(Dispatchers.IO) {
       runCatching {
         val connection =
-          (URL(OneClickLinks.GITHUB_LATEST_RELEASE_API).openConnection() as HttpURLConnection).apply {
-            connectTimeout = 8_000
-            readTimeout = 8_000
+          (URL(OneClickLinks.APP_UPDATE_API_URL).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 10_000
+            readTimeout = 10_000
             requestMethod = "GET"
-            setRequestProperty("Accept", "application/vnd.github+json")
-            setRequestProperty("User-Agent", "OneClickFiber-Android")
+            useCaches = false
+            setRequestProperty("Accept", "application/json")
+            setRequestProperty("Cache-Control", "no-cache")
+            setRequestProperty(
+              "User-Agent",
+              "OneClickFiber-Android/${BuildConfig.VERSION_CODE}",
+            )
           }
         try {
           if (connection.responseCode !in 200..299) return@withContext null
           val body = connection.inputStream.bufferedReader().use { it.readText() }
-          parseGitHubReleaseJson(body)
+          parseAppUpdateApiJson(body)
         } finally {
           connection.disconnect()
         }
@@ -355,24 +360,39 @@ class NoticeAndUpdateRepository(private val firestore: FirebaseFirestore?) {
 
   private fun DocumentSnapshot.toAppUpdateConfig(): AppUpdateConfig? {
     val data = data ?: return null
-    val remoteVersionCode = (data["versionCode"] as? Number)?.toInt() ?: 0
+    if (isFlagOff(data["active"]) || isFlagOff(data["enabled"])) return null
+
+    val rawCode =
+      data["versionCode"] ?: data["version_code"] ?: data["latestVersionCode"] ?: data["latest_version_code"]
+    val parsedCode =
+      when (rawCode) {
+        is Number -> rawCode.toInt()
+        is String -> parsePositiveVersionInt(rawCode)
+        else -> null
+      }
+    val versionLabel =
+      listOf("versionLabel", "versionName", "version_name", "version_label", "tag_name", "latestVersion")
+        .firstNotNullOfOrNull { key -> (data[key] as? String)?.trim()?.takeIf(String::isNotBlank) }
+        .orEmpty()
+    val remoteVersionCode = parsedCode?.takeIf { it > 0 } ?: parsePositiveVersionInt(versionLabel) ?: 0
     if (remoteVersionCode <= 0) return null
 
-    val versionLabel =
-      (data["versionLabel"] as? String)?.trim().orEmpty().ifBlank {
-        (data["versionName"] as? String)?.trim().orEmpty()
-      }
     val apkUrl =
-      (data["apkUrl"] as? String)?.trim().orEmpty().ifBlank {
-        (data["downloadUrl"] as? String)?.trim().orEmpty()
-      }
-    val releaseNotes = (data["releaseNotes"] as? String)?.trim().orEmpty()
+      listOf("apkUrl", "apk_url", "downloadUrl", "download_url", "url")
+        .firstNotNullOfOrNull { key ->
+          normalizeHttpsApkUrl((data[key] as? String)?.trim().orEmpty())
+        }
+        .orEmpty()
+    val releaseNotes =
+      listOf("releaseNotes", "release_notes", "notes", "changelog", "body")
+        .firstNotNullOfOrNull { key -> (data[key] as? String)?.trim()?.takeIf(String::isNotBlank) }
+        .orEmpty()
     val updatedAt =
       get("updatedAt", DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) as? Timestamp
 
     return AppUpdateConfig(
       versionCode = remoteVersionCode,
-      versionLabel = versionLabel,
+      versionLabel = versionLabel.ifBlank { "v$remoteVersionCode" },
       apkUrl = apkUrl.ifBlank { OneClickLinks.DEFAULT_APK_UPDATE_URL },
       releaseNotes = releaseNotes,
       updatedAt = updatedAt,
@@ -395,6 +415,126 @@ class NoticeAndUpdateRepository(private val firestore: FirebaseFirestore?) {
   }
 
   companion object {
+    internal fun mergeUpdateConfigs(
+      apiConfig: AppUpdateConfig?,
+      firestoreConfig: AppUpdateConfig?,
+    ): AppUpdateConfig? {
+      return when {
+        apiConfig == null -> firestoreConfig
+        firestoreConfig == null ->
+          apiConfig.copy(apkUrl = apiConfig.apkUrl.ifBlank { OneClickLinks.DEFAULT_APK_UPDATE_URL })
+        apiConfig.versionCode > firestoreConfig.versionCode ->
+          apiConfig.copy(
+            apkUrl = apiConfig.apkUrl.ifBlank { firestoreConfig.apkUrl }.ifBlank {
+              OneClickLinks.DEFAULT_APK_UPDATE_URL
+            },
+            releaseNotes = apiConfig.releaseNotes.ifBlank { firestoreConfig.releaseNotes },
+          )
+        firestoreConfig.versionCode > apiConfig.versionCode ->
+          firestoreConfig.copy(
+            apkUrl = firestoreConfig.apkUrl.ifBlank { apiConfig.apkUrl }.ifBlank {
+              OneClickLinks.DEFAULT_APK_UPDATE_URL
+            },
+            releaseNotes = firestoreConfig.releaseNotes.ifBlank { apiConfig.releaseNotes },
+          )
+        else ->
+          apiConfig.copy(
+            versionLabel = apiConfig.versionLabel.ifBlank { firestoreConfig.versionLabel },
+            apkUrl = apiConfig.apkUrl.ifBlank { firestoreConfig.apkUrl }.ifBlank {
+              OneClickLinks.DEFAULT_APK_UPDATE_URL
+            },
+            releaseNotes = apiConfig.releaseNotes.ifBlank { firestoreConfig.releaseNotes },
+            updatedAt = firestoreConfig.updatedAt ?: apiConfig.updatedAt,
+          )
+      }
+    }
+
+    internal fun parseAppUpdateApiJson(rawJson: String): AppUpdateConfig? {
+      val root = runCatching { JSONObject(rawJson) }.getOrNull() ?: return null
+      if (root.optBoolean("draft", false) || root.optBoolean("prerelease", false)) return null
+      if (root.has("ok") && !root.optBoolean("ok", true)) return null
+      if (root.has("success") && !root.optBoolean("success", true)) return null
+
+      val payload =
+        listOf("data", "update", "release", "customer", "app", "android")
+          .firstNotNullOfOrNull { key -> root.optJSONObject(key) }
+          ?: root
+
+      if (payload.optBoolean("draft", false) || payload.optBoolean("prerelease", false)) return null
+      if (payload.has("active") && !payload.optBoolean("active", true)) return null
+      if (payload.has("enabled") && !payload.optBoolean("enabled", true)) return null
+
+      val explicitCode =
+        listOf(
+            "versionCode",
+            "version_code",
+            "latestVersionCode",
+            "latest_version_code",
+            "buildNumber",
+            "build_number",
+            "build",
+            "code",
+          )
+          .firstNotNullOfOrNull { key -> parseJsonPositiveInt(payload, key) }
+
+      val versionLabel =
+        listOf(
+            "versionName",
+            "version_name",
+            "versionLabel",
+            "version_label",
+            "latestVersion",
+            "latest_version",
+            "tag_name",
+            "tagName",
+            "version",
+          )
+          .firstNotNullOfOrNull { key ->
+            payload.optString(key, "").trim().takeIf { it.isNotBlank() && it != "null" }
+          }
+          .orEmpty()
+
+      val versionCode =
+        explicitCode
+          ?: parsePositiveVersionInt(versionLabel)
+          ?: parseJsonPositiveInt(payload, "version")
+          ?: return null
+
+      val directUrl =
+        listOf(
+            "apkUrl",
+            "apk_url",
+            "downloadUrl",
+            "download_url",
+            "latestApkUrl",
+            "latest_apk_url",
+            "installerUrl",
+            "installer_url",
+            "url",
+            "apk",
+          )
+          .firstNotNullOfOrNull { key ->
+            normalizeHttpsApkUrl(payload.optString(key, ""))
+          }
+
+      val resolvedApkUrl =
+        directUrl ?: extractApkUrlFromAssets(payload.optJSONArray("assets")).orEmpty()
+
+      val releaseNotes =
+        listOf("releaseNotes", "release_notes", "notes", "changelog", "body", "description", "message")
+          .firstNotNullOfOrNull { key ->
+            payload.optString(key, "").trim().takeIf { it.isNotBlank() && it != "null" }
+          }
+          .orEmpty()
+
+      return AppUpdateConfig(
+        versionCode = versionCode,
+        versionLabel = versionLabel.ifBlank { "v$versionCode" },
+        apkUrl = resolvedApkUrl,
+        releaseNotes = releaseNotes,
+      )
+    }
+
     internal fun parseGitHubReleaseJson(rawJson: String): AppUpdateConfig? {
       val json = runCatching { JSONObject(rawJson) }.getOrNull() ?: return null
       if (json.optBoolean("draft", false) || json.optBoolean("prerelease", false)) return null
@@ -403,26 +543,8 @@ class NoticeAndUpdateRepository(private val firestore: FirebaseFirestore?) {
       val match = Regex("""^v?(\d+)$""").matchEntire(tagName) ?: return null
       val versionCode = match.groupValues[1].toIntOrNull()?.takeIf { it > 0 } ?: return null
 
-      val assets = json.optJSONArray("assets")
-      var preferredApkUrl: String? = null
-      var fallbackApkUrl: String? = null
-      if (assets != null) {
-        for (i in 0 until assets.length()) {
-          val asset = assets.optJSONObject(i) ?: continue
-          val name = asset.optString("name").trim()
-          val url = asset.optString("browser_download_url").trim()
-          if (name.endsWith(".apk", ignoreCase = true) && url.startsWith("https://")) {
-            if (name.contains("latest", ignoreCase = true)) {
-              preferredApkUrl = url
-            } else if (fallbackApkUrl == null) {
-              fallbackApkUrl = url
-            }
-          }
-        }
-      }
-
       val resolvedApkUrl =
-        preferredApkUrl ?: fallbackApkUrl ?: OneClickLinks.DEFAULT_APK_UPDATE_URL
+        extractApkUrlFromAssets(json.optJSONArray("assets")) ?: OneClickLinks.DEFAULT_APK_UPDATE_URL
       val releaseNotes = json.optString("body").trim()
 
       return AppUpdateConfig(
@@ -431,6 +553,57 @@ class NoticeAndUpdateRepository(private val firestore: FirebaseFirestore?) {
         apkUrl = resolvedApkUrl,
         releaseNotes = releaseNotes,
       )
+    }
+
+    private fun extractApkUrlFromAssets(assets: JSONArray?): String? {
+      if (assets == null) return null
+      var preferredApkUrl: String? = null
+      var fallbackApkUrl: String? = null
+      for (i in 0 until assets.length()) {
+        val asset = assets.optJSONObject(i) ?: continue
+        val name = asset.optString("name").trim()
+        val url =
+          normalizeHttpsApkUrl(
+            asset.optString("downloadUrl").ifBlank { asset.optString("browser_download_url") }
+          )
+        if (name.endsWith(".apk", ignoreCase = true) && url != null) {
+          if (name.contains("latest", ignoreCase = true)) {
+            preferredApkUrl = url
+          } else if (fallbackApkUrl == null) {
+            fallbackApkUrl = url
+          }
+        }
+      }
+      return preferredApkUrl ?: fallbackApkUrl
+    }
+
+    private fun parseJsonPositiveInt(obj: JSONObject, key: String): Int? {
+      if (!obj.has(key) || obj.isNull(key)) return null
+      val raw = obj.opt(key) ?: return null
+      return when (raw) {
+        is Number -> raw.toInt().takeIf { it > 0 }
+        is String -> parsePositiveVersionInt(raw)
+        else -> null
+      }
+    }
+
+    private fun parsePositiveVersionInt(raw: String): Int? {
+      val trimmed = raw.trim()
+      if (trimmed.isEmpty() || trimmed.equals("null", ignoreCase = true)) return null
+      val exact = Regex("""^v?(\d+)$""", RegexOption.IGNORE_CASE).matchEntire(trimmed)
+      if (exact != null) {
+        return exact.groupValues[1].toIntOrNull()?.takeIf { it > 0 }
+      }
+      return null
+    }
+
+    private fun normalizeHttpsApkUrl(rawUrl: String): String? {
+      val trimmed = rawUrl.trim()
+      if (trimmed.isEmpty() || trimmed.equals("null", ignoreCase = true)) return null
+      if (trimmed.startsWith("/")) {
+        return "${OneClickLinks.WEBSITE_URL}$trimmed"
+      }
+      return trimmed.takeIf { it.startsWith("https://", ignoreCase = true) }
     }
   }
 }
