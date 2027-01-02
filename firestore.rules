@@ -23,6 +23,7 @@ service cloud.firestore {
     match /app_config/{docId} { allow read: if true; allow write: if isAdmin(); }
     match /service_notices/{docId} { allow read: if true; allow write: if isAdmin(); }
     match /area_outages/{areaId} { allow read: if true; allow write: if isAdmin(); }
+    match /live_tv_channels/{channelId} { allow read: if true; allow write: if isAdmin(); }
     match /plans/{planId} { allow read: if true; allow write: if isAdmin(); }
 
     // 3. Customers & Subcollections (Strict Owner Isolation + Admin Full Access)

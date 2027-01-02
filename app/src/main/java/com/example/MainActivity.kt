@@ -111,10 +111,12 @@ import com.example.ui.screens.RouterHelpAndReferralScreen
 import com.example.ui.screens.RouterPasswordChangerScreen
 import com.example.ui.screens.SmartCctvScreen
 import com.example.ui.screens.SupportTicketScreen
+import com.example.ui.screens.UlkaTvHubScreen
 import com.example.ui.screens.WifiRadarScreen
 import com.example.ui.support.SupportViewModel
 import com.example.ui.theme.OneClickFiberTheme
 import com.example.ui.tracker.InstallationTrackerViewModel
+import com.example.ui.ulkatv.UlkaTvViewModel
 import com.example.ui.wifi.WifiRadarViewModel
 import com.example.widget.ExpiryWidgetStorage
 import com.example.widget.OneClickExpiryWidgetProvider
@@ -135,6 +137,7 @@ enum class AppScreen {
   HELP_REFER,
   WIFI_RADAR,
   SMART_CCTV,
+  ULKA_TV,
   DASHBOARD,
   LOGIN,
   PROFILE,
@@ -466,6 +469,21 @@ class MainActivity : ComponentActivity() {
           )
         val wifiRadarUiState by wifiRadarViewModel.uiState.collectAsStateWithLifecycle()
 
+        val ulkaTvViewModel: UlkaTvViewModel =
+          viewModel(
+            factory =
+              viewModelFactory {
+                initializer { UlkaTvViewModel(appInstance) }
+              }
+          )
+        val ulkaTvUiState by ulkaTvViewModel.uiState.collectAsStateWithLifecycle()
+
+        LaunchedEffect(lifecycleOwner) {
+          lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            ulkaTvViewModel.refreshAppInstallStatus(appInstance)
+          }
+        }
+
         LaunchedEffect(paymentGatewaysConfig) {
           bookingViewModel.applyGatewayConfig(paymentGatewaysConfig)
           plansViewModel.applyGatewayConfig(paymentGatewaysConfig)
@@ -510,6 +528,16 @@ class MainActivity : ComponentActivity() {
             session = activeSession,
             prefillName = dashboardUiState.summary.customerName,
           )
+        }
+
+        LaunchedEffect(activeSession, dashboardUiState.summary.customerDocId, dashboardUiState.summary.userId) {
+          val authUid = runCatching { FirebaseProvider.authOrNull(appInstance)?.currentUser?.uid }.getOrNull()
+          val uid =
+            authUid?.takeIf { it.isNotBlank() }
+              ?: dashboardUiState.summary.customerDocId.takeIf { it.isNotBlank() }
+              ?: dashboardUiState.summary.userId.takeIf { it.isNotBlank() }
+              ?: activeSession?.customerId
+          ulkaTvViewModel.bindCustomer(if (activeSession != null) uid else null)
         }
 
         LaunchedEffect(dashboardUiState.summary.customerName, activeSession) {
@@ -597,6 +625,7 @@ class MainActivity : ComponentActivity() {
           plansViewModel.clearSession()
           bookingViewModel.resetForm(preserveReferralCode = false)
           homeHubViewModel.clearSession()
+          ulkaTvViewModel.clearSession()
           loginViewModel.resetAll()
 
           // 5. Clear remote single-device session lock if this device still owns it
@@ -931,6 +960,7 @@ class MainActivity : ComponentActivity() {
             currentScreen == AppScreen.HELP_REFER -> "HELP_REFER"
             currentScreen == AppScreen.WIFI_RADAR -> "WIFI_RADAR"
             currentScreen == AppScreen.SMART_CCTV -> "SMART_CCTV"
+            currentScreen == AppScreen.ULKA_TV -> "ULKA_TV"
             currentScreen == AppScreen.PLANS || currentScreen == AppScreen.RENEW -> "PLANS"
             currentScreen == AppScreen.DASHBOARD && activeSession != null -> "DASHBOARD"
             currentScreen == AppScreen.LOGIN -> "LOGIN"
@@ -942,6 +972,7 @@ class MainActivity : ComponentActivity() {
 
         val currentTab = when (currentScreen) {
           AppScreen.PLANS, AppScreen.RENEW -> AppBottomTab.PLANS
+          AppScreen.ULKA_TV -> AppBottomTab.LIVE_TV
           AppScreen.VIEW_BILL, AppScreen.TRACKER -> AppBottomTab.BILLS
           AppScreen.SUPPORT, AppScreen.SPEED_TEST, AppScreen.ROUTER_PASSWORD -> AppBottomTab.SUPPORT
           AppScreen.DASHBOARD, AppScreen.LOGIN, AppScreen.PROFILE -> AppBottomTab.ACCOUNT
@@ -970,6 +1001,7 @@ class MainActivity : ComponentActivity() {
             "VIEW_BILL" -> customerLogTracker.logScreenView("View Bill", "Viewing View Bill")
             "WIFI_RADAR" -> customerLogTracker.logScreenView("Wi-Fi Radar", "Viewing Wi-Fi Radar")
             "SMART_CCTV" -> customerLogTracker.logScreenView("Smart CCTV & DVR", "Viewing Smart CCTV Live Wall")
+            "ULKA_TV" -> customerLogTracker.logScreenView("ULKA TV Hub", "Viewing ULKA TV & Live Channels Hub")
             "SPEED_TEST" -> customerLogTracker.logScreenView("Ookla Speed Test", "Running Ookla Speed Test")
             "ROUTER_PASSWORD" ->
               customerLogTracker.logScreenView("Wi-Fi Password Changer", "Opening Router Admin Page")
@@ -1013,6 +1045,10 @@ class MainActivity : ComponentActivity() {
                 when (tab) {
                   AppBottomTab.HOME -> setCurrentScreen(AppScreen.HOME)
                   AppBottomTab.PLANS -> openPlans(isRenewal = false, from = currentScreen)
+                  AppBottomTab.LIVE_TV -> {
+                    setPreviousScreen(currentScreen)
+                    setCurrentScreen(AppScreen.ULKA_TV)
+                  }
                   AppBottomTab.BILLS -> openViewBill(currentScreen, subTab = 0)
                   AppBottomTab.SUPPORT -> openSupport(currentScreen)
                   AppBottomTab.ACCOUNT -> {
@@ -1350,6 +1386,32 @@ class MainActivity : ComponentActivity() {
                     onDeleteCamera = dashboardViewModel::deleteCctvCamera,
                     onClearCctvError = dashboardViewModel::clearCctvError,
                     onBackClick = ::navigateBack,
+                  )
+                }
+
+                "ULKA_TV" -> {
+                  UlkaTvHubScreen(
+                    uiState = ulkaTvUiState,
+                    activeSession = activeSession,
+                    customerSummary = dashboardUiState.summary,
+                    onBackClick = ::navigateBack,
+                    onLoginClick = {
+                      pendingPostLoginScreenName = AppScreen.ULKA_TV.name
+                      setPreviousScreen(AppScreen.ULKA_TV)
+                      loginViewModel.resetAll()
+                      setCurrentScreen(AppScreen.LOGIN)
+                    },
+                    onRequestActivationClick = {
+                      ulkaTvViewModel.requestUlkaTvActivation(
+                        session = activeSession,
+                        summary = dashboardUiState.summary,
+                      )
+                    },
+                    onClearActivationFeedback = ulkaTvViewModel::clearActivationFeedback,
+                    onSelectCategory = ulkaTvViewModel::selectCategory,
+                    onSelectChannel = ulkaTvViewModel::selectChannel,
+                    onStepChannel = ulkaTvViewModel::stepChannel,
+                    onRefreshInstallStatus = { ulkaTvViewModel.refreshAppInstallStatus(appInstance) },
                   )
                 }
 
@@ -1801,6 +1863,10 @@ class MainActivity : ComponentActivity() {
                           openPlans(isRenewal = true, from = AppScreen.HOME, initialTab = 0)
                         "IPTV", "IPTV_PLANS", "OTT" ->
                           openPlans(isRenewal = false, from = AppScreen.HOME, initialTab = 1)
+                        "ULKA", "ULKA_TV", "LIVE_TV", "TV" -> {
+                          setPreviousScreen(AppScreen.HOME)
+                          setCurrentScreen(AppScreen.ULKA_TV)
+                        }
                         "SUPPORT", "COMPLAINT", "TICKET" ->
                           openSupport(AppScreen.HOME)
                         "VIEW_BILL", "BILL", "RECEIPT", "INVOICE" ->
@@ -1949,6 +2015,12 @@ class MainActivity : ComponentActivity() {
                     onOpenCctvScreenClick = {
                       setPreviousScreen(AppScreen.HOME)
                       setCurrentScreen(AppScreen.SMART_CCTV)
+                    },
+                    isUlkaTvActive = dashboardUiState.summary.isUlkaTvActive,
+                    liveTvChannelCount = ulkaTvUiState.channels.size,
+                    onOpenUlkaTvHubClick = {
+                      setPreviousScreen(AppScreen.HOME)
+                      setCurrentScreen(AppScreen.ULKA_TV)
                     },
                   )
                 }

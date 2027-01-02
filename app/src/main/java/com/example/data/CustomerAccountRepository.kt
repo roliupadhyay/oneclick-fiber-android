@@ -228,6 +228,11 @@ class CustomerAccountRepository(
       kycIdFrontUrl = customer?.kycIdFrontUrl.orEmpty(),
       kycIdBackUrl = customer?.kycIdBackUrl.orEmpty(),
       kycSubmittedAt = customer?.kycSubmittedAt,
+      ulkaTvStatus = customer?.ulkaTvStatus.orEmpty(),
+      ulkaTvActive = customer?.ulkaTvActive ?: false,
+      ulkaSubscriberId = customer?.ulkaSubscriberId.orEmpty(),
+      ulkaBoxMac = customer?.ulkaBoxMac.orEmpty(),
+      ulkaTvPlanName = customer?.ulkaTvPlanName.orEmpty(),
     )
   }
 
@@ -254,6 +259,11 @@ class CustomerAccountRepository(
     val kycIdFrontUrl: String = "",
     val kycIdBackUrl: String = "",
     val kycSubmittedAt: Date? = null,
+    val ulkaTvStatus: String = "",
+    val ulkaTvActive: Boolean = false,
+    val ulkaSubscriberId: String = "",
+    val ulkaBoxMac: String = "",
+    val ulkaTvPlanName: String = "",
   )
 
   companion object {
@@ -316,6 +326,61 @@ class CustomerAccountRepository(
         firstNonBlank("kycIdBackUrl", "idBackUrl", "id_back_url")
           .ifBlank { (kycMap?.get("idBackUrl") as? String)?.trim().orEmpty() }
       val kycSubmittedAt = parseDate("kycSubmittedAt", "kyc_submitted_at")
+      val ulkaMap =
+        (data["ulkaTv"] as? Map<*, *>)
+          ?: (data["ulka_tv"] as? Map<*, *>)
+          ?: (data["iptv"] as? Map<*, *>)
+      fun ulkaString(vararg keys: String): String {
+        val direct = firstNonBlank(*keys)
+        if (direct.isNotBlank()) return direct
+        if (ulkaMap != null) {
+          for (key in keys) {
+            val nested = ulkaMap[key]?.toString()?.trim().orEmpty()
+            if (nested.isNotBlank()) return nested
+          }
+        }
+        return ""
+      }
+      val ulkaTvStatus =
+        ulkaString("ulkaTvStatus", "ulka_tv_status", "ulkaStatus", "ulka_status", "iptvStatus", "iptv_status", "status")
+          .takeIf { it.isNotBlank() && firstNonBlank("ulkaTvStatus", "ulka_tv_status", "ulkaStatus", "ulka_status", "iptvStatus", "iptv_status").isNotBlank() || ulkaMap?.get("status") != null }
+          .orEmpty()
+      val ulkaTvActiveRaw =
+        data["ulkaTvActive"] ?: data["ulka_tv_active"] ?: data["iptvActive"] ?: ulkaMap?.get("active") ?: ulkaMap?.get("isActive")
+      val ulkaTvActive =
+        when (ulkaTvActiveRaw) {
+          is Boolean -> ulkaTvActiveRaw
+          is String -> ulkaTvActiveRaw.trim().equals("true", ignoreCase = true) || ulkaTvActiveRaw.trim().equals("active", ignoreCase = true)
+          else -> false
+        }
+      val ulkaSubscriberId =
+        ulkaString(
+          "ulkaSubscriberId",
+          "ulka_subscriber_id",
+          "ulkaId",
+          "ulka_id",
+          "iptvSubscriberId",
+          "iptv_subscriber_id",
+          "stbSubscriberId",
+        )
+      val ulkaBoxMac =
+        ulkaString(
+          "ulkaBoxMac",
+          "ulka_box_mac",
+          "boxMac",
+          "box_mac",
+          "stbMac",
+          "stb_mac",
+          "iptvMac",
+          "iptv_mac",
+        )
+      val ulkaTvPlanName =
+        ulkaString("ulkaTvPlan", "ulka_tv_plan", "ulkaPlanName", "iptvPlanName", "iptv_plan", "planName")
+          .takeIf {
+            firstNonBlank("ulkaTvPlan", "ulka_tv_plan", "ulkaPlanName", "iptvPlanName", "iptv_plan").isNotBlank() ||
+              ulkaMap?.get("planName") != null
+          }
+          .orEmpty()
 
       return CustomerDocInfo(
         docId = docId,
@@ -335,6 +400,11 @@ class CustomerAccountRepository(
         kycIdFrontUrl = kycIdFrontUrl,
         kycIdBackUrl = kycIdBackUrl,
         kycSubmittedAt = kycSubmittedAt,
+        ulkaTvStatus = ulkaTvStatus,
+        ulkaTvActive = ulkaTvActive,
+        ulkaSubscriberId = ulkaSubscriberId,
+        ulkaBoxMac = ulkaBoxMac,
+        ulkaTvPlanName = ulkaTvPlanName,
       )
     }
   }

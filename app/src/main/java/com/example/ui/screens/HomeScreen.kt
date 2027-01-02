@@ -250,6 +250,9 @@ fun OneClickHomeScreen(
   onDeleteCctvCamera: (cameraId: String) -> Unit = {},
   onClearCctvError: () -> Unit = {},
   onOpenCctvScreenClick: () -> Unit = {},
+  isUlkaTvActive: Boolean = false,
+  liveTvChannelCount: Int = 0,
+  onOpenUlkaTvHubClick: () -> Unit = {},
   modifier: Modifier = Modifier,
 ) {
   val context = LocalContext.current
@@ -501,6 +504,13 @@ fun OneClickHomeScreen(
                 onOpenCctvScreenClick = onOpenCctvScreenClick,
               )
             }
+
+            // Dedicated ULKA TV & Live Channels Hub Entry Card (Visible to all visitors & subscribers)
+            UlkaTvHomeEntryCard(
+              isUlkaActive = isUlkaTvActive || customerSummary.isUlkaTvActive,
+              liveChannelCount = liveTvChannelCount,
+              onOpenHubClick = onOpenUlkaTvHubClick,
+            )
 
             // 4-Column Compact Quick Grid (White Rounded Tiles with Colored Icons)
             MyJioQuickGridSection(

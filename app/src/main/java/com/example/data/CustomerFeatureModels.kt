@@ -36,9 +36,25 @@ data class CustomerAccountSummary(
   val kycIdFrontUrl: String = "",
   val kycIdBackUrl: String = "",
   val kycSubmittedAt: Date? = null,
+  val ulkaTvStatus: String = "",
+  val ulkaTvActive: Boolean = false,
+  val ulkaSubscriberId: String = "",
+  val ulkaBoxMac: String = "",
+  val ulkaTvPlanName: String = "",
 ) {
   val hasActiveOrPastPlan: Boolean
     get() = activePlanName.isNotBlank() || expiryDate != null || speedMbps > 0
+
+  val normalizedUlkaTvStatus: String
+    get() = ulkaTvStatus.trim().lowercase(java.util.Locale.US)
+
+  val isUlkaTvActive: Boolean
+    get() =
+      ulkaTvActive ||
+        normalizedUlkaTvStatus in setOf("active", "activated", "enabled", "live", "subscribed")
+
+  val ulkaTvStatusLabel: String
+    get() = if (isUlkaTvActive) "Active" else "Not Activated"
 
   val normalizedKycStatus: String
     get() = kycStatus.trim().lowercase(java.util.Locale.US)
