@@ -75,49 +75,67 @@ class CustomerAccountRepository(
       val registrations = mutableListOf<ListenerRegistration>()
 
       if (cid.isNotBlank()) {
-        val docReg =
-          db.collection(BookingRepository.COLLECTION_CUSTOMERS)
-            .document(cid)
-            .addSnapshotListener { snapshot, error ->
-              if (error != null) {
-                handleFirestoreError(
-                  error,
-                  OperationType.GET,
-                  "${BookingRepository.COLLECTION_CUSTOMERS}/$cid",
-                )
-                return@addSnapshotListener
+        try {
+          val docReg =
+            db.collection(BookingRepository.COLLECTION_CUSTOMERS)
+              .document(cid)
+              .addSnapshotListener { snapshot, error ->
+                try {
+                  if (error != null) {
+                    handleFirestoreError(
+                      error,
+                      OperationType.GET,
+                      "${BookingRepository.COLLECTION_CUSTOMERS}/$cid",
+                    )
+                    return@addSnapshotListener
+                  }
+                  val parsed =
+                    snapshot
+                      ?.takeIf { it.exists() && BookingRepository.documentBelongsToSession(it.data, session) }
+                      ?.toCustomerDocInfoOrNull()
+                  matches[-1] = parsed
+                  trySend(matches.entries.sortedBy { it.key }.firstOrNull { it.value != null }?.value)
+                } catch (_: Throwable) {
+                  trySend(matches.entries.sortedBy { it.key }.firstOrNull { it.value != null }?.value)
+                }
               }
-              val parsed =
-                snapshot
-                  ?.takeIf { it.exists() && BookingRepository.documentBelongsToSession(it.data, session) }
-                  ?.toCustomerDocInfoOrNull()
-              matches[-1] = parsed
-              trySend(matches.entries.sortedBy { it.key }.firstOrNull { it.value != null }?.value)
-            }
-        registrations.add(docReg)
+          registrations.add(docReg)
+        } catch (_: Throwable) {
+          trySend(null)
+        }
       }
 
       filters.forEachIndexed { index, (field, value) ->
-        val reg =
-          db.collection(BookingRepository.COLLECTION_CUSTOMERS)
-            .whereEqualTo(field, value)
-            .limit(5)
-            .addSnapshotListener { snapshot, error ->
-              if (error != null) {
-                handleFirestoreError(error, OperationType.LIST, BookingRepository.COLLECTION_CUSTOMERS)
-                return@addSnapshotListener
+        try {
+          val reg =
+            db.collection(BookingRepository.COLLECTION_CUSTOMERS)
+              .whereEqualTo(field, value)
+              .limit(5)
+              .addSnapshotListener { snapshot, error ->
+                try {
+                  if (error != null) {
+                    handleFirestoreError(error, OperationType.LIST, BookingRepository.COLLECTION_CUSTOMERS)
+                    return@addSnapshotListener
+                  }
+                  val parsed =
+                    snapshot?.documents
+                      ?.filter { BookingRepository.documentBelongsToSession(it.data, session) }
+                      ?.firstNotNullOfOrNull { it.toCustomerDocInfoOrNull() }
+                  matches[index] = parsed
+                  trySend(matches.entries.sortedBy { it.key }.firstOrNull { it.value != null }?.value)
+                } catch (_: Throwable) {
+                  trySend(matches.entries.sortedBy { it.key }.firstOrNull { it.value != null }?.value)
+                }
               }
-              val parsed =
-                snapshot?.documents
-                  ?.filter { BookingRepository.documentBelongsToSession(it.data, session) }
-                  ?.firstNotNullOfOrNull { it.toCustomerDocInfoOrNull() }
-              matches[index] = parsed
-              trySend(matches.entries.sortedBy { it.key }.firstOrNull { it.value != null }?.value)
-            }
-        registrations.add(reg)
+          registrations.add(reg)
+        } catch (_: Throwable) {
+          // Keep remaining listeners active safely
+        }
       }
 
-      awaitClose { registrations.forEach { it.remove() } }
+      awaitClose {
+        registrations.forEach { reg -> runCatching { reg.remove() } }
+      }
     }
 
   private fun buildSummary(

@@ -139,14 +139,22 @@ class CustomerLoginViewModel(
     val currentMode = _uiState.value.loginMode
     val sanitized =
       if (currentMode == CustomerLoginMode.MOBILE) {
-        value.filter(Char::isDigit).take(10)
+        val digits = value.filter(Char::isDigit)
+        if (digits.length > 10) {
+          OtpAuthClient.extractIndianMobile10(digits).ifBlank { digits.takeLast(10) }
+        } else {
+          digits
+        }
       } else {
         value.trimStart()
       }
     _uiState.update { state ->
       val isReady =
-        if (currentMode == CustomerLoginMode.MOBILE) sanitized.length == 10
-        else sanitized.length >= 2
+        if (currentMode == CustomerLoginMode.MOBILE) {
+          OtpAuthClient.normalizeIndianPhoneE164(sanitized).isNotEmpty()
+        } else {
+          sanitized.length >= 2
+        }
       val nextBadge =
         when {
           sanitized.isEmpty() && !state.identifierFocused -> VerificationBadgeState.IDLE
@@ -212,8 +220,11 @@ class CustomerLoginViewModel(
     val validationError =
       when (state.loginMode) {
         CustomerLoginMode.MOBILE -> {
-          val digits = cleanIdentifier.filter(Char::isDigit)
-          if (digits.length != 10) "Please enter a valid 10-digit registered mobile number." else null
+          if (OtpAuthClient.normalizeIndianPhoneE164(cleanIdentifier).isEmpty()) {
+            "Please enter a valid 10-digit Indian mobile number."
+          } else {
+            null
+          }
         }
         CustomerLoginMode.USER_ID -> {
           if (cleanIdentifier.length < 2) "Please enter your Customer User ID." else null

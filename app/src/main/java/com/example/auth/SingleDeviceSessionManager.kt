@@ -245,42 +245,58 @@ object SingleDeviceSessionManager {
 
     // 1. Direct document listener: customers/{userId}
     if (directDocId != null) {
-      val reg =
-        db.collection(BookingRepository.COLLECTION_CUSTOMERS)
-          .document(directDocId)
-          .addSnapshotListener { snapshot, error ->
-            if (error != null) {
-              Log.w(TAG, "Direct session doc listener error: ${com.example.security.PiiRedactor.redact(error.message)}")
-              return@addSnapshotListener
+      try {
+        val reg =
+          db.collection(BookingRepository.COLLECTION_CUSTOMERS)
+            .document(directDocId)
+            .addSnapshotListener { snapshot, error ->
+              try {
+                if (error != null) {
+                  Log.w(TAG, "Direct session doc listener error: ${com.example.security.PiiRedactor.redact(error.message)}")
+                  return@addSnapshotListener
+                }
+                if (snapshot != null) {
+                  recordDoc(snapshot, isDirectUserIdDoc = true)
+                }
+              } catch (t: Throwable) {
+                Log.w(TAG, "Direct session callback skipped safely: ${com.example.security.PiiRedactor.redact(t.message)}")
+              }
             }
-            if (snapshot != null) {
-              recordDoc(snapshot, isDirectUserIdDoc = true)
-            }
-          }
-      registrations.add(reg)
+        registrations.add(reg)
+      } catch (t: Throwable) {
+        Log.w(TAG, "Direct session listener skipped safely: ${com.example.security.PiiRedactor.redact(t.message)}")
+      }
     }
 
     // 2. Query listeners for any existing customer doc matched by userId/username/mobile/email
     val filters = buildCustomerQueryFilters(session)
     filters.forEach { (field, value) ->
-      val reg =
-        db.collection(BookingRepository.COLLECTION_CUSTOMERS)
-          .whereEqualTo(field, value)
-          .limit(5)
-          .addSnapshotListener { snapshot, error ->
-            if (error != null) {
-              Log.w(TAG, "Query session listener error ($field): ${com.example.security.PiiRedactor.redact(error.message)}")
-              return@addSnapshotListener
+      try {
+        val reg =
+          db.collection(BookingRepository.COLLECTION_CUSTOMERS)
+            .whereEqualTo(field, value)
+            .limit(5)
+            .addSnapshotListener { snapshot, error ->
+              try {
+                if (error != null) {
+                  Log.w(TAG, "Query session listener error ($field): ${com.example.security.PiiRedactor.redact(error.message)}")
+                  return@addSnapshotListener
+                }
+                snapshot?.documents?.forEach { doc ->
+                  recordDoc(doc, isDirectUserIdDoc = doc.id == directDocId)
+                }
+              } catch (t: Throwable) {
+                Log.w(TAG, "Query session callback skipped safely ($field): ${com.example.security.PiiRedactor.redact(t.message)}")
+              }
             }
-            snapshot?.documents?.forEach { doc ->
-              recordDoc(doc, isDirectUserIdDoc = doc.id == directDocId)
-            }
-          }
-      registrations.add(reg)
+        registrations.add(reg)
+      } catch (t: Throwable) {
+        Log.w(TAG, "Query session listener skipped safely ($field): ${com.example.security.PiiRedactor.redact(t.message)}")
+      }
     }
 
     awaitClose {
-      registrations.forEach { it.remove() }
+      registrations.forEach { reg -> runCatching { reg.remove() } }
     }
   }
 
