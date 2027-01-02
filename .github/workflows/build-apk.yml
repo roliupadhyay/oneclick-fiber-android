@@ -60,13 +60,16 @@ jobs:
       - name: Set build version from GitHub run number (100+ offset)
         id: version
         run: |
-          RUN_NUM="${{ github.run_number }}"
+          RUN_NUM="${GITHUB_RUN_NUMBER:-${{ github.run_number }}}"
           if [ -z "$RUN_NUM" ] || [ "$RUN_NUM" -lt 1 ]; then
             RUN_NUM=1
           fi
-          NEXT_INDEX=$((100 + RUN_NUM))
-          echo "next_index=$NEXT_INDEX" >> "$GITHUB_OUTPUT"
-          echo "Build version: v$NEXT_INDEX (versionCode=$NEXT_INDEX, run_number=$RUN_NUM)"
+          VERSION_CODE=$((100 + RUN_NUM))
+          VERSION_NAME="v${RUN_NUM}"
+          echo "run_number=$RUN_NUM" >> "$GITHUB_OUTPUT"
+          echo "version_code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
+          echo "version_name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
+          echo "Build version: $VERSION_NAME (versionCode=$VERSION_CODE, run_number=$RUN_NUM)"
 
       - name: Prepare release signing keystore
         id: signing
@@ -177,7 +180,8 @@ jobs:
       - name: Build signed release APK
         working-directory: ${{ steps.project.outputs.dir }}
         env:
-          NEXT_INDEX: ${{ steps.version.outputs.next_index }}
+          VERSION_CODE: ${{ steps.version.outputs.version_code }}
+          VERSION_NAME: ${{ steps.version.outputs.version_name }}
           GRADLE_VERSION: ${{ steps.project.outputs.gradle_version }}
         run: |
           if [ ! -f "./gradlew" ] || [ ! -f "./gradle/wrapper/gradle-wrapper.jar" ]; then
@@ -186,13 +190,14 @@ jobs:
           fi
           chmod +x ./gradlew
           ./gradlew assembleRelease \
-            -PAPP_VERSION_CODE="$NEXT_INDEX" \
-            -PAPP_VERSION_NAME="v$NEXT_INDEX" \
+            -PversionCode="$VERSION_CODE" \
+            -PversionName="$VERSION_NAME" \
             --stacktrace
 
       - name: Prepare & verify release APK files
         env:
-          NEXT_INDEX: ${{ steps.version.outputs.next_index }}
+          VERSION_CODE: ${{ steps.version.outputs.version_code }}
+          VERSION_NAME: ${{ steps.version.outputs.version_name }}
           PROJECT_DIR: ${{ steps.project.outputs.dir }}
         run: |
           APK_SOURCE=$(find "$PROJECT_DIR/app/build/outputs/apk/release" -name "*.apk" | head -n 1)
@@ -201,7 +206,7 @@ jobs:
             exit 1
           fi
           mkdir -p release-apks
-          VERSIONED_APK="release-apks/OneClickFiber-v${NEXT_INDEX}.apk"
+          VERSIONED_APK="release-apks/OneClickFiber-${VERSION_NAME}.apk"
           LATEST_APK="release-apks/OneClickFiber-latest.apk"
           cp "$APK_SOURCE" "$VERSIONED_APK"
 
@@ -242,8 +247,8 @@ jobs:
             exit 1
           fi
 
-          if [ "$ACTUAL_CODE" != "$NEXT_INDEX" ] || [ "$ACTUAL_NAME" != "v${NEXT_INDEX}" ]; then
-            echo "ERROR: Built APK version mismatch! Expected versionCode=$NEXT_INDEX versionName=v$NEXT_INDEX, got versionCode=$ACTUAL_CODE versionName=$ACTUAL_NAME"
+          if [ "$ACTUAL_CODE" != "$VERSION_CODE" ] || [ "$ACTUAL_NAME" != "$VERSION_NAME" ]; then
+            echo "ERROR: Built APK version mismatch! Expected versionCode=$VERSION_CODE versionName=$VERSION_NAME, got versionCode=$ACTUAL_CODE versionName=$ACTUAL_NAME"
             exit 1
           fi
           echo "Verified APK manifest: versionCode=$ACTUAL_CODE, versionName=$ACTUAL_NAME"
@@ -254,35 +259,38 @@ jobs:
       - name: Upload APK build artifact
         uses: actions/upload-artifact@v4
         with:
-          name: OneClickFiber-v${{ steps.version.outputs.next_index }}
+          name: OneClickFiber-v${{ github.run_number }}
           path: release-apks/*.apk
 
       - name: Publish versioned GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v${{ steps.version.outputs.next_index }}
-          name: v${{ steps.version.outputs.next_index }}
+          tag_name: v${{ github.run_number }}
+          name: v${{ github.run_number }}
           body: |
             Pure native Kotlin + Jetpack Compose Android release (`com.oneclick.customer`).
-            - Version: `v${{ steps.version.outputs.next_index }}` (code `${{ steps.version.outputs.next_index }}`)
+            - Version: `v${{ github.run_number }}` (code `${{ steps.version.outputs.version_code }}`)
             - Firebase project: `oneclick-internet` (`(default)` Firestore DB)
           files: |
-            release-apks/OneClickFiber-v${{ steps.version.outputs.next_index }}.apk
+            release-apks/OneClickFiber-v${{ github.run_number }}.apk
             release-apks/OneClickFiber-latest.apk
           generate_release_notes: false
 
       - name: Notify customers about new APK release
         env:
-          NEXT_INDEX: ${{ steps.version.outputs.next_index }}
+          NEXT_INDEX: ${{ steps.version.outputs.version_code }}
+          VERSION_NAME: ${{ steps.version.outputs.version_name }}
           NOTIFY_URL: https://oneclickinternetbroadbandservices.com
         run: |
           PAYLOAD=$(jq -n \
-            --arg version "$NEXT_INDEX" \
+            --arg version "$VERSION_NAME" \
+            --argjson versionCode "$NEXT_INDEX" \
             '{
               topic: "all_customers",
-              title: ("🚀 New OneClick Fiber Update (v" + $version + ")"),
+              title: ("🚀 New OneClick Fiber Update (" + $version + ")"),
               body: "Tap now to install the latest OneClick Fiber app update with faster speed & new features!",
-              type: "app_update"
+              type: "app_update",
+              versionCode: $versionCode
             }')
           echo "Sending update notification payload to $NOTIFY_URL:"
           echo "$PAYLOAD"
@@ -303,10 +311,10 @@ jobs:
           fi
           case "$HTTP_STATUS" in
             2[0-9][0-9])
-              echo "Successfully triggered customer update notification for v$NEXT_INDEX."
+              echo "Successfully triggered customer update notification for $VERSION_NAME (versionCode=$NEXT_INDEX)."
               ;;
             *)
-              echo "::warning::Update notification POST to $NOTIFY_URL returned HTTP $HTTP_STATUS (release APK v$NEXT_INDEX is already published)."
+              echo "::warning::Update notification POST to $NOTIFY_URL returned HTTP $HTTP_STATUS (release APK $VERSION_NAME / code $NEXT_INDEX is already published)."
               ;;
           esac
 

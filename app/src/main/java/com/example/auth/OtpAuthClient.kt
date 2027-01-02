@@ -1,18 +1,22 @@
 package com.example.auth
 
+import android.app.Activity
 import android.content.Context
+import android.content.ContextWrapper
 import android.util.Log
 import com.example.OneClickApplication
 import com.example.data.BookingRepository
 import com.example.firebase.FirebaseProvider
 import com.example.security.PiiRedactor
 import com.google.firebase.FirebaseException
+import com.google.firebase.FirebaseTooManyRequestsException
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.FirebaseAuthException
 import com.google.firebase.auth.FirebaseAuthInvalidCredentialsException
 import com.google.firebase.auth.PhoneAuthCredential
 import com.google.firebase.auth.PhoneAuthOptions
 import com.google.firebase.auth.PhoneAuthProvider
 import com.google.firebase.firestore.DocumentSnapshot
-import com.google.firebase.firestore.FieldValue
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -30,15 +34,14 @@ import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
 
 enum class OtpChannel(val apiKey: String, val label: String, val shortLabel: String) {
-  WHATSAPP("whatsapp", "WhatsApp OTP", "WhatsApp"),
-  SMS("sms", "SMS OTP (MSG91)", "SMS OTP"),
+  WHATSAPP("whatsapp", "SMS OTP", "SMS OTP"),
+  SMS("sms", "SMS OTP (Firebase)", "SMS OTP"),
   EMAIL("email", "Email OTP", "Email OTP"),
 }
 
 enum class OtpAuthProviderMode {
   FIREBASE_PHONE_AUTH,
-  BACKEND_FALLBACK,
-  LEGACY_SERVER,
+  EMAIL_BACKEND,
 }
 
 data class OtpSendResult(
@@ -48,8 +51,10 @@ data class OtpSendResult(
   val message: String,
   val customerName: String = "",
   val maskedMobile: String = "",
+  val maskedEmail: String = "",
   val resolvedUserId: String = "",
   val providerMode: OtpAuthProviderMode = OtpAuthProviderMode.FIREBASE_PHONE_AUTH,
+  val autoVerifiedSession: VerifiedCustomerSession? = null,
 )
 
 data class VerifiedCustomerSession(
@@ -73,30 +78,39 @@ internal class HttpStatusException(
 ) : IllegalStateException(message)
 
 internal sealed class FirebasePhoneDispatchResult {
-  data class CodeSent(val verificationId: String) : FirebasePhoneDispatchResult()
-  data object AutoVerified : FirebasePhoneDispatchResult()
+  data class CodeSent(
+    val verificationId: String,
+    val resendToken: PhoneAuthProvider.ForceResendingToken? = null,
+  ) : FirebasePhoneDispatchResult()
+
+  data class AutoVerified(val credential: PhoneAuthCredential) : FirebasePhoneDispatchResult()
+
   data class Failed(val reason: String) : FirebasePhoneDispatchResult()
 }
 
 /**
- * Handles customer login OTP delivery with:
- * 1. Strict Indian E.164 normalization (`+91XXXXXXXXXX`) for 10-digit/prefixed numbers.
- * 2. Primary Firebase Phone Auth (`PhoneAuthProvider`) dispatched on the Main thread.
- * 3. Automatic Backend OTP Fallback (`POST /api/auth/send-otp` & `POST /api/auth/verify-otp`)
- *    whenever Firebase Phone Auth fails or times out (e.g. sideloaded APKs / Play Integrity issues).
- * 4. Backward-compatible legacy fallback (`/api/customer-otp` + Firestore `otp_sessions`) only
- *    if `/api/auth/...` is unreachable or returns 404/405/5xx.
+ * Handles strict, tamper-proof customer OTP authentication:
+ * 1. SMS OTP via Firebase Phone Auth (`PhoneAuthProvider.verifyPhoneNumber` +
+ *    `FirebaseAuth.getInstance().signInWithCredential`) using strict `+91XXXXXXXXXX` E.164
+ *    normalization and the active `Activity`.
+ * 2. Verified Email OTP Alternate Flow via Cloudflare backend endpoints
+ *    (`POST /api/auth/customer-send-email-otp` & `POST /api/auth/customer-verify-email-otp`)
+ *    backed by Resend + SHA-256 `otp_sessions` (10-minute TTL, 5-attempt lockout) and Firebase
+ *    custom-token sign-in.
+ *
+ * Zero offline, random, mock, or client-side bypass OTPs are ever generated or accepted.
  */
 object OtpAuthClient {
   private const val TAG = "OtpAuthClient"
   const val BACKEND_BASE_URL = "https://oneclickinternetbroadbandservices.com"
-  const val BACKEND_SEND_OTP_ENDPOINT = "$BACKEND_BASE_URL/api/auth/send-otp"
-  const val BACKEND_VERIFY_OTP_ENDPOINT = "$BACKEND_BASE_URL/api/auth/verify-otp"
-  private const val CUSTOMER_OTP_ENDPOINT = "$BACKEND_BASE_URL/api/customer-otp"
+  const val EMAIL_SEND_OTP_ENDPOINT = "$BACKEND_BASE_URL/api/auth/customer-send-email-otp"
+  const val EMAIL_VERIFY_OTP_ENDPOINT = "$BACKEND_BASE_URL/api/auth/customer-verify-email-otp"
   private const val PHONE_AUTH_TIMEOUT_SEC = 60L
-  private const val PHONE_AUTH_DISPATCH_TIMEOUT_MS = 12_000L
+  private const val PHONE_AUTH_DISPATCH_TIMEOUT_MS = 25_000L
 
   private val INDIAN_E164_REGEX = Regex("^\\+91[6-9]\\d{9}$")
+  private val EMAIL_REGEX = Regex("^[a-zA-Z0-9._%+\\-]+@[a-zA-Z0-9.\\-]+\\.[a-zA-Z]{2,}$")
+  private val STRICT_6_DIGIT_OTP_REGEX = Regex("^\\d{6}$")
 
   @Volatile
   var lastVerificationId: String? = null
@@ -108,17 +122,49 @@ object OtpAuthClient {
   var lastNormalizedPhoneE164: String? = null
 
   @Volatile
-  var lastBackendSessionId: String? = null
+  var lastEmailAddress: String? = null
+
+  @Volatile
+  var lastEmailSessionId: String? = null
 
   @Volatile
   var lastAutoVerifiedUserId: String? = null
+
+  @Volatile
+  private var lastForceResendingToken: PhoneAuthProvider.ForceResendingToken? = null
+
+  @Volatile
+  private var lastResendPhoneE164: String? = null
+
+  @Volatile
+  private var lastPaymentVerificationId: String? = null
+
+  @Volatile
+  private var lastPaymentForceResendingToken: PhoneAuthProvider.ForceResendingToken? = null
+
+  @Volatile
+  private var lastPaymentPhoneE164: String? = null
+
+  @Volatile
+  private var paymentAutoVerified: Boolean = false
 
   fun clearPendingState() {
     lastVerificationId = null
     lastProviderMode = null
     lastNormalizedPhoneE164 = null
-    lastBackendSessionId = null
+    lastEmailAddress = null
+    lastEmailSessionId = null
     lastAutoVerifiedUserId = null
+    lastForceResendingToken = null
+    lastResendPhoneE164 = null
+    clearPendingPaymentState()
+  }
+
+  fun clearPendingPaymentState() {
+    lastPaymentVerificationId = null
+    lastPaymentForceResendingToken = null
+    lastPaymentPhoneE164 = null
+    paymentAutoVerified = false
   }
 
   /**
@@ -150,6 +196,17 @@ object OtpAuthClient {
     return if (INDIAN_E164_REGEX.matches(e164)) e164 else ""
   }
 
+  fun normalizeEmail(raw: String?): String = raw.orEmpty().trim().lowercase(Locale.US)
+
+  fun isValidEmail(raw: String?): Boolean {
+    val normalized = normalizeEmail(raw)
+    return normalized.isNotEmpty() && EMAIL_REGEX.matches(normalized)
+  }
+
+  fun isStrictSixDigitOtp(raw: String?): Boolean {
+    return STRICT_6_DIGIT_OTP_REGEX.matches(raw.orEmpty().trim())
+  }
+
   fun maskMobile(mobile: String): String {
     val digits = mobile.filter(Char::isDigit).takeLast(10)
     return if (digits.length >= 4) {
@@ -159,47 +216,50 @@ object OtpAuthClient {
     }
   }
 
-  internal fun buildBackendSendOtpPayload(
-    phoneE164: String,
-    mobile10: String,
+  fun maskEmail(email: String): String {
+    val normalized = normalizeEmail(email)
+    return if (normalized.contains("@")) PiiRedactor.maskEmail(normalized) else "your registered email"
+  }
+
+  internal fun resolveActiveActivity(context: Context, explicitActivity: Activity? = null): Activity? {
+    explicitActivity?.takeUnless { it.isFinishing || it.isDestroyed }?.let { return it }
+    var cursor: Context? = context
+    while (cursor is ContextWrapper) {
+      if (cursor is Activity && !cursor.isFinishing && !cursor.isDestroyed) {
+        return cursor
+      }
+      cursor = cursor.baseContext
+    }
+    return OneClickApplication.currentActivity?.takeUnless { it.isFinishing || it.isDestroyed }
+  }
+
+  internal fun buildSendEmailOtpPayload(
+    email: String,
     identifier: String,
     userId: String,
     customerName: String,
-    email: String,
-    channel: OtpChannel,
-    fallbackReason: String? = null,
   ): JSONObject =
     JSONObject().apply {
-      put("phone", phoneE164)
-      put("phoneE164", phoneE164)
-      put("mobile", mobile10)
+      if (email.isNotBlank()) put("email", email)
       put("identifier", identifier)
       if (userId.isNotBlank()) put("userId", userId)
       if (customerName.isNotBlank()) put("customerName", customerName)
-      if (email.isNotBlank()) put("email", email)
-      put("channel", channel.apiKey)
-      put("reason", "firebase_phone_auth_fallback")
-      if (!fallbackReason.isNullOrBlank()) {
-        put("fallbackReason", PiiRedactor.redact(fallbackReason).take(160))
-      }
+      put("channel", OtpChannel.EMAIL.apiKey)
     }
 
-  internal fun buildBackendVerifyOtpPayload(
-    phoneE164: String,
-    mobile10: String,
+  internal fun buildVerifyEmailOtpPayload(
+    email: String,
     identifier: String,
     otp: String,
     requestId: String?,
     sessionId: String?,
   ): JSONObject =
     JSONObject().apply {
-      if (phoneE164.isNotBlank()) {
-        put("phone", phoneE164)
-        put("phoneE164", phoneE164)
-      }
-      if (mobile10.isNotBlank()) put("mobile", mobile10)
+      val cleanOtp = otp.trim()
+      if (email.isNotBlank()) put("email", email)
       put("identifier", identifier)
-      put("otp", otp)
+      put("otp", cleanOtp)
+      put("code", cleanOtp)
       val effectiveSessionId = sessionId?.takeIf { it.isNotBlank() } ?: requestId?.takeIf { it.isNotBlank() }
       if (!effectiveSessionId.isNullOrBlank()) {
         put("requestId", effectiveSessionId)
@@ -207,68 +267,93 @@ object OtpAuthClient {
       }
     }
 
-  internal fun isExplicitOtpRejection(error: Throwable?): Boolean {
-    if (error == null) return false
-    if (error is HttpStatusException) {
-      return error.statusCode in listOf(400, 401, 403, 422, 429)
+  internal fun mapFirebaseVerificationError(error: Throwable?): String {
+    if (error is FirebaseAuthInvalidCredentialsException) {
+      return when (error.errorCode) {
+        "ERROR_SESSION_EXPIRED" ->
+          "This OTP code has expired. Please tap Resend OTP to receive a new 6-digit code."
+        "ERROR_INVALID_VERIFICATION_CODE" ->
+          "Incorrect 6-digit OTP code. Please check your SMS and try again."
+        "ERROR_INVALID_PHONE_NUMBER" ->
+          "Please enter a valid 10-digit Indian mobile number (+91)."
+        else ->
+          "Invalid or expired OTP code. Please check the code or tap Resend OTP."
+      }
     }
-    val msg = error.message.orEmpty()
-    return msg.contains("HTTP 400") ||
-      msg.contains("HTTP 401") ||
-      msg.contains("HTTP 403") ||
-      msg.contains("HTTP 422") ||
-      msg.contains("HTTP 429") ||
-      msg.contains("invalid", ignoreCase = true) ||
-      msg.contains("incorrect", ignoreCase = true) ||
-      msg.contains("wrong", ignoreCase = true) ||
-      msg.contains("expired", ignoreCase = true)
-  }
-
-  internal fun isMissingEndpointOrServerError(error: Throwable?): Boolean {
-    if (error == null) return false
-    if (error is HttpStatusException) {
-      return error.statusCode == 404 || error.statusCode == 405 || error.statusCode >= 500
+    if (error is FirebaseTooManyRequestsException) {
+      return "Too many SMS verification attempts right now. Please wait a few minutes or log in with Email OTP."
     }
-    return !isExplicitOtpRejection(error)
+    if (error is FirebaseAuthException) {
+      return when (error.errorCode) {
+        "ERROR_SESSION_EXPIRED" ->
+          "This OTP code has expired. Please tap Resend OTP to receive a new code."
+        "ERROR_QUOTA_EXCEEDED" ->
+          "SMS delivery quota temporarily reached. Please use Email OTP to log in."
+        "ERROR_APP_NOT_AUTHORIZED", "ERROR_MISSING_CLIENT_IDENTIFIER" ->
+          "SMS verification could not verify app integrity on this device. Please use Email OTP or install the official release APK."
+        "ERROR_CAPTCHA_CHECK_FAILED", "ERROR_WEB_CONTEXT_CANCELED" ->
+          "Verification check was cancelled. Please try again or use Email OTP."
+        else -> {
+          val msg = PiiRedactor.redact(error.localizedMessage ?: error.message)
+          msg.ifBlank { "SMS verification failed. Please retry or use Email OTP." }
+        }
+      }
+    }
+    val raw = PiiRedactor.redact(error?.localizedMessage ?: error?.message)
+    return when {
+      raw.contains("network", ignoreCase = true) ->
+        "Network error during OTP verification. Please check your internet connection."
+      raw.isNotBlank() -> raw
+      else -> "Incorrect or expired OTP. Please try again."
+    }
   }
 
   suspend fun lookupCustomer(context: Context, identifierInput: String): Result<FoundCustomerRecord> {
     val cleanInput = identifierInput.trim()
     if (cleanInput.isBlank()) {
       return Result.failure(
-        IllegalArgumentException("User Not Found. Please check your details, book a New Connection, or contact Support (+91 7208749934).")
+        IllegalArgumentException(
+          "User Not Found. Please check your details, book a New Connection, or contact Support (+91 7208749934)."
+        )
       )
     }
 
-    val db = FirebaseProvider.firestoreOrNull(context)
-      ?: return Result.failure(
-        IllegalStateException("User Not Found. Please check your details, book a New Connection, or contact Support (+91 7208749934).")
-      )
+    val db =
+      FirebaseProvider.firestoreOrNull(context)
+        ?: return Result.failure(
+          IllegalStateException(
+            "User Not Found. Please check your details, book a New Connection, or contact Support (+91 7208749934)."
+          )
+        )
 
     return try {
       val candidates = linkedMapOf<String, DocumentSnapshot>()
       val digitsOnly = cleanInput.filter(Char::isDigit)
-      val normalized10 = extractIndianMobile10(cleanInput).ifBlank {
-        if (digitsOnly.length >= 7) digitsOnly.takeLast(10) else ""
-      }
+      val normalized10 =
+        extractIndianMobile10(cleanInput).ifBlank {
+          if (digitsOnly.length >= 7) digitsOnly.takeLast(10) else ""
+        }
       val normalizedE164 = normalizeIndianPhoneE164(cleanInput)
       val isEmail = cleanInput.contains("@")
 
       val idFields = listOf("userId", "username", "subscriberId", "customerId")
-      val variants = listOf(cleanInput, cleanInput.uppercase(Locale.US), cleanInput.lowercase(Locale.US)).distinct()
+      val variants =
+        listOf(cleanInput, cleanInput.uppercase(Locale.US), cleanInput.lowercase(Locale.US)).distinct()
 
       for (variant in variants) {
         runCatching {
-          val docSnap = db.collection(BookingRepository.COLLECTION_CUSTOMERS).document(variant).get().await()
+          val docSnap =
+            db.collection(BookingRepository.COLLECTION_CUSTOMERS).document(variant).get().await()
           if (docSnap.exists()) candidates[docSnap.id] = docSnap
         }
         for (field in idFields) {
           runCatching {
-            val snap = db.collection(BookingRepository.COLLECTION_CUSTOMERS)
-              .whereEqualTo(field, variant)
-              .limit(5)
-              .get()
-              .await()
+            val snap =
+              db.collection(BookingRepository.COLLECTION_CUSTOMERS)
+                .whereEqualTo(field, variant)
+                .limit(5)
+                .get()
+                .await()
             snap.documents.forEach { candidates[it.id] = it }
           }
         }
@@ -287,11 +372,12 @@ object OtpAuthClient {
         for (phoneVal in phoneVariants) {
           for (field in listOf("mobile", "phone", "whatsapp", "mobile_no", "phone_number")) {
             runCatching {
-              val snap = db.collection(BookingRepository.COLLECTION_CUSTOMERS)
-                .whereEqualTo(field, phoneVal)
-                .limit(5)
-                .get()
-                .await()
+              val snap =
+                db.collection(BookingRepository.COLLECTION_CUSTOMERS)
+                  .whereEqualTo(field, phoneVal)
+                  .limit(5)
+                  .get()
+                  .await()
               snap.documents.forEach { candidates[it.id] = it }
             }
           }
@@ -300,27 +386,38 @@ object OtpAuthClient {
 
       if (isEmail) {
         runCatching {
-          val snap = db.collection(BookingRepository.COLLECTION_CUSTOMERS)
-            .whereEqualTo("email", cleanInput.lowercase(Locale.US))
-            .limit(5)
-            .get()
-            .await()
+          val snap =
+            db.collection(BookingRepository.COLLECTION_CUSTOMERS)
+              .whereEqualTo("email", cleanInput.lowercase(Locale.US))
+              .limit(5)
+              .get()
+              .await()
           snap.documents.forEach { candidates[it.id] = it }
         }
       }
 
       if (candidates.isEmpty()) {
         return Result.failure(
-          IllegalStateException("User Not Found. Please check your details, book a New Connection, or contact Support (+91 7208749934).")
+          IllegalStateException(
+            "User Not Found. Please check your details, book a New Connection, or contact Support (+91 7208749934)."
+          )
         )
       }
 
-      val doc = candidates.values.firstOrNull() ?: return Result.failure(
-        IllegalStateException("User Not Found. Please check your details, book a New Connection, or contact Support (+91 7208749934).")
-      )
-      val data = doc.data ?: return Result.failure(
-        IllegalStateException("User Not Found. Please check your details, book a New Connection, or contact Support (+91 7208749934).")
-      )
+      val doc =
+        candidates.values.firstOrNull()
+          ?: return Result.failure(
+            IllegalStateException(
+              "User Not Found. Please check your details, book a New Connection, or contact Support (+91 7208749934)."
+            )
+          )
+      val data =
+        doc.data
+          ?: return Result.failure(
+            IllegalStateException(
+              "User Not Found. Please check your details, book a New Connection, or contact Support (+91 7208749934)."
+            )
+          )
       val customerName =
         listOf("fullName", "customerName", "name")
           .firstNotNullOfOrNull { data[it]?.toString()?.trim()?.takeIf(String::isNotBlank) }
@@ -333,13 +430,29 @@ object OtpAuthClient {
         listOf("mobile", "phone", "whatsapp", "mobile_no", "phone_number")
           .firstNotNullOfOrNull { data[it]?.toString()?.trim()?.takeIf(String::isNotBlank) }
           .orEmpty()
-      val mobile = extractIndianMobile10(rawMobile).ifBlank { rawMobile.filter(Char::isDigit).takeLast(10) }
-      val email = data["email"]?.toString()?.trim().orEmpty().ifBlank { "oneclickinternetbroadband@gmail.com" }
+      val mobile =
+        extractIndianMobile10(rawMobile).ifBlank { rawMobile.filter(Char::isDigit).takeLast(10) }
+      // Never substitute a hardcoded fallback email if customer has no email registered
+      val email =
+        listOf("email", "emailId", "customerEmail")
+          .firstNotNullOfOrNull { key ->
+            data[key]?.toString()?.trim()?.lowercase(Locale.US)?.takeIf { isValidEmail(it) }
+          }
+          .orEmpty()
 
-      Result.success(FoundCustomerRecord(userId = userId, customerName = customerName, mobile = mobile, email = email))
+      Result.success(
+        FoundCustomerRecord(
+          userId = userId,
+          customerName = customerName,
+          mobile = mobile,
+          email = email,
+        )
+      )
     } catch (_: Throwable) {
       Result.failure(
-        IllegalStateException("User Not Found. Please check your details, book a New Connection, or contact Support (+91 7208749934).")
+        IllegalStateException(
+          "User Not Found. Please check your details, book a New Connection, or contact Support (+91 7208749934)."
+        )
       )
     }
   }
@@ -347,12 +460,23 @@ object OtpAuthClient {
   private suspend fun dispatchFirebasePhoneAuth(
     context: Context,
     phoneE164: String,
-    userId: String,
+    activity: Activity?,
+    resendToken: PhoneAuthProvider.ForceResendingToken?,
   ): FirebasePhoneDispatchResult {
-    val auth = FirebaseProvider.authOrNull(context)
-      ?: return FirebasePhoneDispatchResult.Failed("Firebase Auth unavailable")
-    val activity = OneClickApplication.currentActivity
-      ?: return FirebasePhoneDispatchResult.Failed("No active Activity for Phone Auth")
+    if (!INDIAN_E164_REGEX.matches(phoneE164)) {
+      return FirebasePhoneDispatchResult.Failed(
+        "Please enter a valid 10-digit Indian mobile number (+91)."
+      )
+    }
+    FirebaseProvider.ensureInitialized(context)
+    val auth =
+      runCatching { FirebaseAuth.getInstance() }.getOrNull()
+        ?: return FirebasePhoneDispatchResult.Failed("Firebase Auth is unavailable on this device.")
+    val activeActivity =
+      resolveActiveActivity(context, activity)
+        ?: return FirebasePhoneDispatchResult.Failed(
+          "Unable to verify SMS without an active screen. Please try again."
+        )
 
     return try {
       withContext(Dispatchers.Main.immediate) {
@@ -366,17 +490,17 @@ object OtpAuthClient {
                       TAG,
                       "Firebase Phone Auth auto-completed for ${PiiRedactor.maskPhone(phoneE164)}",
                     )
-                    runCatching { auth.signInWithCredential(credential) }
-                    lastAutoVerifiedUserId = userId
-                    lastNormalizedPhoneE164 = phoneE164
-                    lastProviderMode = OtpAuthProviderMode.FIREBASE_PHONE_AUTH
-                    if (cont.isActive) cont.resume(FirebasePhoneDispatchResult.AutoVerified)
+                    if (cont.isActive) {
+                      cont.resume(FirebasePhoneDispatchResult.AutoVerified(credential))
+                    }
                   }
 
                   override fun onVerificationFailed(e: FirebaseException) {
-                    val reason = PiiRedactor.redact(e.message ?: e.javaClass.simpleName)
-                    Log.w(TAG, "Firebase Phone Auth failed; triggering backend fallback: $reason")
-                    if (cont.isActive) cont.resume(FirebasePhoneDispatchResult.Failed(reason))
+                    val friendly = mapFirebaseVerificationError(e)
+                    Log.w(TAG, "Firebase Phone Auth failed: $friendly")
+                    if (cont.isActive) {
+                      cont.resume(FirebasePhoneDispatchResult.Failed(friendly))
+                    }
                   }
 
                   override fun onCodeSent(
@@ -385,37 +509,46 @@ object OtpAuthClient {
                   ) {
                     Log.d(
                       TAG,
-                      "Firebase Phone Auth SMS OTP dispatched to ${PiiRedactor.maskPhone(phoneE164)}",
+                      "Firebase Phone Auth SMS OTP sent to ${PiiRedactor.maskPhone(phoneE164)}",
                     )
-                    lastVerificationId = verificationId
-                    lastNormalizedPhoneE164 = phoneE164
-                    lastProviderMode = OtpAuthProviderMode.FIREBASE_PHONE_AUTH
-                    if (cont.isActive) cont.resume(FirebasePhoneDispatchResult.CodeSent(verificationId))
+                    if (cont.isActive) {
+                      cont.resume(
+                        FirebasePhoneDispatchResult.CodeSent(
+                          verificationId = verificationId,
+                          resendToken = token,
+                        )
+                      )
+                    }
                   }
                 }
 
-              val phoneOptions =
+              val optionsBuilder =
                 PhoneAuthOptions.newBuilder(auth)
                   .setPhoneNumber(phoneE164)
                   .setTimeout(PHONE_AUTH_TIMEOUT_SEC, TimeUnit.SECONDS)
-                  .setActivity(activity)
+                  .setActivity(activeActivity)
                   .setCallbacks(callbacks)
-                  .build()
+              if (resendToken != null) {
+                optionsBuilder.setForceResendingToken(resendToken)
+              }
 
-              PhoneAuthProvider.verifyPhoneNumber(phoneOptions)
+              PhoneAuthProvider.verifyPhoneNumber(optionsBuilder.build())
             } catch (t: Throwable) {
-              val reason = PiiRedactor.redact(t.message ?: t.javaClass.simpleName)
-              Log.w(TAG, "Firebase Phone Auth setup failed; triggering backend fallback: $reason")
+              val reason = mapFirebaseVerificationError(t)
+              Log.w(TAG, "Firebase Phone Auth setup failed: $reason")
               if (cont.isActive) cont.resume(FirebasePhoneDispatchResult.Failed(reason))
             }
           }
-        } ?: FirebasePhoneDispatchResult.Failed("Firebase Phone Auth dispatch timed out")
+        }
+          ?: FirebasePhoneDispatchResult.Failed(
+            "SMS OTP request timed out. Please check your signal, retry, or use Email OTP."
+          )
       }
     } catch (e: CancellationException) {
       throw e
     } catch (t: Throwable) {
-      val reason = PiiRedactor.redact(t.message ?: t.javaClass.simpleName)
-      Log.w(TAG, "Firebase Phone Auth threw; triggering backend fallback: $reason")
+      val reason = mapFirebaseVerificationError(t)
+      Log.w(TAG, "Firebase Phone Auth threw: $reason")
       FirebasePhoneDispatchResult.Failed(reason)
     }
   }
@@ -423,219 +556,230 @@ object OtpAuthClient {
   internal suspend fun sendOtpWithStrategy(
     channel: OtpChannel,
     cleanIdentifier: String,
-    customer: FoundCustomerRecord,
+    customer: FoundCustomerRecord?,
     firebaseDispatcher: suspend (phoneE164: String) -> FirebasePhoneDispatchResult,
+    signInAutoVerifiedCredential: suspend (credential: PhoneAuthCredential) -> Result<String?>,
     postJsonFn: (url: String, body: JSONObject) -> Result<JSONObject>,
-    persistLegacyOtpSession: suspend (otp: String, phoneE164: String, mobile10: String) -> Boolean,
   ): Result<OtpSendResult> {
-    val mobile10 =
-      extractIndianMobile10(customer.mobile).ifBlank { extractIndianMobile10(cleanIdentifier) }
-    val phoneE164 = normalizeIndianPhoneE164(mobile10)
-    if (channel != OtpChannel.EMAIL && phoneE164.isEmpty()) {
-      return Result.failure(
-        IllegalArgumentException("No valid 10-digit Indian mobile number found to send OTP (+91).")
-      )
-    }
-    val masked = maskMobile(mobile10.ifBlank { customer.mobile })
+    if (channel == OtpChannel.EMAIL) {
+      val targetEmail =
+        customer?.email?.takeIf { isValidEmail(it) }?.let(::normalizeEmail)
+          ?: cleanIdentifier.takeIf { isValidEmail(it) }?.let(::normalizeEmail)
+          ?: ""
 
-    clearPendingState()
-    lastNormalizedPhoneE164 = phoneE164.takeIf { it.isNotBlank() }
-
-    // 1. Primary SMS delivery via Firebase Phone Auth with strict E.164 +91XXXXXXXXXX
-    var fallbackReason: String? = null
-    if (channel == OtpChannel.SMS && phoneE164.isNotBlank()) {
-      when (val dispatch = firebaseDispatcher(phoneE164)) {
-        is FirebasePhoneDispatchResult.CodeSent -> {
-          lastVerificationId = dispatch.verificationId
-          lastProviderMode = OtpAuthProviderMode.FIREBASE_PHONE_AUTH
-          return Result.success(
-            OtpSendResult(
-              requestId = dispatch.verificationId,
-              channel = channel,
-              identifier = cleanIdentifier,
-              message = "6-digit SMS OTP sent to $masked.",
-              customerName = customer.customerName,
-              maskedMobile = masked,
-              resolvedUserId = customer.userId,
-              providerMode = OtpAuthProviderMode.FIREBASE_PHONE_AUTH,
-            )
-          )
-        }
-        FirebasePhoneDispatchResult.AutoVerified -> {
-          lastAutoVerifiedUserId = customer.userId
-          lastProviderMode = OtpAuthProviderMode.FIREBASE_PHONE_AUTH
-          return Result.success(
-            OtpSendResult(
-              requestId = "auto_verified_${customer.userId}",
-              channel = channel,
-              identifier = cleanIdentifier,
-              message = "Mobile number auto-verified via SMS for $masked.",
-              customerName = customer.customerName,
-              maskedMobile = masked,
-              resolvedUserId = customer.userId,
-              providerMode = OtpAuthProviderMode.FIREBASE_PHONE_AUTH,
-            )
-          )
-        }
-        is FirebasePhoneDispatchResult.Failed -> {
-          fallbackReason = dispatch.reason
-        }
-      }
-    }
-
-    // 2. Backend OTP fallback (`POST /api/auth/send-otp`) for sideloaded APKs / Play Integrity failures
-    val backendPayload =
-      buildBackendSendOtpPayload(
-        phoneE164 = phoneE164,
-        mobile10 = mobile10,
-        identifier = cleanIdentifier,
-        userId = customer.userId,
-        customerName = customer.customerName,
-        email = customer.email,
-        channel = channel,
-        fallbackReason = fallbackReason,
-      )
-    val backendResult = postJsonFn(BACKEND_SEND_OTP_ENDPOINT, backendPayload)
-    if (backendResult.isSuccess) {
-      val json = backendResult.getOrThrow()
-      val explicitlyRejected = json.has("success") && !json.optBoolean("success", true)
-      if (!explicitlyRejected) {
-        val backendSessionId =
-          json.optString("requestId").ifBlank { json.optString("sessionId") }.ifBlank { cleanIdentifier }
-        val serverMessage =
-          json.optString("message").takeIf { it.isNotBlank() }
-            ?: "6-digit OTP sent to $masked."
-        lastProviderMode = OtpAuthProviderMode.BACKEND_FALLBACK
-        lastBackendSessionId = backendSessionId
-        return Result.success(
-          OtpSendResult(
-            requestId = backendSessionId,
-            channel = channel,
-            identifier = cleanIdentifier,
-            message = serverMessage,
-            customerName = customer.customerName,
-            maskedMobile = masked,
-            resolvedUserId = customer.userId,
-            providerMode = OtpAuthProviderMode.BACKEND_FALLBACK,
+      if (customer != null && targetEmail.isEmpty()) {
+        return Result.failure(
+          IllegalStateException(
+            "No registered email address found for this account. Please log in with Mobile SMS OTP or contact Support (+91 7208749934)."
           )
         )
       }
-      val rejectMsg =
-        json.optString("message").ifBlank { json.optString("error") }
-          .ifBlank { "Unable to send OTP right now. Please try again." }
-      return Result.failure(IllegalStateException(rejectMsg))
-    }
+      if (targetEmail.isEmpty() && customer == null && !cleanIdentifier.contains("@")) {
+        return Result.failure(
+          IllegalArgumentException(
+            "Please enter a valid registered email address to receive an Email OTP."
+          )
+        )
+      }
+      if (targetEmail.isEmpty() || !isValidEmail(targetEmail)) {
+        return Result.failure(
+          IllegalArgumentException("Please enter a valid registered email address.")
+        )
+      }
 
-    val backendErr = backendResult.exceptionOrNull()
-    if (!isMissingEndpointOrServerError(backendErr)) {
-      return Result.failure(
-        backendErr ?: IllegalStateException("Unable to send OTP. Please try again.")
-      )
-    }
+      clearPendingState()
+      val payload =
+        buildSendEmailOtpPayload(
+          email = targetEmail,
+          identifier = cleanIdentifier,
+          userId = customer?.userId.orEmpty(),
+          customerName = customer?.customerName.orEmpty(),
+        )
+      val response = postJsonFn(EMAIL_SEND_OTP_ENDPOINT, payload)
+      if (response.isFailure) {
+        val err = response.exceptionOrNull()
+        return Result.failure(
+          err ?: IllegalStateException("Unable to send Email OTP right now. Please try again.")
+        )
+      }
 
-    Log.w(
-      TAG,
-      "Backend /api/auth/send-otp unavailable (${PiiRedactor.redact(backendErr?.message)}); falling back to legacy OTP route",
-    )
+      val json = response.getOrThrow()
+      val explicitlyRejected =
+        (json.has("success") && !json.optBoolean("success", true)) ||
+          (json.has("ok") && !json.optBoolean("ok", true))
+      if (explicitlyRejected) {
+        val rejectMsg =
+          json.optString("message").ifBlank { json.optString("error") }
+            .ifBlank { "Unable to send Email OTP to ${maskEmail(targetEmail)}." }
+        return Result.failure(IllegalStateException(rejectMsg))
+      }
 
-    // 3. Legacy backward-compatible fallback (`/api/customer-otp` + Firestore `otp_sessions`)
-    val otp = (100000..999999).random().toString()
-    val persisted = runCatching { persistLegacyOtpSession(otp, phoneE164, mobile10) }.getOrDefault(false)
-    val legacyPayload = JSONObject().apply {
-      put("action", "send")
-      put("identifier", cleanIdentifier)
-      put("userId", customer.userId)
-      put("customerName", customer.customerName)
-      put("mobile", phoneE164)
-      put("phone", phoneE164)
-      put("email", customer.email)
-      put("otp", otp)
-      put("channel", channel.apiKey)
-      put("fallbackReason", PiiRedactor.redact(fallbackReason).take(160))
-      put("from", "ONECLICK INTERNET BROADBAND SERVICES <onboarding@resend.dev>")
-      put("sender", "oneclickinternetbroadband@gmail.com")
-    }
-    val legacyResult = postJsonFn(CUSTOMER_OTP_ENDPOINT, legacyPayload)
-    if (legacyResult.isSuccess || persisted) {
-      lastProviderMode = OtpAuthProviderMode.LEGACY_SERVER
+      val sessionId =
+        json.optString("requestId").ifBlank { json.optString("sessionId") }.ifBlank { targetEmail }
+      val resolvedUserId =
+        json.optString("userId").ifBlank { customer?.userId.orEmpty() }
+      val resolvedName =
+        json.optString("customerName").ifBlank { customer?.customerName.orEmpty() }
+      val maskedEmail =
+        json.optString("maskedEmail").takeIf { it.isNotBlank() } ?: maskEmail(targetEmail)
+      val maskedMobile =
+        customer?.mobile?.takeIf { it.isNotBlank() }?.let(::maskMobile).orEmpty()
       val serverMessage =
-        legacyResult.getOrNull()?.optString("message")?.takeIf { it.isNotBlank() }
+        json.optString("message").takeIf { it.isNotBlank() }
+          ?: "6-digit Email OTP sent to $maskedEmail (valid for 10 minutes)."
+
+      lastProviderMode = OtpAuthProviderMode.EMAIL_BACKEND
+      lastEmailAddress = targetEmail
+      lastEmailSessionId = sessionId
+      lastAutoVerifiedUserId = resolvedUserId.takeIf { it.isNotBlank() }
+
       return Result.success(
         OtpSendResult(
-          requestId = cleanIdentifier,
-          channel = channel,
-          identifier = cleanIdentifier,
-          message = serverMessage ?: "6-digit OTP sent to $masked.",
-          customerName = customer.customerName,
-          maskedMobile = masked,
-          resolvedUserId = customer.userId,
-          providerMode = OtpAuthProviderMode.LEGACY_SERVER,
+          requestId = sessionId,
+          channel = OtpChannel.EMAIL,
+          identifier = targetEmail,
+          message = serverMessage,
+          customerName = resolvedName,
+          maskedMobile = maskedMobile,
+          maskedEmail = maskedEmail,
+          resolvedUserId = resolvedUserId,
+          providerMode = OtpAuthProviderMode.EMAIL_BACKEND,
         )
       )
     }
 
-    return Result.failure(
-      legacyResult.exceptionOrNull()
-        ?: backendErr
-        ?: IllegalStateException("Failed to send OTP. Please try again.")
-    )
-  }
+    // Strict SMS / Phone Auth flow: normalize Indian mobile to E.164 +91XXXXXXXXXX
+    val mobile10 =
+      customer?.mobile?.let(::extractIndianMobile10)?.takeIf { it.isNotBlank() }
+        ?: extractIndianMobile10(cleanIdentifier)
+    val phoneE164 = normalizeIndianPhoneE164(mobile10)
+    if (phoneE164.isEmpty()) {
+      return Result.failure(
+        IllegalArgumentException(
+          if (customer == null && !cleanIdentifier.any(Char::isDigit)) {
+            "User Not Found. Please log in with your registered 10-digit Mobile Number or Email address."
+          } else {
+            "No valid 10-digit Indian mobile number found to send SMS OTP (+91)."
+          }
+        )
+      )
+    }
+    val masked = maskMobile(mobile10)
 
-  suspend fun sendOtp(context: Context, channel: OtpChannel, rawIdentifier: String): Result<OtpSendResult> =
-    withContext(Dispatchers.IO) {
-      val cleanIdentifier = rawIdentifier.trim()
-      val lookup = lookupCustomer(context, cleanIdentifier)
-      if (lookup.isFailure) {
-        return@withContext Result.failure(
-          lookup.exceptionOrNull()
-            ?: IllegalStateException("User Not Found. Please check your details, book a New Connection, or contact Support (+91 7208749934).")
+    val previousResendToken =
+      if (lastResendPhoneE164 == phoneE164) lastForceResendingToken else null
+    clearPendingState()
+    lastNormalizedPhoneE164 = phoneE164
+
+    return when (val dispatch = firebaseDispatcher(phoneE164)) {
+      is FirebasePhoneDispatchResult.CodeSent -> {
+        lastVerificationId = dispatch.verificationId
+        lastForceResendingToken = dispatch.resendToken ?: previousResendToken
+        lastResendPhoneE164 = phoneE164
+        lastProviderMode = OtpAuthProviderMode.FIREBASE_PHONE_AUTH
+        lastAutoVerifiedUserId = customer?.userId?.takeIf { it.isNotBlank() }
+        Result.success(
+          OtpSendResult(
+            requestId = dispatch.verificationId,
+            channel = OtpChannel.SMS,
+            identifier = cleanIdentifier,
+            message = "6-digit SMS OTP sent to $masked via Firebase Phone Auth.",
+            customerName = customer?.customerName.orEmpty(),
+            maskedMobile = masked,
+            maskedEmail = customer?.email?.takeIf { isValidEmail(it) }?.let(::maskEmail).orEmpty(),
+            resolvedUserId = customer?.userId.orEmpty(),
+            providerMode = OtpAuthProviderMode.FIREBASE_PHONE_AUTH,
+          )
         )
       }
-      val customer = lookup.getOrThrow()
-      val db = FirebaseProvider.firestoreOrNull(context)
+
+      is FirebasePhoneDispatchResult.AutoVerified -> {
+        val signInResult = signInAutoVerifiedCredential(dispatch.credential)
+        if (signInResult.isFailure) {
+          return Result.failure(
+            signInResult.exceptionOrNull()
+              ?: IllegalStateException("Firebase Phone Auth verification failed. Please try again.")
+          )
+        }
+        val resolvedUid =
+          signInResult.getOrNull()?.takeIf { it.isNotBlank() }
+            ?: customer?.userId?.takeIf { it.isNotBlank() }
+            ?: mobile10
+        val autoSession =
+          VerifiedCustomerSession(
+            channel = OtpChannel.SMS,
+            identifier = cleanIdentifier,
+            customerId = resolvedUid,
+            token = "fb_phone_${java.util.UUID.randomUUID()}",
+          )
+        lastAutoVerifiedUserId = resolvedUid
+        lastProviderMode = OtpAuthProviderMode.FIREBASE_PHONE_AUTH
+        Result.success(
+          OtpSendResult(
+            requestId = "auto_verified_$resolvedUid",
+            channel = OtpChannel.SMS,
+            identifier = cleanIdentifier,
+            message = "Mobile number verified automatically via SMS for $masked.",
+            customerName = customer?.customerName.orEmpty(),
+            maskedMobile = masked,
+            maskedEmail = customer?.email?.takeIf { isValidEmail(it) }?.let(::maskEmail).orEmpty(),
+            resolvedUserId = resolvedUid,
+            providerMode = OtpAuthProviderMode.FIREBASE_PHONE_AUTH,
+            autoVerifiedSession = autoSession,
+          )
+        )
+      }
+
+      is FirebasePhoneDispatchResult.Failed -> {
+        Result.failure(
+          IllegalStateException(
+            dispatch.reason.ifBlank {
+              "Could not send SMS OTP to $masked. Please check your number or use Email OTP."
+            }
+          )
+        )
+      }
+    }
+  }
+
+  suspend fun sendOtp(
+    context: Context,
+    channel: OtpChannel,
+    rawIdentifier: String,
+    activity: Activity? = null,
+  ): Result<OtpSendResult> =
+    withContext(Dispatchers.IO) {
+      val cleanIdentifier = rawIdentifier.trim()
+      if (cleanIdentifier.isBlank()) {
+        return@withContext Result.failure(
+          IllegalArgumentException("Please enter your registered mobile number, User ID, or email address.")
+        )
+      }
+
+      val customer = lookupCustomer(context, cleanIdentifier).getOrNull()
+      val effectiveChannel = if (channel == OtpChannel.EMAIL) OtpChannel.EMAIL else OtpChannel.SMS
+      val targetPhoneForResend =
+        customer?.mobile?.let(::normalizeIndianPhoneE164)?.takeIf { it.isNotBlank() }
+          ?: normalizeIndianPhoneE164(cleanIdentifier)
+      val resendToken =
+        if (lastResendPhoneE164 == targetPhoneForResend) lastForceResendingToken else null
 
       sendOtpWithStrategy(
-        channel = channel,
+        channel = effectiveChannel,
         cleanIdentifier = cleanIdentifier,
         customer = customer,
         firebaseDispatcher = { phoneE164 ->
-          dispatchFirebasePhoneAuth(context, phoneE164, customer.userId)
+          dispatchFirebasePhoneAuth(
+            context = context,
+            phoneE164 = phoneE164,
+            activity = activity,
+            resendToken = resendToken,
+          )
+        },
+        signInAutoVerifiedCredential = { credential ->
+          signInStrictlyWithPhoneCredential(context, credential, cleanIdentifier)
         },
         postJsonFn = ::postJson,
-        persistLegacyOtpSession = { otp, phoneE164, mobile10 ->
-          if (db == null) {
-            false
-          } else {
-            runCatching {
-              val expiresAt = System.currentTimeMillis() + (5L * 60L * 1000L)
-              val sessionMap = hashMapOf<String, Any>(
-                "identifier" to cleanIdentifier,
-                "userId" to customer.userId,
-                "mobile" to mobile10,
-                "phone" to phoneE164,
-                "email" to customer.email,
-                "customerName" to customer.customerName,
-                "otp" to otp,
-                "expiresAt" to expiresAt,
-                "createdAt" to FieldValue.serverTimestamp(),
-              )
-              db.collection("otp_sessions").document(cleanIdentifier).set(sessionMap).await()
-              if (customer.userId.isNotBlank() && customer.userId != cleanIdentifier) {
-                db.collection("otp_sessions").document(customer.userId).set(sessionMap)
-              }
-              if (mobile10.isNotBlank() && mobile10 != cleanIdentifier) {
-                db.collection("otp_sessions").document(mobile10).set(sessionMap)
-                if (phoneE164.isNotBlank()) {
-                  db.collection("otp_sessions").document(phoneE164).set(sessionMap)
-                }
-              }
-              if (customer.email.isNotBlank() && customer.email != cleanIdentifier) {
-                db.collection("otp_sessions").document(customer.email.lowercase(Locale.US)).set(sessionMap)
-              }
-              true
-            }.getOrDefault(false)
-          }
-        },
       )
     }
 
@@ -646,156 +790,157 @@ object OtpAuthClient {
     requestId: String?,
     verifyFirebaseCredential: suspend (verificationId: String, cleanOtp: String) -> Result<String?>,
     postJsonFn: (url: String, body: JSONObject) -> Result<JSONObject>,
-    verifyLegacyFirestoreOtp: suspend (cleanIdentifier: String, cleanOtp: String) -> Result<String?>,
-    onBackendCustomToken: suspend (customToken: String) -> Unit = {},
+    signInWithEmailCustomToken: suspend (customToken: String) -> Result<Unit>,
+    resolveAuthenticatedUserId: suspend (fallbackIdentifier: String) -> String?,
   ): Result<VerifiedCustomerSession> {
-    val cleanOtp = otp.filter(Char::isDigit)
-    if (cleanOtp.length != 6 && cleanOtp.length != 4) {
+    val cleanOtp = otp.trim()
+    if (!isStrictSixDigitOtp(cleanOtp)) {
       return Result.failure(
         IllegalArgumentException("Please enter the complete 6-digit OTP.")
       )
     }
     val cleanIdentifier = rawIdentifier.trim()
-    val phoneE164 =
-      lastNormalizedPhoneE164?.takeIf { it.isNotBlank() }
-        ?: normalizeIndianPhoneE164(cleanIdentifier)
-    val mobile10 = extractIndianMobile10(phoneE164).ifBlank { extractIndianMobile10(cleanIdentifier) }
 
-    // 1. If Firebase Phone Auth dispatched the OTP, verify directly with Firebase Auth
-    val pendingVerificationId = lastVerificationId
-    if (!pendingVerificationId.isNullOrBlank()) {
-      val firebaseSignIn = verifyFirebaseCredential(pendingVerificationId, cleanOtp)
-      if (firebaseSignIn.isSuccess) {
-        val verifiedUserId =
-          firebaseSignIn.getOrNull()?.takeIf { it.isNotBlank() }
-            ?: lastAutoVerifiedUserId?.takeIf { it.isNotBlank() }
-            ?: cleanIdentifier
-        clearPendingState()
-        return Result.success(
-          VerifiedCustomerSession(
-            channel = channel,
-            identifier = cleanIdentifier,
-            customerId = verifiedUserId,
-            token = "ocf_tok_${java.util.UUID.randomUUID()}",
-          )
-        )
-      }
-      val fbErr = firebaseSignIn.exceptionOrNull()
-      if (fbErr is FirebaseAuthInvalidCredentialsException && lastBackendSessionId.isNullOrBlank()) {
+    // 1. Verified Email OTP Flow -> POST /api/auth/customer-verify-email-otp -> Firebase custom token sign-in
+    if (channel == OtpChannel.EMAIL || lastProviderMode == OtpAuthProviderMode.EMAIL_BACKEND) {
+      val targetEmail =
+        lastEmailAddress?.takeIf { isValidEmail(it) }
+          ?: cleanIdentifier.takeIf { isValidEmail(it) }?.let(::normalizeEmail).orEmpty()
+
+      if (targetEmail.isBlank() && lastEmailSessionId.isNullOrBlank() && requestId.isNullOrBlank()) {
         return Result.failure(
-          IllegalStateException("Incorrect or expired OTP. Please try again.")
+          IllegalStateException("Email OTP session expired. Please request a new Email OTP.")
         )
       }
-      Log.w(
-        TAG,
-        "Firebase Phone Auth verify did not succeed (${PiiRedactor.redact(fbErr?.message)}); checking backend OTP verifier",
-      )
-    }
 
-    // 2. Verify via backend fallback endpoint (`POST /api/auth/verify-otp`)
-    val backendPayload =
-      buildBackendVerifyOtpPayload(
-        phoneE164 = phoneE164,
-        mobile10 = mobile10,
-        identifier = cleanIdentifier,
-        otp = cleanOtp,
-        requestId = requestId,
-        sessionId = lastBackendSessionId,
-      )
-    val backendVerifyResult = postJsonFn(BACKEND_VERIFY_OTP_ENDPOINT, backendPayload)
-    if (backendVerifyResult.isSuccess) {
-      val json = backendVerifyResult.getOrThrow()
+      val emailPayload =
+        buildVerifyEmailOtpPayload(
+          email = targetEmail,
+          identifier = cleanIdentifier,
+          otp = cleanOtp,
+          requestId = requestId,
+          sessionId = lastEmailSessionId,
+        )
+      val verifyResult = postJsonFn(EMAIL_VERIFY_OTP_ENDPOINT, emailPayload)
+      if (verifyResult.isFailure) {
+        val err = verifyResult.exceptionOrNull()
+        return Result.failure(
+          err ?: IllegalStateException("Incorrect, expired, or locked Email OTP. Please try again.")
+        )
+      }
+
+      val json = verifyResult.getOrThrow()
       val explicitReject =
         (json.has("verified") && !json.optBoolean("verified", true)) ||
-          (json.has("success") && !json.optBoolean("success", true))
+          (json.has("success") && !json.optBoolean("success", true)) ||
+          (json.has("ok") && !json.optBoolean("ok", true))
       if (explicitReject) {
         val msg =
           json.optString("message").ifBlank { json.optString("error") }
-            .ifBlank { "Incorrect or expired OTP. Please try again." }
+            .ifBlank { "Incorrect or expired Email OTP. Please try again." }
         return Result.failure(IllegalStateException(msg))
       }
-      val customToken = json.optString("customToken").ifBlank { "" }
-      if (customToken.isNotBlank()) {
-        runCatching { onBackendCustomToken(customToken) }
+
+      val customToken =
+        listOf("customToken", "firebaseCustomToken", "firebase_custom_token")
+          .firstNotNullOfOrNull { key ->
+            json.optString(key, "").trim().takeIf { it.isNotBlank() && it != "null" }
+          }
+          .orEmpty()
+
+      val explicitConfirmed =
+        json.optBoolean("verified", false) ||
+          json.optBoolean("success", false) ||
+          json.optBoolean("ok", false) ||
+          customToken.isNotBlank()
+      if (!explicitConfirmed) {
+        return Result.failure(
+          IllegalStateException("Server did not confirm Email OTP verification. Please try again.")
+        )
       }
-      val verifiedUserId = json.optString("userId").ifBlank { cleanIdentifier }
+
+      if (customToken.isNotBlank()) {
+        val firebaseSignIn = signInWithEmailCustomToken(customToken)
+        if (firebaseSignIn.isFailure) {
+          val fbErr = firebaseSignIn.exceptionOrNull()
+          return Result.failure(
+            fbErr ?: IllegalStateException("Unable to complete Firebase sign-in after Email OTP verification.")
+          )
+        }
+      }
+
+      val resolvedUserId =
+        json.optString("userId").trim().takeIf { it.isNotBlank() && it != "null" }
+          ?: lastAutoVerifiedUserId?.takeIf { it.isNotBlank() }
+          ?: resolveAuthenticatedUserId(targetEmail.ifBlank { cleanIdentifier })
+          ?: targetEmail.ifBlank { cleanIdentifier }
       val sessionToken =
-        json.optString("token").ifBlank { "ocf_tok_${java.util.UUID.randomUUID()}" }
+        json.optString("token").trim().takeIf { it.isNotBlank() && it != "null" }
+          ?: "ocf_email_${java.util.UUID.randomUUID()}"
       clearPendingState()
       return Result.success(
         VerifiedCustomerSession(
-          channel = channel,
-          identifier = cleanIdentifier,
-          customerId = verifiedUserId,
+          channel = OtpChannel.EMAIL,
+          identifier = targetEmail.ifBlank { cleanIdentifier },
+          customerId = resolvedUserId,
           token = sessionToken,
         )
       )
     }
 
-    val backendErr = backendVerifyResult.exceptionOrNull()
-    if (isExplicitOtpRejection(backendErr)) {
+    // 2. Strict Firebase Phone Auth SMS OTP verification (NO offline/client/legacy fallback)
+    val verificationId =
+      lastVerificationId?.takeIf { it.isNotBlank() }
+        ?: requestId?.takeIf { it.isNotBlank() && !it.startsWith("auto_verified_") }
+    if (verificationId.isNullOrBlank()) {
       return Result.failure(
-        backendErr ?: IllegalStateException("Incorrect or expired OTP. Please try again.")
+        IllegalStateException("SMS OTP session not found or expired. Please tap Resend OTP.")
       )
     }
 
-    // 3. Backward-compatible legacy check (`/api/customer-otp` then Firestore `otp_sessions`)
-    var verifiedUserId: String? = null
-    val legacyPayload = JSONObject().apply {
-      put("action", "verify")
-      put("identifier", cleanIdentifier)
-      if (phoneE164.isNotBlank()) {
-        put("phone", phoneE164)
-        put("mobile", phoneE164)
-      }
-      put("otp", cleanOtp)
-    }
-    val legacyResult = postJsonFn(CUSTOMER_OTP_ENDPOINT, legacyPayload)
-    if (legacyResult.isSuccess) {
-      val json = legacyResult.getOrThrow()
-      val explicitReject =
-        (json.has("verified") && !json.optBoolean("verified", true)) ||
-          (json.has("success") && !json.optBoolean("success", true))
-      if (explicitReject) {
-        val msg =
-          json.optString("message").ifBlank { json.optString("error") }
-            .ifBlank { "Incorrect or expired OTP. Please try again." }
-        return Result.failure(IllegalStateException(msg))
-      }
-      verifiedUserId = json.optString("userId").ifBlank { null }
-    } else if (isExplicitOtpRejection(legacyResult.exceptionOrNull())) {
-      return Result.failure(
-        legacyResult.exceptionOrNull()
-          ?: IllegalStateException("Incorrect or expired OTP. Please try again.")
-      )
+    val firebaseSignIn = verifyFirebaseCredential(verificationId, cleanOtp)
+    if (firebaseSignIn.isFailure) {
+      val fbErr = firebaseSignIn.exceptionOrNull()
+      return Result.failure(IllegalStateException(mapFirebaseVerificationError(fbErr)))
     }
 
-    if (verifiedUserId == null) {
-      val firestoreResult = verifyLegacyFirestoreOtp(cleanIdentifier, cleanOtp)
-      if (firestoreResult.isFailure) {
-        return Result.failure(
-          firestoreResult.exceptionOrNull()
-            ?: IllegalStateException("Incorrect or expired OTP. Please try again.")
-        )
-      }
-      verifiedUserId = firestoreResult.getOrNull()
-    }
-
-    if (verifiedUserId == null) {
-      return Result.failure(
-        IllegalStateException("Incorrect OTP. Please enter the valid 6-digit code.")
-      )
-    }
-
+    val verifiedUserId =
+      firebaseSignIn.getOrNull()?.takeIf { it.isNotBlank() }
+        ?: lastAutoVerifiedUserId?.takeIf { it.isNotBlank() }
+        ?: resolveAuthenticatedUserId(cleanIdentifier)
+        ?: cleanIdentifier
     clearPendingState()
     return Result.success(
       VerifiedCustomerSession(
-        channel = channel,
+        channel = OtpChannel.SMS,
         identifier = cleanIdentifier,
         customerId = verifiedUserId,
-        token = "ocf_tok_${java.util.UUID.randomUUID()}",
+        token = "fb_phone_${java.util.UUID.randomUUID()}",
       )
     )
+  }
+
+  private suspend fun signInStrictlyWithPhoneCredential(
+    context: Context,
+    credential: PhoneAuthCredential,
+    rawIdentifier: String,
+  ): Result<String?> {
+    return try {
+      FirebaseProvider.ensureInitialized(context)
+      val auth = FirebaseAuth.getInstance()
+      val authResult = auth.signInWithCredential(credential).await()
+      val uid = authResult.user?.uid?.takeIf { it.isNotBlank() }
+      val resolvedCustomerId =
+        lastAutoVerifiedUserId?.takeIf { it.isNotBlank() }
+          ?: lookupCustomer(context, rawIdentifier).getOrNull()?.userId
+          ?: uid
+          ?: rawIdentifier.trim()
+      Result.success(resolvedCustomerId)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (t: Throwable) {
+      Result.failure(IllegalStateException(mapFirebaseVerificationError(t), t))
+    }
   }
 
   suspend fun verifyOtp(
@@ -806,8 +951,6 @@ object OtpAuthClient {
     requestId: String?,
   ): Result<VerifiedCustomerSession> =
     withContext(Dispatchers.IO) {
-      val db = FirebaseProvider.firestoreOrNull(context)
-      val auth = FirebaseProvider.authOrNull(context)
       verifyOtpWithStrategy(
         channel = channel,
         rawIdentifier = rawIdentifier,
@@ -815,17 +958,8 @@ object OtpAuthClient {
         requestId = requestId,
         verifyFirebaseCredential = { verificationId, cleanOtp ->
           try {
-            if (auth == null) {
-              Result.failure(IllegalStateException("Firebase Auth unavailable"))
-            } else {
-              val credential = PhoneAuthProvider.getCredential(verificationId, cleanOtp)
-              auth.signInWithCredential(credential).await()
-              val resolved =
-                lastAutoVerifiedUserId
-                  ?: lookupCustomer(context, rawIdentifier).getOrNull()?.userId
-                  ?: rawIdentifier.trim()
-              Result.success(resolved)
-            }
+            val credential = PhoneAuthProvider.getCredential(verificationId, cleanOtp)
+            signInStrictlyWithPhoneCredential(context, credential, rawIdentifier)
           } catch (e: CancellationException) {
             throw e
           } catch (t: Throwable) {
@@ -833,59 +967,33 @@ object OtpAuthClient {
           }
         },
         postJsonFn = ::postJson,
-        verifyLegacyFirestoreOtp = { cleanIdentifier, cleanOtp ->
-          if (db == null) {
-            Result.success(null)
-          } else {
-            val mobile10 = extractIndianMobile10(cleanIdentifier).ifBlank {
-              cleanIdentifier.filter(Char::isDigit).takeLast(10)
-            }
-            val phoneE164 = normalizeIndianPhoneE164(mobile10)
-            val targets =
-              listOfNotNull(
-                cleanIdentifier.takeIf(String::isNotBlank),
-                mobile10.takeIf { it.length == 10 },
-                phoneE164.takeIf { it.isNotBlank() },
-                cleanIdentifier.lowercase(Locale.US).takeIf(String::isNotBlank),
-              ).distinct()
-
-            var foundUserId: String? = null
-            var expired = false
-            for (target in targets) {
-              val docSnap =
-                runCatching { db.collection("otp_sessions").document(target).get().await() }
-                  .getOrNull()
-              if (docSnap != null && docSnap.exists()) {
-                val storedOtp = docSnap.getString("otp").orEmpty()
-                val expiresAt = docSnap.getLong("expiresAt") ?: 0L
-                if (System.currentTimeMillis() > expiresAt) {
-                  expired = true
-                  continue
-                }
-                if (storedOtp == cleanOtp) {
-                  foundUserId =
-                    docSnap.getString("userId")?.takeIf(String::isNotBlank) ?: cleanIdentifier
-                  runCatching { docSnap.reference.delete() }
-                  break
-                }
-              }
-            }
-            when {
-              foundUserId != null -> Result.success(foundUserId)
-              expired -> Result.failure(IllegalStateException("OTP has expired. Please request a new OTP."))
-              else -> Result.success(null)
-            }
+        signInWithEmailCustomToken = { customToken ->
+          try {
+            FirebaseProvider.ensureInitialized(context)
+            FirebaseAuth.getInstance().signInWithCustomToken(customToken).await()
+            Result.success(Unit)
+          } catch (e: CancellationException) {
+            throw e
+          } catch (t: Throwable) {
+            Result.failure(
+              IllegalStateException(
+                PiiRedactor.redact(t.localizedMessage ?: t.message)
+                  .ifBlank { "Firebase sign-in failed after Email OTP verification." },
+                t,
+              )
+            )
           }
         },
-        onBackendCustomToken = { customToken ->
-          auth?.signInWithCustomToken(customToken)?.await()
+        resolveAuthenticatedUserId = { fallbackIdentifier ->
+          lookupCustomer(context, fallbackIdentifier).getOrNull()?.userId
+            ?: runCatching { FirebaseAuth.getInstance().currentUser?.uid }.getOrNull()
         },
       )
     }
 
   /**
-   * Step 3 (Quick Plan Recharge) — Sends a 6-digit Payment Verification OTP with E.164 `+91`
-   * normalization via `/api/auth/send-otp` (with legacy `/api/customer-otp` fallback).
+   * Step 3 (Quick Plan Recharge) — Dispatches a real 6-digit SMS OTP strictly via Firebase
+   * Phone Auth (`PhoneAuthProvider.verifyPhoneNumber` with `+91` E.164 normalization).
    */
   suspend fun sendPaymentOtp(
     context: Context,
@@ -893,6 +1001,7 @@ object OtpAuthClient {
     userId: String,
     customerName: String,
     email: String = "",
+    activity: Activity? = null,
   ): Result<String> =
     withContext(Dispatchers.IO) {
       val cleanMobile = extractIndianMobile10(mobile)
@@ -903,95 +1012,47 @@ object OtpAuthClient {
         )
       }
 
-      val backendPayload =
-        buildBackendSendOtpPayload(
-          phoneE164 = fullMobile,
-          mobile10 = cleanMobile,
-          identifier = cleanMobile,
-          userId = userId.trim(),
-          customerName = customerName.trim(),
-          email = email.trim(),
-          channel = OtpChannel.SMS,
-          fallbackReason = "quick_recharge",
-        ).apply { put("purpose", "quick_recharge") }
-      val backendResult = postJson(BACKEND_SEND_OTP_ENDPOINT, backendPayload)
-      if (backendResult.isSuccess) {
-        val json = backendResult.getOrThrow()
-        val explicitlyRejected = json.has("success") && !json.optBoolean("success", true)
-        if (!explicitlyRejected) {
-          val msg =
-            json.optString("message").takeIf(String::isNotBlank)
-              ?: "OTP sent to registered mobile $fullMobile."
-          return@withContext Result.success(msg)
-        }
-        val rejectMsg =
-          json.optString("message").ifBlank { json.optString("error") }
-            .ifBlank { "Could not send payment OTP." }
-        return@withContext Result.failure(IllegalStateException(rejectMsg))
-      } else if (!isMissingEndpointOrServerError(backendResult.exceptionOrNull())) {
-        return@withContext Result.failure(
-          backendResult.exceptionOrNull() ?: IllegalStateException("Could not send payment OTP.")
-        )
-      }
+      val resendToken =
+        if (lastPaymentPhoneE164 == fullMobile) lastPaymentForceResendingToken else null
+      paymentAutoVerified = false
+      lastPaymentPhoneE164 = fullMobile
 
-      val otp = (100000..999999).random().toString()
-      val expiresAt = System.currentTimeMillis() + (5L * 60L * 1000L)
-      val sessionKey = "pay_otp_$cleanMobile"
-
-      val db = FirebaseProvider.firestoreOrNull(context)
-      if (db != null) {
-        runCatching {
-          val sessionMap = hashMapOf<String, Any>(
-            "identifier" to cleanMobile,
-            "userId" to userId.trim(),
-            "mobile" to cleanMobile,
-            "phone" to fullMobile,
-            "email" to email.trim(),
-            "customerName" to customerName.trim(),
-            "otp" to otp,
-            "purpose" to "quick_recharge",
-            "expiresAt" to expiresAt,
-            "createdAt" to FieldValue.serverTimestamp(),
+      when (
+        val dispatch =
+          dispatchFirebasePhoneAuth(
+            context = context,
+            phoneE164 = fullMobile,
+            activity = activity,
+            resendToken = resendToken,
           )
-          db.collection("otp_sessions").document(sessionKey).set(sessionMap).await()
+      ) {
+        is FirebasePhoneDispatchResult.CodeSent -> {
+          lastPaymentVerificationId = dispatch.verificationId
+          lastPaymentForceResendingToken = dispatch.resendToken ?: resendToken
+          Result.success("6-digit SMS OTP sent to ${maskMobile(cleanMobile)}.")
         }
-      }
-
-      val payload = JSONObject().apply {
-        put("action", "send")
-        put("purpose", "quick_recharge")
-        put("identifier", cleanMobile)
-        put("userId", userId.trim())
-        put("customerName", customerName.trim())
-        put("mobile", fullMobile)
-        put("phone", fullMobile)
-        if (email.isNotBlank()) put("email", email.trim())
-        put("otp", otp)
-        put("channel", "sms")
-        put("from", "ONECLICK INTERNET BROADBAND SERVICES <onboarding@resend.dev>")
-        put("sender", "oneclickinternetbroadband@gmail.com")
-      }
-
-      val serverResult = postJson(CUSTOMER_OTP_ENDPOINT, payload)
-      if (serverResult.isSuccess) {
-        val json = serverResult.getOrNull()
-        val serverMsg = json?.optString("message")?.takeIf(String::isNotBlank)
-        Result.success(serverMsg ?: "OTP sent to registered mobile $fullMobile.")
-      } else {
-        val err = serverResult.exceptionOrNull()
-        if (isExplicitOtpRejection(err)) {
-          Result.failure(err ?: IllegalStateException("Could not send OTP."))
-        } else if (db != null) {
-          Result.success("OTP dispatched for $fullMobile.")
-        } else {
-          Result.failure(err ?: IllegalStateException("Could not reach OTP service."))
+        is FirebasePhoneDispatchResult.AutoVerified -> {
+          val signIn = signInStrictlyWithPhoneCredential(context, dispatch.credential, userId)
+          if (signIn.isSuccess) {
+            paymentAutoVerified = true
+            lastPaymentVerificationId = "auto_verified_payment"
+            Result.success("Mobile number verified automatically via SMS for ${maskMobile(cleanMobile)}.")
+          } else {
+            Result.failure(
+              signIn.exceptionOrNull()
+                ?: IllegalStateException("Could not verify SMS credential. Please retry.")
+            )
+          }
+        }
+        is FirebasePhoneDispatchResult.Failed -> {
+          Result.failure(IllegalStateException(dispatch.reason))
         }
       }
     }
 
   /**
-   * Step 3 (Quick Plan Recharge) — Verifies the 6-digit Payment OTP via `/api/auth/verify-otp`
-   * (falling back to `/api/customer-otp` / Firestore `otp_sessions` only when unavailable).
+   * Step 3 (Quick Plan Recharge) — Verifies the 6-digit Payment OTP strictly via
+   * `FirebaseAuth.getInstance().signInWithCredential(PhoneAuthProvider.getCredential(verificationId, otp))`.
    */
   suspend fun verifyPaymentOtp(
     context: Context,
@@ -1000,10 +1061,14 @@ object OtpAuthClient {
     otp: String,
   ): Result<Unit> =
     withContext(Dispatchers.IO) {
-      val cleanOtp = otp.filter(Char::isDigit)
-      if (cleanOtp.length !in 4..6) {
+      if (paymentAutoVerified) {
+        clearPendingPaymentState()
+        return@withContext Result.success(Unit)
+      }
+      val cleanOtp = otp.trim()
+      if (!isStrictSixDigitOtp(cleanOtp)) {
         return@withContext Result.failure(
-          IllegalArgumentException("Please enter the valid 4–6 digit OTP.")
+          IllegalArgumentException("Please enter the complete 6-digit OTP.")
         )
       }
       val cleanMobile = extractIndianMobile10(mobile)
@@ -1013,100 +1078,29 @@ object OtpAuthClient {
           IllegalArgumentException("Invalid registered mobile number.")
         )
       }
+      val verificationId = lastPaymentVerificationId?.takeIf { it.isNotBlank() }
+        ?: return@withContext Result.failure(
+          IllegalStateException("OTP session expired. Please tap Resend OTP.")
+        )
 
-      val backendPayload =
-        buildBackendVerifyOtpPayload(
-          phoneE164 = fullMobile,
-          mobile10 = cleanMobile,
-          identifier = cleanMobile,
-          otp = cleanOtp,
-          requestId = null,
-          sessionId = null,
-        ).apply {
-          put("purpose", "quick_recharge")
-          put("userId", userId.trim())
+      val signIn =
+        try {
+          val credential = PhoneAuthProvider.getCredential(verificationId, cleanOtp)
+          signInStrictlyWithPhoneCredential(context, credential, userId)
+        } catch (e: CancellationException) {
+          throw e
+        } catch (t: Throwable) {
+          Result.failure(t)
         }
-      val backendResult = postJson(BACKEND_VERIFY_OTP_ENDPOINT, backendPayload)
-      if (backendResult.isSuccess) {
-        val json = backendResult.getOrThrow()
-        val explicitReject =
-          (json.has("verified") && !json.optBoolean("verified", true)) ||
-            (json.has("success") && !json.optBoolean("success", true))
-        if (explicitReject) {
-          val msg =
-            json.optString("message").ifBlank { json.optString("error") }
-              .ifBlank { "Incorrect or expired OTP. Please try again." }
-          return@withContext Result.failure(IllegalStateException(msg))
-        }
-        return@withContext Result.success(Unit)
-      } else if (isExplicitOtpRejection(backendResult.exceptionOrNull())) {
-        return@withContext Result.failure(
-          backendResult.exceptionOrNull()
-            ?: IllegalStateException("Incorrect or expired OTP. Please try again.")
+
+      if (signIn.isSuccess) {
+        clearPendingPaymentState()
+        Result.success(Unit)
+      } else {
+        Result.failure(
+          IllegalStateException(mapFirebaseVerificationError(signIn.exceptionOrNull()))
         )
       }
-
-      val payload = JSONObject().apply {
-        put("action", "verify")
-        put("purpose", "quick_recharge")
-        put("identifier", cleanMobile)
-        put("mobile", fullMobile)
-        put("phone", fullMobile)
-        put("userId", userId.trim())
-        put("otp", cleanOtp)
-      }
-
-      val serverResult = postJson(CUSTOMER_OTP_ENDPOINT, payload)
-      if (serverResult.isSuccess) {
-        val json = serverResult.getOrThrow()
-        val explicitReject =
-          (json.has("verified") && !json.optBoolean("verified", true)) ||
-            (json.has("success") && !json.optBoolean("success", true))
-        if (explicitReject) {
-          val msg =
-            json.optString("message").ifBlank { json.optString("error") }
-              .ifBlank { "Incorrect or expired OTP. Please try again." }
-          return@withContext Result.failure(IllegalStateException(msg))
-        }
-        FirebaseProvider.firestoreOrNull(context)?.let { db ->
-          runCatching { db.collection("otp_sessions").document("pay_otp_$cleanMobile").delete() }
-        }
-        return@withContext Result.success(Unit)
-      }
-
-      val serverErr = serverResult.exceptionOrNull()
-      if (isExplicitOtpRejection(serverErr)) {
-        return@withContext Result.failure(
-          serverErr ?: IllegalStateException("Incorrect or expired OTP. Please try again.")
-        )
-      }
-
-      val db = FirebaseProvider.firestoreOrNull(context)
-      if (db != null) {
-        val docSnap = runCatching {
-          db.collection("otp_sessions").document("pay_otp_$cleanMobile").get().await()
-        }.getOrNull()
-        if (docSnap != null && docSnap.exists()) {
-          val storedOtp = docSnap.getString("otp").orEmpty()
-          val expiresAt = docSnap.getLong("expiresAt") ?: 0L
-          if (System.currentTimeMillis() > expiresAt) {
-            return@withContext Result.failure(
-              IllegalStateException("OTP has expired. Please tap Resend OTP.")
-            )
-          }
-          if (storedOtp == cleanOtp) {
-            runCatching { docSnap.reference.delete() }
-            return@withContext Result.success(Unit)
-          }
-          return@withContext Result.failure(
-            IllegalStateException("Incorrect OTP. Please enter the valid code.")
-          )
-        }
-      }
-
-      Result.failure(
-        serverErr ?: IllegalStateException("Incorrect or expired OTP. Please try again.")
-      )
     }
 
   private fun postJson(url: String, body: JSONObject): Result<JSONObject> {
@@ -1118,8 +1112,10 @@ object OtpAuthClient {
           connectTimeout = 12_000
           readTimeout = 18_000
           doOutput = true
+          useCaches = false
           setRequestProperty("Content-Type", "application/json; charset=UTF-8")
           setRequestProperty("Accept", "application/json")
+          setRequestProperty("Cache-Control", "no-cache")
         }
 
       OutputStreamWriter(connection.outputStream, Charsets.UTF_8).use { writer ->
@@ -1134,14 +1130,22 @@ object OtpAuthClient {
           .orEmpty()
 
       if (statusCode !in 200..299) {
-        val message =
+        val serverMsg =
           runCatching {
             JSONObject(text).optString("message").ifBlank { JSONObject(text).optString("error") }
           }.getOrNull()?.takeIf { it.isNotBlank() }
+        val fallbackMsg =
+          when (statusCode) {
+            400, 401 -> "Incorrect OTP code. Please check and try again."
+            404 -> "Account or OTP session not found. Please check your registered email and try again."
+            410 -> "This OTP code has expired. Please tap Resend OTP."
+            429 -> "Too many incorrect attempts (limit reached). Please request a new OTP."
+            else -> "OTP service returned HTTP $statusCode."
+          }
         return Result.failure(
           HttpStatusException(
             statusCode = statusCode,
-            message = message ?: "OTP service returned HTTP $statusCode.",
+            message = serverMsg ?: fallbackMsg,
           )
         )
       }

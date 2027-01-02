@@ -166,9 +166,10 @@ class NoticeAndUpdateRepository(private val firestore: FirebaseFirestore?) {
   }
 
   /**
-   * Queries `https://oneclickinternetbroadbandservices.com/api/app-update?app=customer` on launch
-   * (supporting private GitHub repositories via backend release proxy) with automatic fallback to
-   * real-time Firestore `app_config/customer_android_update`.
+   * Queries `https://oneclickinternetbroadbandservices.com/api/app-update?app=customer&t=<ts>` with
+   * `Cache-Control: no-cache` on launch (supporting private GitHub repositories via backend
+   * release proxy) with automatic fallback to real-time Firestore `app_config/android_update`
+   * (and legacy `app_config/customer_android_update`).
    */
   @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
   fun observeUpdateConfig(refreshTrigger: Flow<Unit> = flowOf(Unit)): Flow<AppUpdateConfig?> {
@@ -185,44 +186,53 @@ class NoticeAndUpdateRepository(private val firestore: FirebaseFirestore?) {
     }
   }
 
-  private fun observeFirestoreUpdateConfig(): Flow<AppUpdateConfig?> = callbackFlow {
-    val db = firestore
-    if (db == null) {
-      trySend(null)
-      awaitClose {}
-      return@callbackFlow
+  private fun observeFirestoreUpdateConfig(): Flow<AppUpdateConfig?> =
+    combine(
+      observeFirestoreUpdateDocument(OneClickLinks.UPDATE_CONFIG_FALLBACK_DOCUMENT),
+      observeFirestoreUpdateDocument(OneClickLinks.UPDATE_CONFIG_DOCUMENT),
+    ) { primaryFallback, legacyDoc ->
+      mergeUpdateConfigs(apiConfig = primaryFallback, firestoreConfig = legacyDoc)
     }
-    // Emit null immediately so combine() never stalls waiting on Firestore before website API responds
-    trySend(null)
-    val path = "${OneClickLinks.UPDATE_CONFIG_COLLECTION}/${OneClickLinks.UPDATE_CONFIG_DOCUMENT}"
-    val registration =
-      try {
-        db
-          .collection(OneClickLinks.UPDATE_CONFIG_COLLECTION)
-          .document(OneClickLinks.UPDATE_CONFIG_DOCUMENT)
-          .addSnapshotListener { snapshot, error ->
-            try {
-              if (error != null) {
-                handleFirestoreError(error, OperationType.GET, path)
-                trySend(null)
-                return@addSnapshotListener
-              }
 
-              val config = snapshot?.takeIf { it.exists() }?.toAppUpdateConfig()
-              trySend(config)
-            } catch (t: Throwable) {
-              handleFirestoreError(t, OperationType.GET, path)
-              trySend(null)
-            }
-          }
-      } catch (t: Throwable) {
-        handleFirestoreError(t, OperationType.GET, path)
+  private fun observeFirestoreUpdateDocument(documentId: String): Flow<AppUpdateConfig?> =
+    callbackFlow {
+      val db = firestore
+      if (db == null) {
         trySend(null)
-        null
+        awaitClose {}
+        return@callbackFlow
       }
+      // Emit null immediately so combine() never stalls waiting on Firestore before website API responds
+      trySend(null)
+      val path = "${OneClickLinks.UPDATE_CONFIG_COLLECTION}/$documentId"
+      val registration =
+        try {
+          db
+            .collection(OneClickLinks.UPDATE_CONFIG_COLLECTION)
+            .document(documentId)
+            .addSnapshotListener { snapshot, error ->
+              try {
+                if (error != null) {
+                  handleFirestoreError(error, OperationType.GET, path)
+                  trySend(null)
+                  return@addSnapshotListener
+                }
 
-    awaitClose { runCatching { registration?.remove() } }
-  }
+                val config = snapshot?.takeIf { it.exists() }?.toAppUpdateConfig()
+                trySend(config)
+              } catch (t: Throwable) {
+                handleFirestoreError(t, OperationType.GET, path)
+                trySend(null)
+              }
+            }
+        } catch (t: Throwable) {
+          handleFirestoreError(t, OperationType.GET, path)
+          trySend(null)
+          null
+        }
+
+      awaitClose { runCatching { registration?.remove() } }
+    }
 
   /**
    * Real-time listener on `app_config/promo_banners` inside `(default)` Firestore DB
@@ -270,14 +280,17 @@ class NoticeAndUpdateRepository(private val firestore: FirebaseFirestore?) {
   private suspend fun fetchWebsiteAppUpdateConfig(): AppUpdateConfig? =
     withContext(Dispatchers.IO) {
       runCatching {
+        val requestUrl = buildAppUpdateApiUrl(System.currentTimeMillis())
         val connection =
-          (URL(OneClickLinks.APP_UPDATE_API_URL).openConnection() as HttpURLConnection).apply {
+          (URL(requestUrl).openConnection() as HttpURLConnection).apply {
             connectTimeout = 10_000
             readTimeout = 10_000
             requestMethod = "GET"
             useCaches = false
+            defaultUseCaches = false
             setRequestProperty("Accept", "application/json")
             setRequestProperty("Cache-Control", "no-cache")
+            setRequestProperty("Pragma", "no-cache")
             setRequestProperty(
               "User-Agent",
               "OneClickFiber-Android/${BuildConfig.VERSION_CODE}",
@@ -409,19 +422,32 @@ class NoticeAndUpdateRepository(private val firestore: FirebaseFirestore?) {
     if (isFlagOff(data["active"]) || isFlagOff(data["enabled"])) return null
 
     val rawCode =
-      data["versionCode"] ?: data["version_code"] ?: data["latestVersionCode"] ?: data["latest_version_code"]
-    val parsedCode =
-      when (rawCode) {
-        is Number -> rawCode.toInt()
-        is String -> parsePositiveVersionInt(rawCode)
-        else -> null
-      }
+      data["versionCode"]
+        ?: data["version_code"]
+        ?: data["latestVersionCode"]
+        ?: data["latest_version_code"]
+    val parsedCode = parseAnyPositiveInt(rawCode) ?: 0
+    val rawBuildNumber =
+      data["buildNumber"]
+        ?: data["build_number"]
+        ?: data["runNumber"]
+        ?: data["run_number"]
+        ?: data["githubRunNumber"]
+        ?: data["github_run_number"]
+        ?: data["build"]
+    val parsedBuildNumber = parseAnyPositiveInt(rawBuildNumber) ?: 0
+
     val versionLabel =
       listOf("versionLabel", "versionName", "version_name", "version_label", "tag_name", "latestVersion")
         .firstNotNullOfOrNull { key -> (data[key] as? String)?.trim()?.takeIf(String::isNotBlank) }
         .orEmpty()
-    val remoteVersionCode = parsedCode?.takeIf { it > 0 } ?: parsePositiveVersionInt(versionLabel) ?: 0
-    if (remoteVersionCode <= 0) return null
+    val baseVersionCode = parsedCode.takeIf { it > 0 } ?: parsePositiveVersionInt(versionLabel) ?: 0
+    val effectiveVersionCode =
+      resolveEffectiveRemoteVersionCode(
+        remoteVersionCode = baseVersionCode,
+        remoteBuildNumber = parsedBuildNumber,
+      )
+    if (effectiveVersionCode <= 0) return null
 
     val apkUrl =
       listOf("apkUrl", "apk_url", "downloadUrl", "download_url", "url")
@@ -437,11 +463,12 @@ class NoticeAndUpdateRepository(private val firestore: FirebaseFirestore?) {
       get("updatedAt", DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) as? Timestamp
 
     return AppUpdateConfig(
-      versionCode = remoteVersionCode,
-      versionLabel = versionLabel.ifBlank { "v$remoteVersionCode" },
+      versionCode = effectiveVersionCode,
+      versionLabel = versionLabel.ifBlank { "v$effectiveVersionCode" },
       apkUrl = apkUrl.ifBlank { OneClickLinks.DEFAULT_APK_UPDATE_URL },
       releaseNotes = releaseNotes,
       updatedAt = updatedAt,
+      buildNumber = parsedBuildNumber,
     )
   }
 
@@ -461,23 +488,56 @@ class NoticeAndUpdateRepository(private val firestore: FirebaseFirestore?) {
   }
 
   companion object {
+    internal fun buildAppUpdateApiUrl(timestampMs: Long = System.currentTimeMillis()): String {
+      return "${OneClickLinks.APP_UPDATE_API_URL}&t=$timestampMs"
+    }
+
+    /**
+     * Resolves a monotonic Android versionCode from remote metadata using
+     * `maxOf(remoteVersionCode, 100 + remoteBuildNumber)`. Guards against double-offsetting when a
+     * server mirrors an already-offset versionCode (>= 100) verbatim into `buildNumber`.
+     */
+    internal fun resolveEffectiveRemoteVersionCode(
+      remoteVersionCode: Int,
+      remoteBuildNumber: Int,
+    ): Int {
+      val safeVersionCode = remoteVersionCode.coerceAtLeast(0)
+      if (remoteBuildNumber <= 0) return safeVersionCode
+      val normalizedBuildCode =
+        if (remoteBuildNumber >= 100 && remoteBuildNumber == safeVersionCode) {
+          remoteBuildNumber
+        } else if (safeVersionCode == 0 || remoteBuildNumber < safeVersionCode || remoteBuildNumber < 100) {
+          100 + remoteBuildNumber
+        } else {
+          remoteBuildNumber
+        }
+      return maxOf(safeVersionCode, normalizedBuildCode)
+    }
+
     internal fun mergeUpdateConfigs(
       apiConfig: AppUpdateConfig?,
       firestoreConfig: AppUpdateConfig?,
     ): AppUpdateConfig? {
+      val apiEffective = apiConfig?.effectiveVersionCode ?: 0
+      val fsEffective = firestoreConfig?.effectiveVersionCode ?: 0
       return when {
-        apiConfig == null -> firestoreConfig
+        apiConfig == null -> firestoreConfig?.copy(versionCode = fsEffective)
         firestoreConfig == null ->
-          apiConfig.copy(apkUrl = apiConfig.apkUrl.ifBlank { OneClickLinks.DEFAULT_APK_UPDATE_URL })
-        apiConfig.versionCode > firestoreConfig.versionCode ->
           apiConfig.copy(
+            versionCode = apiEffective,
+            apkUrl = apiConfig.apkUrl.ifBlank { OneClickLinks.DEFAULT_APK_UPDATE_URL },
+          )
+        apiEffective > fsEffective ->
+          apiConfig.copy(
+            versionCode = apiEffective,
             apkUrl = apiConfig.apkUrl.ifBlank { firestoreConfig.apkUrl }.ifBlank {
               OneClickLinks.DEFAULT_APK_UPDATE_URL
             },
             releaseNotes = apiConfig.releaseNotes.ifBlank { firestoreConfig.releaseNotes },
           )
-        firestoreConfig.versionCode > apiConfig.versionCode ->
+        fsEffective > apiEffective ->
           firestoreConfig.copy(
+            versionCode = fsEffective,
             apkUrl = firestoreConfig.apkUrl.ifBlank { apiConfig.apkUrl }.ifBlank {
               OneClickLinks.DEFAULT_APK_UPDATE_URL
             },
@@ -485,12 +545,14 @@ class NoticeAndUpdateRepository(private val firestore: FirebaseFirestore?) {
           )
         else ->
           apiConfig.copy(
+            versionCode = apiEffective,
             versionLabel = apiConfig.versionLabel.ifBlank { firestoreConfig.versionLabel },
             apkUrl = apiConfig.apkUrl.ifBlank { firestoreConfig.apkUrl }.ifBlank {
               OneClickLinks.DEFAULT_APK_UPDATE_URL
             },
             releaseNotes = apiConfig.releaseNotes.ifBlank { firestoreConfig.releaseNotes },
             updatedAt = firestoreConfig.updatedAt ?: apiConfig.updatedAt,
+            buildNumber = maxOf(apiConfig.buildNumber, firestoreConfig.buildNumber),
           )
       }
     }
@@ -510,18 +572,28 @@ class NoticeAndUpdateRepository(private val firestore: FirebaseFirestore?) {
       if (payload.has("active") && !payload.optBoolean("active", true)) return null
       if (payload.has("enabled") && !payload.optBoolean("enabled", true)) return null
 
-      val explicitCode =
+      val explicitVersionCode =
         listOf(
             "versionCode",
             "version_code",
             "latestVersionCode",
             "latest_version_code",
-            "buildNumber",
-            "build_number",
-            "build",
             "code",
           )
           .firstNotNullOfOrNull { key -> parseJsonPositiveInt(payload, key) }
+
+      val explicitBuildNumber =
+        listOf(
+            "buildNumber",
+            "build_number",
+            "runNumber",
+            "run_number",
+            "githubRunNumber",
+            "github_run_number",
+            "build",
+          )
+          .firstNotNullOfOrNull { key -> parseJsonPositiveInt(payload, key) }
+          ?: 0
 
       val versionLabel =
         listOf(
@@ -540,11 +612,18 @@ class NoticeAndUpdateRepository(private val firestore: FirebaseFirestore?) {
           }
           .orEmpty()
 
-      val versionCode =
-        explicitCode
+      val baseVersionCode =
+        explicitVersionCode
           ?: parsePositiveVersionInt(versionLabel)
           ?: parseJsonPositiveInt(payload, "version")
-          ?: return null
+          ?: 0
+
+      val effectiveVersionCode =
+        resolveEffectiveRemoteVersionCode(
+          remoteVersionCode = baseVersionCode,
+          remoteBuildNumber = explicitBuildNumber,
+        )
+      if (effectiveVersionCode <= 0) return null
 
       val directUrl =
         listOf(
@@ -574,10 +653,11 @@ class NoticeAndUpdateRepository(private val firestore: FirebaseFirestore?) {
           .orEmpty()
 
       return AppUpdateConfig(
-        versionCode = versionCode,
-        versionLabel = versionLabel.ifBlank { "v$versionCode" },
+        versionCode = effectiveVersionCode,
+        versionLabel = versionLabel.ifBlank { "v$effectiveVersionCode" },
         apkUrl = resolvedApkUrl,
         releaseNotes = releaseNotes,
+        buildNumber = explicitBuildNumber,
       )
     }
 
@@ -587,17 +667,23 @@ class NoticeAndUpdateRepository(private val firestore: FirebaseFirestore?) {
 
       val tagName = json.optString("tag_name").trim()
       val match = Regex("""^v?(\d+)$""").matchEntire(tagName) ?: return null
-      val versionCode = match.groupValues[1].toIntOrNull()?.takeIf { it > 0 } ?: return null
+      val parsedTagNumber = match.groupValues[1].toIntOrNull()?.takeIf { it > 0 } ?: return null
+      val effectiveVersionCode =
+        resolveEffectiveRemoteVersionCode(
+          remoteVersionCode = parsedTagNumber,
+          remoteBuildNumber = parsedTagNumber,
+        )
 
       val resolvedApkUrl =
         extractApkUrlFromAssets(json.optJSONArray("assets")) ?: OneClickLinks.DEFAULT_APK_UPDATE_URL
       val releaseNotes = json.optString("body").trim()
 
       return AppUpdateConfig(
-        versionCode = versionCode,
-        versionLabel = tagName.ifBlank { "v$versionCode" },
+        versionCode = effectiveVersionCode,
+        versionLabel = tagName.ifBlank { "v$parsedTagNumber" },
         apkUrl = resolvedApkUrl,
         releaseNotes = releaseNotes,
+        buildNumber = parsedTagNumber,
       )
     }
 
@@ -623,14 +709,16 @@ class NoticeAndUpdateRepository(private val firestore: FirebaseFirestore?) {
       return preferredApkUrl ?: fallbackApkUrl
     }
 
-    private fun parseJsonPositiveInt(obj: JSONObject, key: String): Int? {
-      if (!obj.has(key) || obj.isNull(key)) return null
-      val raw = obj.opt(key) ?: return null
-      return when (raw) {
+    private fun parseAnyPositiveInt(raw: Any?): Int? =
+      when (raw) {
         is Number -> raw.toInt().takeIf { it > 0 }
         is String -> parsePositiveVersionInt(raw)
         else -> null
       }
+
+    private fun parseJsonPositiveInt(obj: JSONObject, key: String): Int? {
+      if (!obj.has(key) || obj.isNull(key)) return null
+      return parseAnyPositiveInt(obj.opt(key))
     }
 
     private fun parsePositiveVersionInt(raw: String): Int? {

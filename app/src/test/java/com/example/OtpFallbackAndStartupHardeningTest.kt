@@ -44,7 +44,21 @@ class OtpFallbackAndStartupHardeningTest {
   }
 
   @Test
-  fun loginViewModel_pastingPlus91NumberStripsPrefixCleanly() {
+  fun strictSixDigitOtpAndEmailValidators_rejectWeakOrMalformedInputs() {
+    assertTrue(OtpAuthClient.isStrictSixDigitOtp("123456"))
+    assertTrue(OtpAuthClient.isStrictSixDigitOtp("  654321 "))
+    assertFalse(OtpAuthClient.isStrictSixDigitOtp("1234"))
+    assertFalse(OtpAuthClient.isStrictSixDigitOtp("12345"))
+    assertFalse(OtpAuthClient.isStrictSixDigitOtp("12345a"))
+    assertFalse(OtpAuthClient.isStrictSixDigitOtp(""))
+
+    assertTrue(OtpAuthClient.isValidEmail(" Customer@Example.com "))
+    assertFalse(OtpAuthClient.isValidEmail("not-an-email"))
+    assertFalse(OtpAuthClient.isValidEmail(""))
+  }
+
+  @Test
+  fun loginViewModel_pastingPlus91NumberStripsPrefixCleanlyAndSupportsEmailMode() {
     val app = ApplicationProvider.getApplicationContext<android.app.Application>()
     val vm = CustomerLoginViewModel(app)
     vm.selectLoginMode(CustomerLoginMode.MOBILE)
@@ -53,177 +67,229 @@ class OtpFallbackAndStartupHardeningTest {
 
     vm.onIdentifierChange("09876543210")
     assertEquals("9876543210", vm.uiState.value.identifier)
+
+    vm.selectLoginMode(CustomerLoginMode.EMAIL)
+    assertEquals(OtpChannel.EMAIL, vm.uiState.value.selectedChannel)
+    vm.onIdentifierChange("  Dinesh.User@Gmail.com ")
+    assertEquals("Dinesh.User@Gmail.com", vm.uiState.value.identifier)
   }
 
   @Test
-  fun sendOtp_fallsBackToBackendEndpointWhenFirebasePhoneAuthFails() = runTest {
-    val postedCalls = mutableListOf<Pair<String, JSONObject>>()
-    val customer =
-      FoundCustomerRecord(
-        userId = "dinesh_click",
-        customerName = "Dinesh Kumar",
-        mobile = "09876543210",
-        email = "dinesh@example.com",
-      )
+  fun sendOtp_smsUsesStrictFirebasePhoneAuthWithNormalizedE164AndNoOfflineFallback() = runTest {
+    val postedCalls = mutableListOf<String>()
 
-    val result =
+    // Even when pre-login Firestore lookup returns null, valid mobile triggers Firebase Phone Auth directly
+    val successResult =
       OtpAuthClient.sendOtpWithStrategy(
         channel = OtpChannel.SMS,
         cleanIdentifier = "9876543210",
-        customer = customer,
+        customer = null,
         firebaseDispatcher = { phoneE164 ->
           assertEquals("+919876543210", phoneE164)
-          FirebasePhoneDispatchResult.Failed("ERROR_APP_NOT_AUTHORIZED on sideloaded APK")
+          FirebasePhoneDispatchResult.CodeSent("fb_ver_strict_123")
         },
+        signInAutoVerifiedCredential = { Result.failure(IllegalStateException("unused")) },
+        postJsonFn = { url, _ ->
+          postedCalls.add(url)
+          Result.success(JSONObject())
+        },
+      )
+
+    assertTrue(successResult.isSuccess)
+    assertEquals(OtpAuthProviderMode.FIREBASE_PHONE_AUTH, successResult.getOrThrow().providerMode)
+    assertEquals("fb_ver_strict_123", OtpAuthClient.lastVerificationId)
+    assertTrue("SMS OTP must not call backend or generate offline OTP", postedCalls.isEmpty())
+
+    // If Firebase Phone Auth fails, must fail cleanly with zero random/bypass fallback
+    val failedResult =
+      OtpAuthClient.sendOtpWithStrategy(
+        channel = OtpChannel.SMS,
+        cleanIdentifier = "9876543210",
+        customer =
+          FoundCustomerRecord(
+            userId = "dinesh_click",
+            customerName = "Dinesh Kumar",
+            mobile = "09876543210",
+            email = "dinesh@example.com",
+          ),
+        firebaseDispatcher = {
+          FirebasePhoneDispatchResult.Failed("SMS delivery quota temporarily reached.")
+        },
+        signInAutoVerifiedCredential = { Result.failure(IllegalStateException("unused")) },
+        postJsonFn = { url, _ ->
+          postedCalls.add(url)
+          Result.success(JSONObject().put("success", true))
+        },
+      )
+
+    assertTrue("Failed Firebase Phone Auth must return failure instead of client OTP", failedResult.isFailure)
+    assertTrue("No fallback endpoint should be called when SMS dispatch fails", postedCalls.isEmpty())
+  }
+
+  @Test
+  fun verifyOtp_smsRequiresFirebaseCredentialAndRejectsInvalidOrFourDigitOtp() = runTest {
+    OtpAuthClient.lastVerificationId = "fb_ver_strict_99"
+    OtpAuthClient.lastProviderMode = OtpAuthProviderMode.FIREBASE_PHONE_AUTH
+    var capturedCredentialArgs: Pair<String, String>? = null
+
+    val fourDigitRejected =
+      OtpAuthClient.verifyOtpWithStrategy(
+        channel = OtpChannel.SMS,
+        rawIdentifier = "9876543210",
+        otp = "1234",
+        requestId = "fb_ver_strict_99",
+        verifyFirebaseCredential = { _, _ ->
+          throw AssertionError("4-digit OTP must be rejected before calling FirebaseAuth")
+        },
+        postJsonFn = { _, _ -> Result.failure(AssertionError("Must not hit HTTP")) },
+        signInWithEmailCustomToken = { Result.success(Unit) },
+        resolveAuthenticatedUserId = { null },
+      )
+    assertTrue(fourDigitRejected.isFailure)
+
+    val validSmsResult =
+      OtpAuthClient.verifyOtpWithStrategy(
+        channel = OtpChannel.SMS,
+        rawIdentifier = "9876543210",
+        otp = " 482910 ",
+        requestId = "fb_ver_strict_99",
+        verifyFirebaseCredential = { verificationId, cleanOtp ->
+          capturedCredentialArgs = verificationId to cleanOtp
+          Result.success("dinesh_click")
+        },
+        postJsonFn = { _, _ -> Result.failure(AssertionError("Must not hit HTTP")) },
+        signInWithEmailCustomToken = { Result.success(Unit) },
+        resolveAuthenticatedUserId = { "dinesh_click" },
+      )
+    assertTrue(validSmsResult.isSuccess)
+    assertEquals("fb_ver_strict_99" to "482910", capturedCredentialArgs)
+    assertEquals("dinesh_click", validSmsResult.getOrThrow().customerId)
+
+    // Re-arm pending state and test invalid code rejection with zero bypass
+    OtpAuthClient.lastVerificationId = "fb_ver_strict_99"
+    OtpAuthClient.lastProviderMode = OtpAuthProviderMode.FIREBASE_PHONE_AUTH
+    val invalidCodeRejected =
+      OtpAuthClient.verifyOtpWithStrategy(
+        channel = OtpChannel.SMS,
+        rawIdentifier = "9876543210",
+        otp = "000000",
+        requestId = "fb_ver_strict_99",
+        verifyFirebaseCredential = { _, _ ->
+          Result.failure(IllegalStateException("Incorrect 6-digit OTP code."))
+        },
+        postJsonFn = { _, _ -> Result.success(JSONObject().put("verified", true)) },
+        signInWithEmailCustomToken = { Result.success(Unit) },
+        resolveAuthenticatedUserId = { "should_not_bypass" },
+      )
+    assertTrue(invalidCodeRejected.isFailure)
+  }
+
+  @Test
+  fun emailOtpFlow_usesCustomerEmailEndpointsAndVerifiesStrictlyBeforeFirebaseSignIn() = runTest {
+    val postedCalls = mutableListOf<Pair<String, JSONObject>>()
+
+    // Customer record without registered email must fail before calling send endpoint
+    val missingEmail =
+      OtpAuthClient.sendOtpWithStrategy(
+        channel = OtpChannel.EMAIL,
+        cleanIdentifier = "dinesh_click",
+        customer = FoundCustomerRecord("dinesh_click", "Dinesh", "9876543210", email = ""),
+        firebaseDispatcher = { throw AssertionError("Email OTP must not call Phone Auth") },
+        signInAutoVerifiedCredential = { Result.failure(AssertionError("unused")) },
+        postJsonFn = { url, body ->
+          postedCalls.add(url to body)
+          Result.success(JSONObject())
+        },
+      )
+    assertTrue(missingEmail.isFailure)
+    assertTrue(postedCalls.isEmpty())
+
+    // Registered email (even when pre-login lookupCustomer returned null) hits customer-send-email-otp
+    val sentEmail =
+      OtpAuthClient.sendOtpWithStrategy(
+        channel = OtpChannel.EMAIL,
+        cleanIdentifier = "  Dinesh.Kumar@Example.com ",
+        customer = null,
+        firebaseDispatcher = { throw AssertionError("Email OTP must not call Phone Auth") },
+        signInAutoVerifiedCredential = { Result.failure(AssertionError("unused")) },
         postJsonFn = { url, body ->
           postedCalls.add(url to body)
           Result.success(
             JSONObject()
               .put("success", true)
-              .put("sessionId", "bk_sess_42")
-              .put("message", "OTP sent via backup SMS gateway.")
+              .put("sessionId", "email_sess_77")
+              .put("userId", "dinesh_click")
+              .put("message", "Email OTP dispatched via Resend.")
           )
         },
-        persistLegacyOtpSession = { _, _, _ -> false },
       )
-
-    assertTrue(result.isSuccess)
-    val sent = result.getOrThrow()
-    assertEquals(OtpAuthProviderMode.BACKEND_FALLBACK, sent.providerMode)
-    assertEquals("bk_sess_42", sent.requestId)
-    assertEquals("OTP sent via backup SMS gateway.", sent.message)
+    assertTrue(sentEmail.isSuccess)
     assertEquals(1, postedCalls.size)
-    assertEquals(OtpAuthClient.BACKEND_SEND_OTP_ENDPOINT, postedCalls[0].first)
-    assertEquals("+919876543210", postedCalls[0].second.getString("phone"))
-    assertEquals("+919876543210", postedCalls[0].second.getString("phoneE164"))
-    assertEquals("9876543210", postedCalls[0].second.getString("mobile"))
-  }
+    assertEquals(OtpAuthClient.EMAIL_SEND_OTP_ENDPOINT, postedCalls[0].first)
+    assertEquals("dinesh.kumar@example.com", postedCalls[0].second.getString("email"))
+    assertEquals(OtpAuthProviderMode.EMAIL_BACKEND, sentEmail.getOrThrow().providerMode)
 
-  @Test
-  fun sendOtp_usesFirebasePhoneAuthDirectlyWithoutDuplicateBackendCall() = runTest {
-    val postedCalls = mutableListOf<String>()
-    val customer =
-      FoundCustomerRecord(
-        userId = "amit_click",
-        customerName = "Amit Sharma",
-        mobile = "9876543210",
-        email = "amit@example.com",
-      )
-
-    val result =
-      OtpAuthClient.sendOtpWithStrategy(
-        channel = OtpChannel.SMS,
-        cleanIdentifier = "9876543210",
-        customer = customer,
-        firebaseDispatcher = { phoneE164 ->
-          assertEquals("+919876543210", phoneE164)
-          FirebasePhoneDispatchResult.CodeSent("fb_ver_123")
-        },
-        postJsonFn = { url, _ ->
-          postedCalls.add(url)
-          Result.success(JSONObject())
-        },
-        persistLegacyOtpSession = { _, _, _ -> true },
-      )
-
-    assertTrue(result.isSuccess)
-    assertEquals(OtpAuthProviderMode.FIREBASE_PHONE_AUTH, result.getOrThrow().providerMode)
-    assertEquals("fb_ver_123", OtpAuthClient.lastVerificationId)
-    assertTrue("Should not send duplicate backend OTP when Firebase succeeded", postedCalls.isEmpty())
-  }
-
-  @Test
-  fun verifyOtp_callsBackendVerifyEndpointAndRejectsExplicit401WithoutBypass() = runTest {
-    OtpAuthClient.lastNormalizedPhoneE164 = "+919876543210"
-    OtpAuthClient.lastBackendSessionId = "bk_sess_99"
-    val postedUrls = mutableListOf<String>()
-    var capturedToken = ""
-
-    val successResult =
+    // Verify hits /api/auth/customer-verify-email-otp with trimmed 6-digit OTP and signs customToken into Firebase
+    var signedInCustomToken = ""
+    val verifyOk =
       OtpAuthClient.verifyOtpWithStrategy(
-        channel = OtpChannel.SMS,
-        rawIdentifier = "9876543210",
-        otp = "654321",
-        requestId = "bk_sess_99",
-        verifyFirebaseCredential = { _, _ -> Result.failure(IllegalStateException("unused")) },
+        channel = OtpChannel.EMAIL,
+        rawIdentifier = "dinesh.kumar@example.com",
+        otp = " 739204 ",
+        requestId = "email_sess_77",
+        verifyFirebaseCredential = { _, _ -> throw AssertionError("Email OTP must not use PhoneAuth") },
         postJsonFn = { url, body ->
-          postedUrls.add(url)
-          assertEquals("+919876543210", body.getString("phone"))
-          assertEquals("bk_sess_99", body.getString("sessionId"))
+          postedCalls.add(url to body)
+          assertEquals("739204", body.getString("otp"))
+          assertEquals("dinesh.kumar@example.com", body.getString("email"))
           Result.success(
             JSONObject()
               .put("verified", true)
               .put("userId", "dinesh_click")
-              .put("customToken", "ct_firebase_demo")
-              .put("token", "srv_tok_1")
+              .put("customToken", "firebase_ct_999")
           )
         },
-        verifyLegacyFirestoreOtp = { _, _ -> Result.success("should_not_be_called") },
-        onBackendCustomToken = { capturedToken = it },
+        signInWithEmailCustomToken = { token ->
+          signedInCustomToken = token
+          Result.success(Unit)
+        },
+        resolveAuthenticatedUserId = { null },
       )
+    assertTrue(verifyOk.isSuccess)
+    assertEquals(OtpAuthClient.EMAIL_VERIFY_OTP_ENDPOINT, postedCalls[1].first)
+    assertEquals("firebase_ct_999", signedInCustomToken)
+    assertEquals("dinesh_click", verifyOk.getOrThrow().customerId)
 
-    assertTrue(successResult.isSuccess)
-    assertEquals(listOf(OtpAuthClient.BACKEND_VERIFY_OTP_ENDPOINT), postedUrls)
-    assertEquals("dinesh_click", successResult.getOrThrow().customerId)
-    assertEquals("ct_firebase_demo", capturedToken)
-
-    // Explicit HTTP 401 must never fall back to Firestore otp_sessions
-    var legacyTouched = false
-    val rejectedResult =
+    // Unconfirmed 200 {} or 429 lockout rejection must NEVER log user in
+    OtpAuthClient.lastProviderMode = OtpAuthProviderMode.EMAIL_BACKEND
+    OtpAuthClient.lastEmailAddress = "dinesh.kumar@example.com"
+    val empty200Rejected =
       OtpAuthClient.verifyOtpWithStrategy(
-        channel = OtpChannel.SMS,
-        rawIdentifier = "9876543210",
-        otp = "000000",
-        requestId = "bk_sess_99",
-        verifyFirebaseCredential = { _, _ -> Result.failure(IllegalStateException("unused")) },
+        channel = OtpChannel.EMAIL,
+        rawIdentifier = "dinesh.kumar@example.com",
+        otp = "111111",
+        requestId = "email_sess_77",
+        verifyFirebaseCredential = { _, _ -> Result.failure(AssertionError("unused")) },
+        postJsonFn = { _, _ -> Result.success(JSONObject()) },
+        signInWithEmailCustomToken = { Result.success(Unit) },
+        resolveAuthenticatedUserId = { null },
+      )
+    assertTrue("Empty JSON 200 must never bypass Email OTP", empty200Rejected.isFailure)
+
+    val lockoutRejected =
+      OtpAuthClient.verifyOtpWithStrategy(
+        channel = OtpChannel.EMAIL,
+        rawIdentifier = "dinesh.kumar@example.com",
+        otp = "222222",
+        requestId = "email_sess_77",
+        verifyFirebaseCredential = { _, _ -> Result.failure(AssertionError("unused")) },
         postJsonFn = { _, _ ->
-          Result.failure(HttpStatusException(401, "Invalid OTP code."))
+          Result.failure(HttpStatusException(429, "Maximum 5 verification attempts exceeded."))
         },
-        verifyLegacyFirestoreOtp = { _, _ ->
-          legacyTouched = true
-          Result.success("should_never_bypass")
-        },
+        signInWithEmailCustomToken = { Result.success(Unit) },
+        resolveAuthenticatedUserId = { null },
       )
-
-    assertTrue(rejectedResult.isFailure)
-    assertFalse("Explicit 401 rejection must not hit legacy Firestore fallback", legacyTouched)
-  }
-
-  @Test
-  fun sendOtp_fallsBackToLegacyRouteWhenBackendEndpointReturns404() = runTest {
-    val calledUrls = mutableListOf<String>()
-    val customer =
-      FoundCustomerRecord(
-        userId = "legacy_user",
-        customerName = "Legacy Customer",
-        mobile = "9876543210",
-        email = "legacy@example.com",
-      )
-
-    val result =
-      OtpAuthClient.sendOtpWithStrategy(
-        channel = OtpChannel.SMS,
-        cleanIdentifier = "9876543210",
-        customer = customer,
-        firebaseDispatcher = { FirebasePhoneDispatchResult.Failed("Play Integrity failed") },
-        postJsonFn = { url, _ ->
-          calledUrls.add(url)
-          if (url == OtpAuthClient.BACKEND_SEND_OTP_ENDPOINT) {
-            Result.failure(HttpStatusException(404, "Not found"))
-          } else {
-            Result.success(JSONObject().put("success", true).put("message", "Legacy OTP sent."))
-          }
-        },
-        persistLegacyOtpSession = { _, phoneE164, _ ->
-          assertEquals("+919876543210", phoneE164)
-          true
-        },
-      )
-
-    assertTrue(result.isSuccess)
-    assertEquals(OtpAuthProviderMode.LEGACY_SERVER, result.getOrThrow().providerMode)
-    assertEquals(2, calledUrls.size)
-    assertEquals(OtpAuthClient.BACKEND_SEND_OTP_ENDPOINT, calledUrls[0])
-    assertTrue(calledUrls[1].endsWith("/api/customer-otp"))
+    assertTrue(lockoutRejected.isFailure)
+    assertTrue(lockoutRejected.exceptionOrNull()?.message?.contains("5 verification attempts") == true)
   }
 }

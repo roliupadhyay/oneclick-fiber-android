@@ -154,7 +154,12 @@ data class AppUpdateConfig(
   val apkUrl: String = "",
   val releaseNotes: String = "",
   val updatedAt: Timestamp? = null,
-)
+  val buildNumber: Int = 0,
+) {
+  /** Monotonic effective version code using `maxOf(versionCode, 100 + buildNumber)`. */
+  val effectiveVersionCode: Int
+    get() = NoticeAndUpdateRepository.resolveEffectiveRemoteVersionCode(versionCode, buildNumber)
+}
 
 @Keep
 @IgnoreExtraProperties
@@ -194,6 +199,7 @@ object OneClickLinks {
   const val GOOGLE_REVIEWS_URL = "https://share.google/aIKSZfDkHM8kPh8c7"
   const val WEBSITE_URL = "https://oneclickinternetbroadbandservices.com"
   const val UPDATE_CONFIG_COLLECTION = "app_config"
+  const val UPDATE_CONFIG_FALLBACK_DOCUMENT = "android_update"
   const val UPDATE_CONFIG_DOCUMENT = "customer_android_update"
   const val PROMO_BANNERS_DOCUMENT = "promo_banners"
   const val NOTICES_COLLECTION = "notices"

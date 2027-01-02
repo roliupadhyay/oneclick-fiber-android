@@ -292,30 +292,32 @@ class HomeHubViewModel(application: Application) : AndroidViewModel(application)
         }
         .collect { config ->
           val currentVersionCode = BuildConfig.VERSION_CODE
-          val isNewer = config != null && config.versionCode > currentVersionCode
+          val effectiveRemoteCode = config?.effectiveVersionCode ?: 0
+          val resolvedConfig = config?.copy(versionCode = effectiveRemoteCode)
+          val isNewer = resolvedConfig != null && effectiveRemoteCode > currentVersionCode
 
-          if (isNewer && config != null) {
+          if (isNewer && resolvedConfig != null) {
             val lastNotifiedVersion =
               runCatching { prefs?.getInt(KEY_NOTIFIED_UPDATE_VERSION_CODE, 0) ?: 0 }.getOrDefault(0)
-            if (lastNotifiedVersion < config.versionCode) {
+            if (lastNotifiedVersion < effectiveRemoteCode) {
               runCatching {
-                prefs?.edit()?.putInt(KEY_NOTIFIED_UPDATE_VERSION_CODE, config.versionCode)?.apply()
+                prefs?.edit()?.putInt(KEY_NOTIFIED_UPDATE_VERSION_CODE, effectiveRemoteCode)?.apply()
               }
-              val label = config.versionLabel.ifBlank { "Build ${config.versionCode}" }
+              val label = resolvedConfig.versionLabel.ifBlank { "Build $effectiveRemoteCode" }
               NotificationHelper.showUpdateAvailableNotification(
                 context = getApplication(),
                 versionLabel = label,
-                versionCode = config.versionCode,
+                versionCode = effectiveRemoteCode,
               )
             }
           }
 
           _uiState.update { state ->
             state.copy(
-              availableUpdate = if (isNewer) config else null,
+              availableUpdate = if (isNewer) resolvedConfig else null,
               isUpdateDialogVisible =
                 isNewer &&
-                  (state.isUpdateDialogVisible || config?.versionCode != dismissedUpdateVersionCode),
+                  (state.isUpdateDialogVisible || effectiveRemoteCode != dismissedUpdateVersionCode),
             )
           }
         }

@@ -133,7 +133,7 @@
     <string name="notices_view_all">View All</string>
     <string name="notices_close_button">Close</string>
 
-    <string name="update_dialog_title">New Update Available</string>
+    <string name="update_dialog_title">New App Update Available</string>
     <string name="update_dialog_versions">Installed: %1$s  →  Latest: %2$s</string>
     <string name="update_dialog_body">A newer native version of OneClick Fiber is ready to download and install directly over your current app.</string>
     <string name="update_dialog_download_button">Download &amp; Install</string>

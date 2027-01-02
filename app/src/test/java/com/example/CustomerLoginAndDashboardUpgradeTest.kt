@@ -65,9 +65,13 @@ class CustomerLoginAndDashboardUpgradeTest {
     }
 
     composeTestRule.onNodeWithTag("login_mode_mobile").assertIsDisplayed()
-    composeTestRule.onNodeWithTag("login_mode_userid").performClick()
+    composeTestRule.onNodeWithTag("login_mode_email").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("login_mode_userid").performScrollTo().performClick()
     assertEquals(CustomerLoginMode.USER_ID, selectedMode)
+    composeTestRule.onNodeWithTag("login_mode_email").performScrollTo().performClick()
+    assertEquals(CustomerLoginMode.EMAIL, selectedMode)
 
+    composeTestRule.onNodeWithTag("switch_to_email_otp_button").performScrollTo().assertIsDisplayed()
     composeTestRule.onNodeWithTag("login_book_new_connection_button")
       .performScrollTo()
       .assertIsDisplayed()

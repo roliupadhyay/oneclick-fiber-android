@@ -1689,6 +1689,40 @@ class MainActivity : ComponentActivity() {
                 }
 
                 "LOGIN" -> {
+                  val completeVerifiedLogin: (VerifiedCustomerSession) -> Unit = { rawSession ->
+                    val (session, _) = SingleDeviceSessionManager.ensureSessionWithId(rawSession)
+                    SingleDeviceSessionManager.markRegistrationPending(session.sessionId)
+                    needsLegacySessionSync = false
+                    runCatching { SessionStorage.save(appInstance, session) }
+                    activeSession = session
+                    appScope.launch {
+                      SingleDeviceSessionManager.registerSessionInFirestore(
+                        firestore = firestoreDb,
+                        session = session,
+                        onlyIfRemoteBlankOrMatching = false,
+                      )
+                    }
+                    val postLogin = pendingPostLoginScreenName
+                    pendingPostLoginScreenName = null
+                    if (postLogin != null) {
+                      runCatching {
+                        val targetEnum = AppScreen.valueOf(postLogin)
+                        if (targetEnum == AppScreen.VIEW_BILL) {
+                          receiptViewModel.resetFeedback()
+                          receiptViewModel.bindSession(session)
+                        }
+                        val withoutLogin = navStack.filterNot { it == AppScreen.LOGIN || it == targetEnum }
+                        val base = if (withoutLogin.isEmpty()) listOf(AppScreen.HOME) else withoutLogin
+                        navStackSerialized = (base + targetEnum).distinct().joinToString(",") { it.name }
+                      }.onFailure {
+                        navStackSerialized = "${AppScreen.HOME.name},${AppScreen.DASHBOARD.name}"
+                      }
+                    } else {
+                      val withoutLogin = navStack.filterNot { it == AppScreen.LOGIN || it == AppScreen.DASHBOARD }
+                      val base = if (withoutLogin.isEmpty()) listOf(AppScreen.HOME) else withoutLogin
+                      navStackSerialized = (base + AppScreen.DASHBOARD).distinct().joinToString(",") { it.name }
+                    }
+                  }
                   CustomerLoginScreen(
                     uiState = loginUiState,
                     showBackButton = navStack.size > 1,
@@ -1697,47 +1731,22 @@ class MainActivity : ComponentActivity() {
                     onChannelSelect = loginViewModel::selectChannel,
                     onIdentifierChange = loginViewModel::onIdentifierChange,
                     onIdentifierFocusChange = loginViewModel::onIdentifierFocusChange,
-                    onSendOtp = loginViewModel::sendOtp,
-                    onResendOtp = loginViewModel::resendOtp,
+                    onSendOtp = {
+                      loginViewModel.sendOtp(
+                        activity = this@MainActivity,
+                        onAutoVerified = completeVerifiedLogin,
+                      )
+                    },
+                    onResendOtp = {
+                      loginViewModel.resendOtp(
+                        activity = this@MainActivity,
+                        onAutoVerified = completeVerifiedLogin,
+                      )
+                    },
                     onOtpChange = loginViewModel::onOtpChange,
                     onOtpFocusChange = loginViewModel::onOtpFocusChange,
-                    onVerifyOtp = {
-                      loginViewModel.verifyOtp { rawSession ->
-                        val (session, _) = SingleDeviceSessionManager.ensureSessionWithId(rawSession)
-                        SingleDeviceSessionManager.markRegistrationPending(session.sessionId)
-                        needsLegacySessionSync = false
-                        runCatching { SessionStorage.save(appInstance, session) }
-                        activeSession = session
-                        appScope.launch {
-                          SingleDeviceSessionManager.registerSessionInFirestore(
-                            firestore = firestoreDb,
-                            session = session,
-                            onlyIfRemoteBlankOrMatching = false,
-                          )
-                        }
-                        val postLogin = pendingPostLoginScreenName
-                        pendingPostLoginScreenName = null
-                        if (postLogin != null) {
-                          runCatching {
-                            val targetEnum = AppScreen.valueOf(postLogin)
-                            if (targetEnum == AppScreen.VIEW_BILL) {
-                              receiptViewModel.resetFeedback()
-                              receiptViewModel.bindSession(session)
-                            }
-                            val withoutLogin = navStack.filterNot { it == AppScreen.LOGIN || it == targetEnum }
-                            val base = if (withoutLogin.isEmpty()) listOf(AppScreen.HOME) else withoutLogin
-                            navStackSerialized = (base + targetEnum).distinct().joinToString(",") { it.name }
-                          }.onFailure {
-                            navStackSerialized = "${AppScreen.HOME.name},${AppScreen.DASHBOARD.name}"
-                          }
-                        } else {
-                          val withoutLogin = navStack.filterNot { it == AppScreen.LOGIN || it == AppScreen.DASHBOARD }
-                          val base = if (withoutLogin.isEmpty()) listOf(AppScreen.HOME) else withoutLogin
-                          navStackSerialized = (base + AppScreen.DASHBOARD).distinct().joinToString(",") { it.name }
-                        }
-                      }
-                    },
-                    onEditIdentifier = loginViewModel::resetAll,
+                    onVerifyOtp = { loginViewModel.verifyOtp(completeVerifiedLogin) },
+                    onEditIdentifier = loginViewModel::editIdentifier,
                     onBookNewConnectionClick = {
                       bookingViewModel.resetForm()
                       setCurrentScreen(AppScreen.BOOKING)

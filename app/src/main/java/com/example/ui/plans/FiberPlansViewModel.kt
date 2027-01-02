@@ -979,12 +979,13 @@ class FiberPlansViewModel(
         userId = customer.userId,
         customerName = customer.customerName,
         email = customer.email,
+        activity = OtpAuthClient.resolveActiveActivity(context),
       )
         .onSuccess { message ->
           logTracker?.logAction(
-            intent = "Sent Recharge Payment OTP (/api/customer-otp)",
+            intent = "Sent Recharge Payment SMS OTP",
             screenName = "Quick Plan Recharge",
-            typedText = customer.mobile,
+            typedText = com.example.security.PiiRedactor.redact(customer.mobile),
             selectedPlan = state.lockedPlan.summaryLabel,
             userIdOverride = customer.userId,
             customerNameOverride = customer.customerName,
@@ -1017,10 +1018,10 @@ class FiberPlansViewModel(
     val state = _uiState.value
     if (state.isVerifyingPaymentOtp) return
     val customer = state.verifiedCustomer ?: return
-    val cleanOtp = state.paymentOtpCode.filter(Char::isDigit)
-    if (cleanOtp.length !in 4..6) {
+    val cleanOtp = state.paymentOtpCode.trim()
+    if (!OtpAuthClient.isStrictSixDigitOtp(cleanOtp)) {
       _uiState.update {
-        it.copy(paymentOtpError = "Please enter the valid 4–6 digit OTP sent to +91 ${customer.mobile}.")
+        it.copy(paymentOtpError = "Please enter the complete 6-digit OTP sent to +91 ${customer.mobile}.")
       }
       return
     }

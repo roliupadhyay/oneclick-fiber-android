@@ -30,14 +30,17 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.AddCircleOutline
 import androidx.compose.material.icons.rounded.Badge
+import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Sms
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -101,6 +104,9 @@ fun CustomerLoginScreen(
 
   val colorScheme = MaterialTheme.colorScheme
   val isMobileMode = uiState.loginMode == CustomerLoginMode.MOBILE
+  val isEmailMode = uiState.loginMode == CustomerLoginMode.EMAIL
+  val isUserIdMode = uiState.loginMode == CustomerLoginMode.USER_ID
+  val isEmailChannel = uiState.selectedChannel == OtpChannel.EMAIL || isEmailMode
 
   Scaffold(
     modifier = modifier.fillMaxSize(),
@@ -158,7 +164,7 @@ fun CustomerLoginScreen(
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
       ) {
-        // Heading + 2 Easy Login Method Tabs (Mobile Number vs User ID)
+        // Heading + 3 Verified Login Method Tabs (Mobile SMS, User ID, Email OTP)
         Text(
           text = "CHOOSE LOGIN METHOD",
           style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
@@ -168,11 +174,11 @@ fun CustomerLoginScreen(
 
         Row(
           modifier = Modifier.fillMaxWidth().testTag("login_mode_selector"),
-          horizontalArrangement = Arrangement.spacedBy(10.dp),
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
           LoginModeTab(
-            title = "Mobile Number",
-            subtitle = "10-Digit OTP",
+            title = "Mobile",
+            subtitle = "SMS OTP",
             icon = Icons.Rounded.PhoneAndroid,
             selected = isMobileMode,
             onClick = {
@@ -183,14 +189,25 @@ fun CustomerLoginScreen(
           )
           LoginModeTab(
             title = "User ID",
-            subtitle = "Lookup & OTP",
+            subtitle = "Lookup",
             icon = Icons.Rounded.Badge,
-            selected = !isMobileMode,
+            selected = isUserIdMode,
             onClick = {
               onLoginModeSelect(CustomerLoginMode.USER_ID)
               onChannelSelect(OtpChannel.SMS)
             },
             modifier = Modifier.weight(1f).testTag("login_mode_userid"),
+          )
+          LoginModeTab(
+            title = "Email",
+            subtitle = "Email OTP",
+            icon = Icons.Rounded.Email,
+            selected = isEmailMode,
+            onClick = {
+              onLoginModeSelect(CustomerLoginMode.EMAIL)
+              onChannelSelect(OtpChannel.EMAIL)
+            },
+            modifier = Modifier.weight(1f).testTag("login_mode_email"),
           )
         }
 
@@ -209,21 +226,31 @@ fun CustomerLoginScreen(
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
               Text(
                 text =
-                  if (isMobileMode) "Login with Mobile Number" else "Login with Customer User ID",
+                  when (uiState.loginMode) {
+                    CustomerLoginMode.MOBILE -> "Login with Mobile Number"
+                    CustomerLoginMode.USER_ID -> "Login with Customer User ID"
+                    CustomerLoginMode.EMAIL -> "Login with Registered Email"
+                  },
                 style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                 color = colorScheme.onSurface,
               )
               Text(
                 text =
                   when {
+                    uiState.otpSent && isEmailChannel && uiState.resolvedMaskedEmail.isNotBlank() ->
+                      "Enter the 6-digit Email OTP sent to ${uiState.resolvedMaskedEmail}. Check Inbox or Spam (valid 10 min)."
+                    uiState.otpSent && isEmailChannel ->
+                      "Enter the 6-digit Email OTP sent to ${uiState.identifier}. Valid for 10 minutes."
                     uiState.otpSent && uiState.resolvedMaskedMobile.isNotBlank() ->
-                      "Enter the 6-digit OTP sent to ${uiState.resolvedMaskedMobile}."
+                      "Enter the 6-digit SMS OTP sent to ${uiState.resolvedMaskedMobile}."
                     uiState.otpSent ->
                       stringResource(id = R.string.otp_enter_code_subtitle, uiState.identifier)
                     isMobileMode ->
-                      "Enter your registered 10-digit mobile number to receive a 6-digit OTP."
+                      "Enter your registered 10-digit Indian mobile (+91) to receive a Firebase SMS OTP."
+                    isEmailMode ->
+                      "Enter your registered email address to receive a verified 6-digit Email OTP."
                     else ->
-                      "Enter your Customer User ID. We'll look up your registered mobile and send a 6-digit OTP."
+                      "Enter your Customer User ID to receive a 6-digit OTP via SMS or registered Email."
                   },
                 style = MaterialTheme.typography.bodyMedium,
                 color = colorScheme.onSurfaceVariant,
@@ -241,19 +268,23 @@ fun CustomerLoginScreen(
                   uiState.verifyingSecondsLeft.takeIf { uiState.isVerifyingOtp && it > 0 },
                 idleSubtitle =
                   if (uiState.otpSent) "Enter 6-digit OTP to unlock"
-                  else "Private session on this device only",
+                  else if (isEmailChannel) "Verified Email OTP • 10-min TTL"
+                  else "Protected by Firebase Phone Auth",
                 scanningSubtitle =
-                  if (uiState.isSendingOtp) "Sending 6-digit OTP…"
-                  else "Checking your account…",
+                  if (uiState.isSendingOtp) {
+                    if (isEmailChannel) "Sending 6-digit Email OTP…" else "Sending 6-digit SMS OTP…"
+                  } else {
+                    "Verifying OTP securely…"
+                  },
                 successSubtitle = "OTP Verified • Opening Dashboard",
                 errorSubtitle =
-                  if (uiState.otpSent) "Wrong OTP • Please try again"
+                  if (uiState.otpSent) "Invalid or Expired OTP • Retry"
                   else "Check your details & retry",
                 testTag = "login_center_lottie_badge",
               )
             }
 
-            // Resolved Account Banner after User ID / Mobile lookup succeeds
+            // Resolved Account Banner after User ID / Mobile / Email lookup succeeds
             AnimatedVisibility(
               visible = uiState.otpSent &&
                 (uiState.resolvedCustomerName.isNotBlank() || uiState.resolvedUserId.isNotBlank()),
@@ -283,10 +314,16 @@ fun CustomerLoginScreen(
                       maxLines = 1,
                       overflow = TextOverflow.Ellipsis,
                     )
+                    val targetDisplay =
+                      if (isEmailChannel) {
+                        uiState.resolvedMaskedEmail.ifBlank { uiState.resolvedMaskedMobile }
+                      } else {
+                        uiState.resolvedMaskedMobile.ifBlank { uiState.resolvedMaskedEmail }
+                      }
                     val meta =
                       listOfNotNull(
                         uiState.resolvedUserId.takeIf { it.isNotBlank() }?.let { "ID: $it" },
-                        uiState.resolvedMaskedMobile.takeIf { it.isNotBlank() },
+                        targetDisplay.takeIf { it.isNotBlank() },
                       ).joinToString(" • ")
                     if (meta.isNotBlank()) {
                       Text(
@@ -303,19 +340,71 @@ fun CustomerLoginScreen(
             }
 
             if (!uiState.otpSent) {
+              if (isUserIdMode) {
+                Row(
+                  modifier = Modifier.fillMaxWidth(),
+                  horizontalArrangement = Arrangement.spacedBy(8.dp),
+                  verticalAlignment = Alignment.CenterVertically,
+                ) {
+                  FilterChip(
+                    selected = uiState.selectedChannel != OtpChannel.EMAIL,
+                    onClick = { onChannelSelect(OtpChannel.SMS) },
+                    label = { Text("SMS OTP (+91)") },
+                    leadingIcon = {
+                      Icon(
+                        imageVector = Icons.Rounded.Sms,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                      )
+                    },
+                    modifier = Modifier.heightIn(min = 48.dp).testTag("login_channel_sms"),
+                  )
+                  FilterChip(
+                    selected = uiState.selectedChannel == OtpChannel.EMAIL,
+                    onClick = { onChannelSelect(OtpChannel.EMAIL) },
+                    label = { Text("Email OTP") },
+                    leadingIcon = {
+                      Icon(
+                        imageVector = Icons.Rounded.Email,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                      )
+                    },
+                    modifier = Modifier.heightIn(min = 48.dp).testTag("login_channel_email"),
+                  )
+                }
+              }
+
               OutlinedTextField(
                 value = uiState.identifier,
                 onValueChange = onIdentifierChange,
                 label = {
-                  Text(if (isMobileMode) "Registered 10-Digit Mobile" else "Customer User ID")
+                  Text(
+                    when (uiState.loginMode) {
+                      CustomerLoginMode.MOBILE -> "Registered 10-Digit Mobile"
+                      CustomerLoginMode.EMAIL -> "Registered Email Address"
+                      CustomerLoginMode.USER_ID -> "Customer User ID"
+                    }
+                  )
                 },
                 placeholder = {
-                  Text(if (isMobileMode) "10-digit mobile number" else "e.g. dinesh_click")
+                  Text(
+                    when (uiState.loginMode) {
+                      CustomerLoginMode.MOBILE -> "10-digit mobile number"
+                      CustomerLoginMode.EMAIL -> "e.g. name@gmail.com"
+                      CustomerLoginMode.USER_ID -> "e.g. dinesh_click"
+                    }
+                  )
                 },
                 prefix = if (isMobileMode) { { Text("+91 ", fontWeight = FontWeight.SemiBold) } } else null,
                 leadingIcon = {
                   Icon(
-                    imageVector = if (isMobileMode) Icons.Rounded.PhoneAndroid else Icons.Rounded.Badge,
+                    imageVector =
+                      when (uiState.loginMode) {
+                        CustomerLoginMode.MOBILE -> Icons.Rounded.PhoneAndroid
+                        CustomerLoginMode.EMAIL -> Icons.Rounded.Email
+                        CustomerLoginMode.USER_ID -> Icons.Rounded.Badge
+                      },
                     contentDescription = null,
                     tint = colorScheme.primary,
                   )
@@ -335,7 +424,12 @@ fun CustomerLoginScreen(
                 singleLine = true,
                 keyboardOptions =
                   KeyboardOptions(
-                    keyboardType = if (isMobileMode) KeyboardType.Phone else KeyboardType.Text
+                    keyboardType =
+                      when (uiState.loginMode) {
+                        CustomerLoginMode.MOBILE -> KeyboardType.Phone
+                        CustomerLoginMode.EMAIL -> KeyboardType.Email
+                        CustomerLoginMode.USER_ID -> KeyboardType.Text
+                      }
                   ),
                 colors =
                   OutlinedTextFieldDefaults.colors(
@@ -380,7 +474,7 @@ fun CustomerLoginScreen(
                   )
                 } else {
                   Text(
-                    text = "Send 6-Digit OTP",
+                    text = if (isEmailChannel) "Send 6-Digit Email OTP" else "Send 6-Digit SMS OTP",
                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                   )
                   Spacer(modifier = Modifier.size(8.dp))
@@ -391,12 +485,40 @@ fun CustomerLoginScreen(
                   )
                 }
               }
+
+              if (isMobileMode || (isUserIdMode && !isEmailChannel)) {
+                TextButton(
+                  onClick = {
+                    onLoginModeSelect(CustomerLoginMode.EMAIL)
+                    onChannelSelect(OtpChannel.EMAIL)
+                  },
+                  modifier =
+                    Modifier.align(Alignment.CenterHorizontally)
+                      .heightIn(min = 48.dp)
+                      .testTag("switch_to_email_otp_button"),
+                ) {
+                  Icon(
+                    imageVector = Icons.Rounded.Email,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp),
+                    tint = colorScheme.primary,
+                  )
+                  Spacer(modifier = Modifier.width(6.dp))
+                  Text(
+                    text = "Not getting SMS? Log in with Email OTP",
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = colorScheme.primary,
+                  )
+                }
+              }
             } else {
               OutlinedTextField(
                 value = uiState.otp,
                 onValueChange = onOtpChange,
                 enabled = !uiState.isVerifyingOtp,
-                label = { Text("6-Digit OTP Code") },
+                label = {
+                  Text(if (isEmailChannel) "6-Digit Email OTP Code" else "6-Digit SMS OTP Code")
+                },
                 placeholder = { Text("Enter 6-digit OTP") },
                 leadingIcon = {
                   Icon(
@@ -489,10 +611,15 @@ fun CustomerLoginScreen(
                 TextButton(
                   onClick = onEditIdentifier,
                   enabled = !uiState.isVerifyingOtp,
-                  modifier = Modifier.testTag("change_identifier_button"),
+                  modifier = Modifier.heightIn(min = 48.dp).testTag("change_identifier_button"),
                 ) {
                   Text(
-                    text = if (isMobileMode) "Change Number" else "Change User ID",
+                    text =
+                      when (uiState.loginMode) {
+                        CustomerLoginMode.MOBILE -> "Change Number"
+                        CustomerLoginMode.EMAIL -> "Change Email"
+                        CustomerLoginMode.USER_ID -> "Change User ID"
+                      },
                     style = MaterialTheme.typography.labelMedium,
                     color = colorScheme.onSurfaceVariant,
                   )
@@ -501,7 +628,7 @@ fun CustomerLoginScreen(
                 TextButton(
                   onClick = onResendOtp,
                   enabled = uiState.resendSecondsLeft == 0 && !uiState.isSendingOtp,
-                  modifier = Modifier.testTag("resend_otp_button"),
+                  modifier = Modifier.heightIn(min = 48.dp).testTag("resend_otp_button"),
                 ) {
                   Icon(
                     imageVector = Icons.Rounded.Refresh,
@@ -606,7 +733,7 @@ private fun LoginModeTab(
 ) {
   val colorScheme = MaterialTheme.colorScheme
   Surface(
-    modifier = modifier.heightIn(min = 60.dp).clickable(onClick = onClick),
+    modifier = modifier.heightIn(min = 56.dp).clickable(onClick = onClick),
     shape = RoundedCornerShape(16.dp),
     color = if (selected) colorScheme.primaryContainer else colorScheme.surface,
     border =
@@ -616,13 +743,13 @@ private fun LoginModeTab(
       ),
   ) {
     Row(
-      modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+      modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
       verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(10.dp),
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
       Box(
         modifier =
-          Modifier.size(34.dp)
+          Modifier.size(30.dp)
             .clip(CircleShape)
             .background(
               if (selected) colorScheme.primary else colorScheme.surfaceVariant
@@ -633,7 +760,7 @@ private fun LoginModeTab(
           imageVector = icon,
           contentDescription = title,
           tint = if (selected) Color.White else colorScheme.onSurfaceVariant,
-          modifier = Modifier.size(18.dp),
+          modifier = Modifier.size(16.dp),
         )
       }
       Column(modifier = Modifier.weight(1f)) {

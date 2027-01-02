@@ -116,7 +116,7 @@ class ApkUpdateDownloaderTest {
     }
 
     composeTestRule.onNodeWithTag("update_available_dialog").assertIsDisplayed()
-    composeTestRule.onNodeWithText("New Update Available").assertIsDisplayed()
+    composeTestRule.onNodeWithText("New App Update Available").assertIsDisplayed()
     composeTestRule.onNodeWithTag("update_now_button").assertIsDisplayed()
     composeTestRule.onNodeWithText("Download & Install").assertIsDisplayed()
   }
@@ -206,5 +206,47 @@ class ApkUpdateDownloaderTest {
       NoticeAndUpdateRepository.mergeUpdateConfigs(apiConfig = newerApi, firestoreConfig = firestoreFallback)
     assertEquals(25, mergedNewer?.versionCode)
     assertEquals(apiProxy.apkUrl, mergedNewer?.apkUrl)
+  }
+
+  @Test
+  fun buildAppUpdateApiUrl_appendsCacheBusterTimestamp() {
+    assertEquals(
+      "https://oneclickinternetbroadbandservices.com/api/app-update?app=customer&t=1767366268000",
+      NoticeAndUpdateRepository.buildAppUpdateApiUrl(1767366268000L),
+    )
+    assertEquals("android_update", OneClickLinks.UPDATE_CONFIG_FALLBACK_DOCUMENT)
+  }
+
+  @Test
+  fun resolveEffectiveRemoteVersionCode_handlesMonotonicBuildNumberOffsetSafely() {
+    // Raw GH run number in both fields -> normalized to 100 + run_number
+    assertEquals(172, NoticeAndUpdateRepository.resolveEffectiveRemoteVersionCode(72, 72))
+    // Explicit versionCode already ahead or equal -> keeps max
+    assertEquals(172, NoticeAndUpdateRepository.resolveEffectiveRemoteVersionCode(172, 72))
+    // Build number newer than stale versionCode -> upgrades via 100 + buildNumber
+    assertEquals(172, NoticeAndUpdateRepository.resolveEffectiveRemoteVersionCode(171, 72))
+    // Only buildNumber present -> 100 + buildNumber
+    assertEquals(172, NoticeAndUpdateRepository.resolveEffectiveRemoteVersionCode(0, 72))
+    // Server mirrors offset versionCode (>= 100) verbatim into buildNumber -> no double offset loop
+    assertEquals(171, NoticeAndUpdateRepository.resolveEffectiveRemoteVersionCode(171, 171))
+    // No buildNumber present -> keeps versionCode untouched
+    assertEquals(42, NoticeAndUpdateRepository.resolveEffectiveRemoteVersionCode(42, 0))
+
+    val rawBuildJson =
+      """
+      {
+        "app": "customer",
+        "versionCode": 72,
+        "buildNumber": 72,
+        "versionName": "v72",
+        "apkUrl": "https://oneclickinternetbroadbandservices.com/api/app-update/download?app=customer"
+      }
+      """.trimIndent()
+    val parsed = NoticeAndUpdateRepository.parseAppUpdateApiJson(rawBuildJson)
+    assertNotNull(parsed)
+    assertEquals(172, parsed?.versionCode)
+    assertEquals(72, parsed?.buildNumber)
+    assertEquals(172, parsed?.effectiveVersionCode)
+    assertEquals("v72", parsed?.versionLabel)
   }
 }

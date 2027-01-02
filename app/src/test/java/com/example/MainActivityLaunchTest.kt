@@ -216,7 +216,7 @@ class ReferralAndUpdateDialogTest {
 
     val parsed = com.example.data.NoticeAndUpdateRepository.parseGitHubReleaseJson(validJson)
     assertNotNull(parsed)
-    assertEquals(6, parsed?.versionCode)
+    assertEquals(106, parsed?.versionCode)
     assertEquals("v6", parsed?.versionLabel)
     assertEquals(
       "https://github.com/roliupadhyay/oneclick-fiber-android/releases/download/v6/OneClickFiber-latest.apk",
