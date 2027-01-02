@@ -224,6 +224,7 @@ jobs:
               --key-pass "pass:$REAL_KEY_PASSWORD" \
               "$VERSIONED_APK"
             "$APKSIGNER" verify --verbose "$VERSIONED_APK" | head -n 10
+            cp "$VERSIONED_APK" "$APK_SOURCE"
           fi
 
           AAPT=$(find "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools" -name aapt2 2>/dev/null | sort -V | tail -n 1)
@@ -255,6 +256,51 @@ jobs:
 
           cp "$VERSIONED_APK" "$LATEST_APK"
           ls -lh release-apks
+
+      - name: Print release APK SHA-1 & SHA-256 fingerprints for Firebase Console
+        env:
+          VERSION_NAME: ${{ steps.version.outputs.version_name }}
+          PROJECT_DIR: ${{ steps.project.outputs.dir }}
+        run: |
+          APK_TARGET="release-apks/OneClickFiber-${VERSION_NAME}.apk"
+          if [ ! -f "$APK_TARGET" ]; then
+            APK_TARGET=$(find "$PROJECT_DIR/app/build/outputs/apk/release" -name "*.apk" | head -n 1)
+          fi
+          if [ -z "$APK_TARGET" ] || [ ! -f "$APK_TARGET" ]; then
+            echo "ERROR: Signed release APK not found for fingerprint extraction."
+            exit 1
+          fi
+
+          echo "================================================================"
+          echo "FIREBASE CONSOLE SIGNING FINGERPRINTS ($APK_TARGET)"
+          echo "================================================================"
+
+          CERT_INFO=$(keytool -printcert -jarfile "$APK_TARGET" 2>&1 || true)
+          echo "$CERT_INFO"
+
+          SHA1_COLON=$(echo "$CERT_INFO" | awk '/SHA1:/ {print $2; exit}')
+          SHA256_COLON=$(echo "$CERT_INFO" | awk '/SHA256:/ {print $2; exit}')
+
+          APKSIGNER=$(find "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools" -name apksigner 2>/dev/null | sort -V | tail -n 1)
+          if [ -n "$APKSIGNER" ]; then
+            echo "--- apksigner verify --print-certs ---"
+            SIGNER_INFO=$("$APKSIGNER" verify --print-certs "$APK_TARGET" 2>&1 || true)
+            echo "$SIGNER_INFO"
+            if [ -z "$SHA1_COLON" ]; then
+              RAW_SHA1=$(echo "$SIGNER_INFO" | sed -n 's/.*SHA-1 digest: \([0-9a-fA-F]*\).*/\1/p' | head -n 1 | tr '[:lower:]' '[:upper:]')
+              SHA1_COLON=$(echo "$RAW_SHA1" | sed 's/\(..\)/\1:/g; s/:$//')
+            fi
+            if [ -z "$SHA256_COLON" ]; then
+              RAW_SHA256=$(echo "$SIGNER_INFO" | sed -n 's/.*SHA-256 digest: \([0-9a-fA-F]*\).*/\1/p' | head -n 1 | tr '[:lower:]' '[:upper:]')
+              SHA256_COLON=$(echo "$RAW_SHA256" | sed 's/\(..\)/\1:/g; s/:$//')
+            fi
+          fi
+
+          echo "================================================================"
+          echo "Copy-paste into Firebase Console -> Project Settings -> Your apps (com.oneclick.customer):"
+          echo "SHA1:   ${SHA1_COLON:-Unavailable}"
+          echo "SHA256: ${SHA256_COLON:-Unavailable}"
+          echo "================================================================"
 
       - name: Upload APK build artifact
         uses: actions/upload-artifact@v4
