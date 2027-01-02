@@ -301,26 +301,42 @@ class BillingLedgerRepository(private val firestore: FirebaseFirestore?) {
     }
 
     val registration =
-      db.collection(COLLECTION_LEDGER)
-        .whereEqualTo("customerUid", cleanUid)
-        .addSnapshotListener { snapshot, error ->
-          if (error != null) {
-            handleFirestoreError(error, OperationType.LIST, COLLECTION_LEDGER)
-            onError(error.message ?: "Failed to load billing ledger.")
-            return@addSnapshotListener
-          }
-          val records =
-            snapshot?.documents
-              ?.mapNotNull { doc ->
-                doc.data?.let { data -> BillingLedgerRecord.fromFirestoreMap(doc.id, data) }
+      try {
+        db.collection(COLLECTION_LEDGER)
+          .whereEqualTo("customerUid", cleanUid)
+          .addSnapshotListener { snapshot, error ->
+            try {
+              if (error != null) {
+                handleFirestoreError(error, OperationType.LIST, COLLECTION_LEDGER)
+                onError(error.message ?: "Failed to load billing ledger.")
+                trySend(emptyList())
+                return@addSnapshotListener
               }
-              ?.filter { it.customerUid.equals(cleanUid, ignoreCase = true) }
-              ?.sortedByDescending { it.createdAt?.toDate()?.time ?: 0L }
-              .orEmpty()
-          trySend(records)
-        }
+              val records =
+                snapshot?.documents
+                  ?.mapNotNull { doc ->
+                    runCatching {
+                      doc.data?.let { data -> BillingLedgerRecord.fromFirestoreMap(doc.id, data) }
+                    }.getOrNull()
+                  }
+                  ?.filter { it.customerUid.equals(cleanUid, ignoreCase = true) }
+                  ?.sortedByDescending { it.createdAt?.toDate()?.time ?: 0L }
+                  .orEmpty()
+              trySend(records)
+            } catch (t: Throwable) {
+              handleFirestoreError(t, OperationType.LIST, COLLECTION_LEDGER)
+              onError(t.message ?: "Failed to parse billing ledger.")
+              trySend(emptyList())
+            }
+          }
+      } catch (t: Throwable) {
+        handleFirestoreError(t, OperationType.LIST, COLLECTION_LEDGER)
+        onError(t.message ?: "Failed to start billing ledger sync.")
+        trySend(emptyList())
+        null
+      }
 
-    awaitClose { registration.remove() }
+    awaitClose { runCatching { registration?.remove() } }
   }
 
   /**

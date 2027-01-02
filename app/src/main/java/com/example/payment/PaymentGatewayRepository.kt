@@ -51,52 +51,90 @@ class PaymentGatewayRepository(private val firestore: FirebaseFirestore?) {
     val fallbackPath = "$FALLBACK_CONFIG_COLLECTION/$PAYMENT_GATEWAYS_DOC"
 
     val primaryRegistration =
-      db
-        .collection(CONFIG_COLLECTION)
-        .document(PAYMENT_GATEWAYS_DOC)
-        .addSnapshotListener { snapshot, error ->
-          if (error != null) {
-            handleFirestoreError(error, OperationType.GET, primaryPath)
-            synchronized(stateLock) {
-              primaryResponded = true
-              primaryData = null
-            }
-            emitResolved()
-            return@addSnapshotListener
-          }
+      try {
+        db
+          .collection(CONFIG_COLLECTION)
+          .document(PAYMENT_GATEWAYS_DOC)
+          .addSnapshotListener { snapshot, error ->
+            try {
+              if (error != null) {
+                handleFirestoreError(error, OperationType.GET, primaryPath)
+                synchronized(stateLock) {
+                  primaryResponded = true
+                  primaryData = null
+                }
+                emitResolved()
+                return@addSnapshotListener
+              }
 
-          synchronized(stateLock) {
-            primaryResponded = true
-            primaryData = if (snapshot != null && snapshot.exists()) snapshot.data else null
+              synchronized(stateLock) {
+                primaryResponded = true
+                primaryData = if (snapshot != null && snapshot.exists()) snapshot.data else null
+              }
+              emitResolved()
+            } catch (t: Throwable) {
+              handleFirestoreError(t, OperationType.GET, primaryPath)
+              synchronized(stateLock) {
+                primaryResponded = true
+                primaryData = null
+              }
+              emitResolved()
+            }
           }
-          emitResolved()
+      } catch (t: Throwable) {
+        handleFirestoreError(t, OperationType.GET, primaryPath)
+        synchronized(stateLock) {
+          primaryResponded = true
+          primaryData = null
         }
+        emitResolved()
+        null
+      }
 
     val fallbackRegistration =
-      db
-        .collection(FALLBACK_CONFIG_COLLECTION)
-        .document(PAYMENT_GATEWAYS_DOC)
-        .addSnapshotListener { snapshot, error ->
-          if (error != null) {
-            // Do not wipe valid primary config if secondary fallback doc is absent or restricted.
-            synchronized(stateLock) {
-              fallbackResponded = true
-              fallbackData = null
-            }
-            emitResolved()
-            return@addSnapshotListener
-          }
+      try {
+        db
+          .collection(FALLBACK_CONFIG_COLLECTION)
+          .document(PAYMENT_GATEWAYS_DOC)
+          .addSnapshotListener { snapshot, error ->
+            try {
+              if (error != null) {
+                // Do not wipe valid primary config if secondary fallback doc is absent or restricted.
+                synchronized(stateLock) {
+                  fallbackResponded = true
+                  fallbackData = null
+                }
+                emitResolved()
+                return@addSnapshotListener
+              }
 
-          synchronized(stateLock) {
-            fallbackResponded = true
-            fallbackData = if (snapshot != null && snapshot.exists()) snapshot.data else null
+              synchronized(stateLock) {
+                fallbackResponded = true
+                fallbackData = if (snapshot != null && snapshot.exists()) snapshot.data else null
+              }
+              emitResolved()
+            } catch (t: Throwable) {
+              handleFirestoreError(t, OperationType.GET, fallbackPath)
+              synchronized(stateLock) {
+                fallbackResponded = true
+                fallbackData = null
+              }
+              emitResolved()
+            }
           }
-          emitResolved()
+      } catch (t: Throwable) {
+        handleFirestoreError(t, OperationType.GET, fallbackPath)
+        synchronized(stateLock) {
+          fallbackResponded = true
+          fallbackData = null
         }
+        emitResolved()
+        null
+      }
 
     awaitClose {
-      primaryRegistration.remove()
-      fallbackRegistration.remove()
+      runCatching { primaryRegistration?.remove() }
+      runCatching { fallbackRegistration?.remove() }
     }
   }
 

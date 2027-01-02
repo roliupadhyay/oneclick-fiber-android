@@ -57,15 +57,16 @@ jobs:
         with:
           gradle-version: ${{ steps.project.outputs.gradle_version }}
 
-      - name: Set build version from GitHub run number
+      - name: Set build version from GitHub run number (100+ offset)
         id: version
         run: |
           RUN_NUM="${{ github.run_number }}"
           if [ -z "$RUN_NUM" ] || [ "$RUN_NUM" -lt 1 ]; then
             RUN_NUM=1
           fi
-          echo "next_index=$RUN_NUM" >> "$GITHUB_OUTPUT"
-          echo "Build version: v$RUN_NUM (versionCode=$RUN_NUM)"
+          NEXT_INDEX=$((100 + RUN_NUM))
+          echo "next_index=$NEXT_INDEX" >> "$GITHUB_OUTPUT"
+          echo "Build version: v$NEXT_INDEX (versionCode=$NEXT_INDEX, run_number=$RUN_NUM)"
 
       - name: Prepare release signing keystore
         id: signing
@@ -185,8 +186,8 @@ jobs:
           fi
           chmod +x ./gradlew
           ./gradlew assembleRelease \
-            -PAPP_VERSION_CODE="${{ github.run_number }}" \
-            -PAPP_VERSION_NAME="v${{ github.run_number }}" \
+            -PAPP_VERSION_CODE="$NEXT_INDEX" \
+            -PAPP_VERSION_NAME="v$NEXT_INDEX" \
             --stacktrace
 
       - name: Prepare & verify release APK files
@@ -253,20 +254,20 @@ jobs:
       - name: Upload APK build artifact
         uses: actions/upload-artifact@v4
         with:
-          name: OneClickFiber-v${{ github.run_number }}
+          name: OneClickFiber-v${{ steps.version.outputs.next_index }}
           path: release-apks/*.apk
 
       - name: Publish versioned GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v${{ github.run_number }}
-          name: v${{ github.run_number }}
+          tag_name: v${{ steps.version.outputs.next_index }}
+          name: v${{ steps.version.outputs.next_index }}
           body: |
             Pure native Kotlin + Jetpack Compose Android release (`com.oneclick.customer`).
-            - Version: `v${{ github.run_number }}` (code `${{ github.run_number }}`)
+            - Version: `v${{ steps.version.outputs.next_index }}` (code `${{ steps.version.outputs.next_index }}`)
             - Firebase project: `oneclick-internet` (`(default)` Firestore DB)
           files: |
-            release-apks/OneClickFiber-v${{ github.run_number }}.apk
+            release-apks/OneClickFiber-v${{ steps.version.outputs.next_index }}.apk
             release-apks/OneClickFiber-latest.apk
           generate_release_notes: false
 

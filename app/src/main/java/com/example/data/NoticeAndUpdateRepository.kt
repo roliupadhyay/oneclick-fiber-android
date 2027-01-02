@@ -108,50 +108,60 @@ class NoticeAndUpdateRepository(private val firestore: FirebaseFirestore?) {
       useCreatedAtOrder: Boolean = true,
     ) {
       if (closed) return
-      val query: Query =
-        if (useCreatedAtOrder) {
-          db.collection(collectionPath)
-            .orderBy("createdAt", Query.Direction.DESCENDING)
-            .limit(50)
-        } else {
-          db.collection(collectionPath).limit(50)
-        }
-      activeRegistration =
-        query.addSnapshotListener { snapshot, error ->
-          if (error != null) {
-            if (useCreatedAtOrder &&
-              error.code == FirebaseFirestoreException.Code.FAILED_PRECONDITION
-            ) {
-              activeRegistration?.remove()
-              attachListener(collectionPath = collectionPath, useCreatedAtOrder = false)
-              return@addSnapshotListener
-            }
-            if (
-              error.code == FirebaseFirestoreException.Code.PERMISSION_DENIED &&
-                collectionPath == OneClickLinks.NOTICES_COLLECTION
-            ) {
-              activeRegistration?.remove()
-              attachListener(
-                collectionPath = OneClickLinks.SERVICE_NOTICES_COLLECTION,
-                useCreatedAtOrder = true,
-              )
-              return@addSnapshotListener
-            }
-            handleFirestoreError(error, OperationType.LIST, collectionPath)
-            val removed = liveNotices.keys.toSet()
-            liveNotices.clear()
-            trySend(NoticesSnapshotEvent(activeNotices = emptyList(), removedIds = removed))
-            return@addSnapshotListener
+      try {
+        val query: Query =
+          if (useCreatedAtOrder) {
+            db.collection(collectionPath)
+              .orderBy("createdAt", Query.Direction.DESCENDING)
+              .limit(50)
+          } else {
+            db.collection(collectionPath).limit(50)
           }
-          emitSnapshot(snapshot)
-        }
+        activeRegistration =
+          query.addSnapshotListener { snapshot, error ->
+            try {
+              if (error != null) {
+                if (useCreatedAtOrder &&
+                  error.code == FirebaseFirestoreException.Code.FAILED_PRECONDITION
+                ) {
+                  runCatching { activeRegistration?.remove() }
+                  attachListener(collectionPath = collectionPath, useCreatedAtOrder = false)
+                  return@addSnapshotListener
+                }
+                if (
+                  error.code == FirebaseFirestoreException.Code.PERMISSION_DENIED &&
+                    collectionPath == OneClickLinks.NOTICES_COLLECTION
+                ) {
+                  runCatching { activeRegistration?.remove() }
+                  attachListener(
+                    collectionPath = OneClickLinks.SERVICE_NOTICES_COLLECTION,
+                    useCreatedAtOrder = true,
+                  )
+                  return@addSnapshotListener
+                }
+                handleFirestoreError(error, OperationType.LIST, collectionPath)
+                val removed = liveNotices.keys.toSet()
+                liveNotices.clear()
+                trySend(NoticesSnapshotEvent(activeNotices = emptyList(), removedIds = removed))
+                return@addSnapshotListener
+              }
+              emitSnapshot(snapshot)
+            } catch (t: Throwable) {
+              handleFirestoreError(t, OperationType.LIST, collectionPath)
+              trySend(NoticesSnapshotEvent(activeNotices = emptyList()))
+            }
+          }
+      } catch (t: Throwable) {
+        handleFirestoreError(t, OperationType.LIST, collectionPath)
+        trySend(NoticesSnapshotEvent(activeNotices = emptyList()))
+      }
     }
 
     attachListener(collectionPath = path, useCreatedAtOrder = true)
 
     awaitClose {
       closed = true
-      activeRegistration?.remove()
+      runCatching { activeRegistration?.remove() }
     }
   }
 
@@ -186,21 +196,32 @@ class NoticeAndUpdateRepository(private val firestore: FirebaseFirestore?) {
     trySend(null)
     val path = "${OneClickLinks.UPDATE_CONFIG_COLLECTION}/${OneClickLinks.UPDATE_CONFIG_DOCUMENT}"
     val registration =
-      db
-        .collection(OneClickLinks.UPDATE_CONFIG_COLLECTION)
-        .document(OneClickLinks.UPDATE_CONFIG_DOCUMENT)
-        .addSnapshotListener { snapshot, error ->
-          if (error != null) {
-            handleFirestoreError(error, OperationType.GET, path)
-            trySend(null)
-            return@addSnapshotListener
+      try {
+        db
+          .collection(OneClickLinks.UPDATE_CONFIG_COLLECTION)
+          .document(OneClickLinks.UPDATE_CONFIG_DOCUMENT)
+          .addSnapshotListener { snapshot, error ->
+            try {
+              if (error != null) {
+                handleFirestoreError(error, OperationType.GET, path)
+                trySend(null)
+                return@addSnapshotListener
+              }
+
+              val config = snapshot?.takeIf { it.exists() }?.toAppUpdateConfig()
+              trySend(config)
+            } catch (t: Throwable) {
+              handleFirestoreError(t, OperationType.GET, path)
+              trySend(null)
+            }
           }
+      } catch (t: Throwable) {
+        handleFirestoreError(t, OperationType.GET, path)
+        trySend(null)
+        null
+      }
 
-          val config = snapshot?.takeIf { it.exists() }?.toAppUpdateConfig()
-          trySend(config)
-        }
-
-    awaitClose { registration.remove() }
+    awaitClose { runCatching { registration?.remove() } }
   }
 
   /**
@@ -217,22 +238,33 @@ class NoticeAndUpdateRepository(private val firestore: FirebaseFirestore?) {
     }
     val path = "${OneClickLinks.UPDATE_CONFIG_COLLECTION}/${OneClickLinks.PROMO_BANNERS_DOCUMENT}"
     val registration =
-      db
-        .collection(OneClickLinks.UPDATE_CONFIG_COLLECTION)
-        .document(OneClickLinks.PROMO_BANNERS_DOCUMENT)
-        .addSnapshotListener { snapshot, error ->
-          if (error != null) {
-            handleFirestoreError(error, OperationType.GET, path)
-            trySend(PromoBannerConfig())
-            return@addSnapshotListener
+      try {
+        db
+          .collection(OneClickLinks.UPDATE_CONFIG_COLLECTION)
+          .document(OneClickLinks.PROMO_BANNERS_DOCUMENT)
+          .addSnapshotListener { snapshot, error ->
+            try {
+              if (error != null) {
+                handleFirestoreError(error, OperationType.GET, path)
+                trySend(PromoBannerConfig())
+                return@addSnapshotListener
+              }
+
+              val config =
+                snapshot?.takeIf { it.exists() }?.toPromoBannerConfig() ?: PromoBannerConfig()
+              trySend(config)
+            } catch (t: Throwable) {
+              handleFirestoreError(t, OperationType.GET, path)
+              trySend(PromoBannerConfig())
+            }
           }
+      } catch (t: Throwable) {
+        handleFirestoreError(t, OperationType.GET, path)
+        trySend(PromoBannerConfig())
+        null
+      }
 
-          val config =
-            snapshot?.takeIf { it.exists() }?.toPromoBannerConfig() ?: PromoBannerConfig()
-          trySend(config)
-        }
-
-    awaitClose { registration.remove() }
+    awaitClose { runCatching { registration?.remove() } }
   }
 
   private suspend fun fetchWebsiteAppUpdateConfig(): AppUpdateConfig? =

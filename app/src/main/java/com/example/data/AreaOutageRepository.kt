@@ -193,28 +193,39 @@ class AreaOutageRepository(private val firestore: FirebaseFirestore?) {
     }
 
     val registration =
-      db.collection(COLLECTION_AREA_OUTAGES)
-        .whereEqualTo("isActive", true)
-        .addSnapshotListener { snapshot, error ->
-          if (error != null) {
-            handleFirestoreError(error, OperationType.LIST, COLLECTION_AREA_OUTAGES)
-            trySend(emptyList())
-            return@addSnapshotListener
-          }
-          val records =
-            snapshot
-              ?.documents
-              ?.mapNotNull { doc ->
-                AreaOutageBroadcast.fromFirestoreMap(doc.id, doc.data)
+      try {
+        db.collection(COLLECTION_AREA_OUTAGES)
+          .whereEqualTo("isActive", true)
+          .addSnapshotListener { snapshot, error ->
+            try {
+              if (error != null) {
+                handleFirestoreError(error, OperationType.LIST, COLLECTION_AREA_OUTAGES)
+                trySend(emptyList())
+                return@addSnapshotListener
               }
-              .orEmpty()
-              .sortedWith(
-                compareByDescending<AreaOutageBroadcast> { it.isCriticalFiberCut }
-                  .thenByDescending { it.updatedAtMillis }
-              )
-          trySend(records)
-        }
+              val records =
+                snapshot
+                  ?.documents
+                  ?.mapNotNull { doc ->
+                    runCatching { AreaOutageBroadcast.fromFirestoreMap(doc.id, doc.data) }.getOrNull()
+                  }
+                  .orEmpty()
+                  .sortedWith(
+                    compareByDescending<AreaOutageBroadcast> { it.isCriticalFiberCut }
+                      .thenByDescending { it.updatedAtMillis }
+                  )
+              trySend(records)
+            } catch (t: Throwable) {
+              handleFirestoreError(t, OperationType.LIST, COLLECTION_AREA_OUTAGES)
+              trySend(emptyList())
+            }
+          }
+      } catch (t: Throwable) {
+        handleFirestoreError(t, OperationType.LIST, COLLECTION_AREA_OUTAGES)
+        trySend(emptyList())
+        null
+      }
 
-    awaitClose { registration.remove() }
+    awaitClose { runCatching { registration?.remove() } }
   }
 }

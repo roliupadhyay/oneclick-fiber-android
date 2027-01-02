@@ -25,49 +25,62 @@ class OneClickApplication : Application(), ImageLoaderFactory {
 
   override fun onCreate() {
     super.onCreate()
-    val defaultHandler = Thread.getDefaultUncaughtExceptionHandler()
-    Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
-      Log.e(TAG, "Uncaught exception on thread ${thread.name}", throwable)
-      try {
-        // Prevent crash termination where possible
-      } catch (_: Throwable) {}
-      defaultHandler?.uncaughtException(thread, throwable)
+    try {
+      val defaultHandler = Thread.getDefaultUncaughtExceptionHandler()
+      Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
+        try {
+          Log.e(TAG, "Uncaught exception on thread ${thread.name}", throwable)
+          // Safely report to Crashlytics if linked in the runtime classpath
+          val crashlyticsClass =
+            runCatching { Class.forName("com.google.firebase.crashlytics.FirebaseCrashlytics") }
+              .getOrNull()
+          val instance = crashlyticsClass?.getMethod("getInstance")?.invoke(null)
+          crashlyticsClass?.getMethod("recordException", Throwable::class.java)?.invoke(instance, throwable)
+        } catch (_: Throwable) {}
+        defaultHandler?.uncaughtException(thread, throwable)
+      }
+    } catch (t: Throwable) {
+      Log.w(TAG, "Crash handler init skipped safely: ${t.message}")
     }
 
     // Minimal synchronous setup needed before any notification/Firebase call
     try {
       FirebaseProvider.ensureInitialized(this) ?: FirebaseApp.initializeApp(this)
-    } catch (e: Throwable) {
-      Log.e(TAG, "Firebase init error (handled safely): ${e.message}", e)
+    } catch (t: Throwable) {
+      Log.e(TAG, "Firebase init error (handled safely): ${t.message}", t)
     }
 
     try {
       NotificationHelper.ensureHighPriorityChannel(this)
-    } catch (e: Throwable) {
-      Log.e(TAG, "Notification channel init error (handled safely): ${e.message}", e)
+    } catch (t: Throwable) {
+      Log.e(TAG, "Notification channel init error (handled safely): ${t.message}", t)
     }
 
-    registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
-      override fun onActivityCreated(activity: android.app.Activity, savedInstanceState: android.os.Bundle?) { currentActivity = activity }
-      override fun onActivityStarted(activity: android.app.Activity) { currentActivity = activity }
-      override fun onActivityResumed(activity: android.app.Activity) { currentActivity = activity }
-      override fun onActivityPaused(activity: android.app.Activity) { if (currentActivity == activity) currentActivity = null }
-      override fun onActivityStopped(activity: android.app.Activity) { if (currentActivity == activity) currentActivity = null }
-      override fun onActivitySaveInstanceState(activity: android.app.Activity, outState: android.os.Bundle) {}
-      override fun onActivityDestroyed(activity: android.app.Activity) { if (currentActivity == activity) currentActivity = null }
-    })
+    try {
+      registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
+        override fun onActivityCreated(activity: android.app.Activity, savedInstanceState: android.os.Bundle?) { currentActivity = activity }
+        override fun onActivityStarted(activity: android.app.Activity) { currentActivity = activity }
+        override fun onActivityResumed(activity: android.app.Activity) { currentActivity = activity }
+        override fun onActivityPaused(activity: android.app.Activity) { if (currentActivity == activity) currentActivity = null }
+        override fun onActivityStopped(activity: android.app.Activity) { if (currentActivity == activity) currentActivity = null }
+        override fun onActivitySaveInstanceState(activity: android.app.Activity, outState: android.os.Bundle) {}
+        override fun onActivityDestroyed(activity: android.app.Activity) { if (currentActivity == activity) currentActivity = null }
+      })
+    } catch (t: Throwable) {
+      Log.w(TAG, "ActivityLifecycleCallbacks skipped safely: ${t.message}")
+    }
 
     // Offload Firestore persistent cache warmup, Keystore session decryption, FCM topics,
     // PDF asset decoding, and WorkManager scheduling onto Dispatchers.IO for instant cold startup.
     startupScope.launch {
-      runCatching {
+      try {
         FirebaseProvider.firestoreOrNull(this@OneClickApplication)
         FirebaseProvider.prewarmFirestoreCache(this@OneClickApplication)
-      }.onFailure { error ->
-        Log.e(TAG, "Firestore warmup error (handled safely): ${error.message}", error)
+      } catch (t: Throwable) {
+        Log.e(TAG, "Firestore warmup error (handled safely): ${t.message}", t)
       }
 
-      runCatching {
+      try {
         val savedSession = SessionStorage.load(this@OneClickApplication)
         val tracker = CustomerLogTracker.getInstance(this@OneClickApplication)
         if (savedSession != null) {
@@ -83,18 +96,20 @@ class OneClickApplication : Application(), ImageLoaderFactory {
         val userId =
           savedSession?.customerId?.takeIf { it.isNotBlank() } ?: savedSession?.identifier
         FirebaseProvider.syncCustomerTopics(this@OneClickApplication, userId = userId)
-      }.onFailure { error ->
-        Log.e(TAG, "Background identity/topic warmup error: ${error.message}", error)
+      } catch (t: Throwable) {
+        Log.e(TAG, "Background identity/topic warmup error: ${t.message}", t)
       }
 
-      runCatching {
+      try {
         NotificationHealthWorker.schedulePeriodicHealthCheck(this@OneClickApplication)
-      }.onFailure { error ->
-        Log.e(TAG, "Background notification scheduler error (handled safely): ${error.message}", error)
+      } catch (t: Throwable) {
+        Log.e(TAG, "Background notification scheduler error (handled safely): ${t.message}", t)
       }
 
-      runCatching {
+      try {
         PdfReceiptGenerator.prewarmAssets(this@OneClickApplication)
+      } catch (t: Throwable) {
+        Log.w(TAG, "PDF prewarm skipped safely: ${t.message}")
       }
     }
   }

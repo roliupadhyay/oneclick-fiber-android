@@ -151,29 +151,49 @@ class MainActivity : ComponentActivity() {
 
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
-    com.example.firebase.configureAppCheck(this, intent)
-    runCatching { FirebaseProvider.ensureInitialized(applicationContext) }
-    runCatching { NotificationHelper.ensureHighPriorityChannel(this) }
-    if (NotificationHelper.shouldOpenNotices(intent)) {
-      openNoticesOnLaunch.value = true
+    try {
+      FirebaseProvider.ensureInitialized(applicationContext)
+    } catch (t: Throwable) {
+      android.util.Log.w("MainActivity", "FirebaseApp init skipped safely: ${t.message}")
     }
-    if (NotificationHelper.shouldOpenUpdate(intent)) {
-      openUpdateOnLaunch.value = true
+    try {
+      com.example.firebase.configureAppCheck(this, intent)
+    } catch (t: Throwable) {
+      android.util.Log.w("MainActivity", "AppCheck init skipped safely: ${t.message}")
     }
-    if (OneClickExpiryWidgetProvider.shouldOpenRenew(intent)) {
-      openRenewOnLaunch.value = true
+    try {
+      NotificationHelper.ensureHighPriorityChannel(this)
+    } catch (t: Throwable) {
+      android.util.Log.w("MainActivity", "NotificationChannel init skipped safely: ${t.message}")
     }
-    PayUReturnHandler.parseReturnIntent(intent)?.let {
-      pendingPayUReturn.value = it
-    }
-    CustomerAccountSummary.extractReferralCodeFromUri(intent?.data)?.let { code ->
-      pendingReferralCode.value = code
+    try {
+      if (NotificationHelper.shouldOpenNotices(intent)) {
+        openNoticesOnLaunch.value = true
+      }
+      if (NotificationHelper.shouldOpenUpdate(intent)) {
+        openUpdateOnLaunch.value = true
+      }
+      if (OneClickExpiryWidgetProvider.shouldOpenRenew(intent)) {
+        openRenewOnLaunch.value = true
+      }
+      PayUReturnHandler.parseReturnIntent(intent)?.let {
+        pendingPayUReturn.value = it
+      }
+      CustomerAccountSummary.extractReferralCodeFromUri(intent?.data)?.let { code ->
+        pendingReferralCode.value = code
+      }
+    } catch (t: Throwable) {
+      android.util.Log.w("MainActivity", "Launch intent parsing skipped safely: ${t.message}")
     }
 
-    enableEdgeToEdge(
-      statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
-      navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
-    )
+    try {
+      enableEdgeToEdge(
+        statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
+        navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
+      )
+    } catch (t: Throwable) {
+      android.util.Log.w("MainActivity", "enableEdgeToEdge skipped safely: ${t.message}")
+    }
     setContent {
       OneClickFiberTheme {
         val context = LocalContext.current

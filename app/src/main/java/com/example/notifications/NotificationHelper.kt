@@ -34,41 +34,62 @@ object NotificationHelper {
 
   fun ensureHighPriorityChannel(context: Context) {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
-    runCatching {
+    try {
       val notificationManager =
         context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
 
       val soundUri =
-        runCatching { RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION) }.getOrNull()
+        try {
+          RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+        } catch (_: Throwable) {
+          null
+        }
       val audioAttributes =
         AudioAttributes.Builder()
           .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
           .setUsage(AudioAttributes.USAGE_NOTIFICATION_COMMUNICATION_INSTANT)
           .build()
 
-      listOf(CHANNEL_ID_HIGH_ALERTS, CHANNEL_ID_LEGACY_NOTICES).forEach { channelId ->
-        val channel =
-          NotificationChannel(
-              channelId,
-              context.getString(R.string.notification_channel_name),
-              NotificationManager.IMPORTANCE_HIGH,
-            )
-            .apply {
-              description = context.getString(R.string.notification_channel_description)
-              enableVibration(true)
-              vibrationPattern = HEAVY_VIBRATION_PATTERN
-              if (soundUri != null) {
-                setSound(soundUri, audioAttributes)
-              }
-              lockscreenVisibility = Notification.VISIBILITY_PUBLIC
-              enableLights(true)
-              setShowBadge(true)
-            }
+      val channelName =
+        try {
+          context.getString(R.string.notification_channel_name)
+        } catch (_: Throwable) {
+          "OneClick Alerts"
+        }
+      val channelDescription =
+        try {
+          context.getString(R.string.notification_channel_description)
+        } catch (_: Throwable) {
+          "Service updates, billing alerts, and outage notifications."
+        }
 
-        notificationManager.createNotificationChannel(channel)
+      listOf(CHANNEL_ID_HIGH_ALERTS, CHANNEL_ID_LEGACY_NOTICES).forEach { channelId ->
+        try {
+          val channel =
+            NotificationChannel(
+                channelId,
+                channelName,
+                NotificationManager.IMPORTANCE_HIGH,
+              )
+              .apply {
+                description = channelDescription
+                enableVibration(true)
+                vibrationPattern = HEAVY_VIBRATION_PATTERN
+                if (soundUri != null) {
+                  setSound(soundUri, audioAttributes)
+                }
+                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+                enableLights(true)
+                setShowBadge(true)
+              }
+
+          notificationManager.createNotificationChannel(channel)
+        } catch (t: Throwable) {
+          Log.w(TAG, "Unable to create notification channel $channelId: ${t.message}")
+        }
       }
-    }.onFailure { error ->
-      Log.w(TAG, "Unable to create notification channel: ${error.message}")
+    } catch (t: Throwable) {
+      Log.w(TAG, "Unable to initialize notification channels: ${t.message}")
     }
   }
 
